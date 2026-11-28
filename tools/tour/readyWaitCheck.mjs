@@ -45,7 +45,7 @@ for (const [name, fn, want, [lo, hi]] of cases) {
 // the wiring
 const rd = (f) => readFileSync(join(ROOT, f), "utf8");
 const q = rd("viewer/quick.js"), tj = rd("debug/tour.js"), cm = rd("tools/tour/compare.mjs");
-if (!/import \{ readyWait \} from "\.\/readyWait\.js"/.test(q) || !/wait\.step\(/.test(q)) fails.push("viewer/quick.js does not use readyWait");
+if (!/\{ readyWait \} = await import\("\.\/readyWait\.js"\)/.test(q) || !/wait\.step\(/.test(q)) fails.push("viewer/quick.js does not use readyWait (a dynamic import: its static imports stay the places table only)");
 if (/while \(performance\.now\(\) - t0 < maxMs\)/.test(q)) fails.push("viewer/quick.js keeps a fixed time limit");
 for (const f of ["tools/tour/views.json", "tools/tour/views_xmas.json", "tools/tour/views_sunstep.json", "tools/tour/views_underpass.json"]) {
   const lim = JSON.parse(rd(f)).readyLimitMs;

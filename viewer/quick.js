@@ -13,13 +13,12 @@
 //   &fov=<deg>   &ready=<ms> (the ready check's base limit, default 90000)  &readycap=<ms> (its hard cap, default 240000:
 //                past the base limit the wait goes on only while the build still progresses, viewer/readyWait.js)
 //
-// HOW: this module is main.js's FIRST import (no imports of its own but the places table and readyWait.js), so its body runs before any
+// HOW: this module is main.js's FIRST import (no imports of its own but the places table; readyWait.js is loaded later, inside quickReady), so its body runs before any
 // other module of the viewer reads location.search: it rewrites the URL's switches (history.replaceState) into the
 // existing ones (tile, at, cam, view, ring, far, game=0, boothold=old, traffic=0, <landmark>=0, ...). A switch already in
 // the URL is never overwritten (an explicit &traffic=1 wins). main.js then only adds the radius filter to the
 // streaming, the exact camera and the ready check (all behind `QUICK`). Without ?quick=1 this module does nothing.
 import { PLACES } from "./places.js";
-import { readyWait } from "./readyWait.js";        // (no imports, no side effects: the build wait's logic)
 
 const P = new URLSearchParams(location.search);
 const ON = P.get("quick") === "1";
@@ -136,6 +135,8 @@ export function quickCamera({ camera, controls, world }) {
  *  camera, controls, fader, loading, jobsLeft, frames, log, lighting } */
 export async function quickReady(host) {
   const { world, manifest, scene, fader, jobsLeft, log } = host;
+  // (a dynamic import: quick.js's static imports stay the places table only, rule in row snowsched)
+  const { readyWait } = await import("./readyWait.js");
   const t0 = performance.now();
   // (rule ready-wait-adaptive) the base limit, then on only while tiles / compiles / fades still progress, up to the cap
   const wait = readyWait({ baseMs: +(P.get("ready") ?? 90000) || 90000, capMs: +P.get("readycap") || undefined, stallMs: +P.get("readystall") || undefined });
