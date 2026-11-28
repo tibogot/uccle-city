@@ -16,19 +16,99 @@
 // (bikePhysics advanceBike) asks sample(t, DT) once per fixed 120 Hz step, so each step sees exactly the keys down
 // at ITS time (a release lands in the step it happened in, at 30 fps too) and the keyboard ramps advance per step.
 // A key pressed and released between two steps still counts for one step (a fast tap is never lost).
+//   T             the 180 (claude/bikegrind): in the air (or a moment before the hop) the bike turns round, lands
+//                 facing back (fakie) and he turns it round again; a DOUBLE TAP of A / D (or Left / Right) does the same
+//                 toward that side. On a grind Z / X pick the grind (feeble / smith), A / D keep the balance
 export const KEYS = {
   pedal: ["KeyW", "ArrowUp"], brakeR: ["KeyS", "ArrowDown"], left: ["KeyA", "ArrowLeft"], right: ["KeyD", "ArrowRight"],
   brakeF: ["KeyQ"], sprint: ["ShiftLeft", "ShiftRight"], hop: ["Space"], pump: ["KeyC"], trick: ["KeyF"],
-  leanFwd: ["KeyZ", "KeyI"], leanBack: ["KeyX", "KeyK"],
+  leanFwd: ["KeyZ", "KeyI"], leanBack: ["KeyX", "KeyK"], spin: ["KeyT"],
 };
+/** the defaults (a remap edits KEYS in place: resetKeys() puts these back) */
+export const KEYS_DEFAULT = Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, [...v]]));
+/** the gamepad (standard mapping) per action: [button / axis label] - the menu shows it, readPad uses the same numbers */
+export const PAD = {
+  pedal: "RT", brakeR: "LT", left: "left stick", right: "left stick", brakeF: "LB", sprint: "RB", hop: "A", pump: "B", trick: "X",
+  leanFwd: "left stick up", leanBack: "left stick down", spin: "L3 (stick click)",
+};
+/** THE CONTROLS MENU's table (claude/bikegrind; debug/bikeControls.js draws it, tools/bike/spotTest.mjs checks it against
+ *  KEYS / PAD / ONE_SHOT): groups in the order a new player needs them; a row = the action(s) whose LIVE keys it shows
+ *  (`keys`: KEYS actions, remappable; `lab`: one-shot codes, fixed), a plain label (<= 6 words), a muted detail, `isNew`
+ *  for this round's lines, `combo` for a row that is two actions together (drift: brake + steer) */
+export const CONTROLS = [
+  { group: "Ride", rows: [
+    { keys: ["pedal"], label: "Pedal", detail: "hold to ride" },
+    { keys: ["left", "right"], label: "Steer (lean into turns)", detail: "a tap = a small lean, hold = full" },
+    { keys: ["sprint"], label: "Sprint (stand up)" },
+    { keys: ["brakeR"], label: "Rear brake", detail: "a tap brakes; held at speed = a skid" },
+    { keys: ["brakeF"], label: "Front brake" },
+  ] },
+  { group: "Jumps", rows: [
+    { keys: ["hop"], label: "Hop: hold to charge, release", detail: "a longer crouch = a higher hop" },
+    { keys: ["pump"], label: "Pump on the back of bumps", detail: "press going down a roller: free speed" },
+    { keys: ["leanFwd", "leanBack"], label: "Lean forward / back", detail: "back = manual (wheelie)" },
+  ] },
+  { group: "Tricks & grinds", rows: [
+    { keys: ["trick"], label: "Trick in the air", detail: "let go before you land!" },
+    { keys: ["spin"], label: "180 in the air", detail: "or double-tap {left} / {right}; lands fakie (rolling backward)", isNew: true },
+    { keys: ["hop"], label: "Grind: hop onto an edge", detail: "land along a rail, ledge, bench, kerb; again = pop off", isNew: true },
+    { keys: ["left", "right"], label: "Grind: keep your balance", detail: "the needle tips one way: press the other", isNew: true },
+    { keys: ["leanFwd"], label: "Feeble grind (hold)", detail: "back peg on the edge, front wheel over it", isNew: true },
+    { keys: ["leanBack"], label: "Smith grind (hold)", detail: "back peg on the edge, front wheel below", isNew: true },
+  ] },
+  { group: "Drift & backward", advanced: true, rows: [
+    { keys: ["brakeR", "left"], combo: true, label: "Skid drift: brake + steer", detail: "the steer sets the slide; let go clean = a speed boost" },
+    { keys: ["brakeR"], label: "Hold at a stop: walk back", detail: "feet down; steer it; let go or pedal to stop" },
+    { keys: ["left", "right"], label: "Rolling back (fakie): steer", detail: "fakie = rolling backward, e.g. stopped on a ramp" },
+  ] },
+  { group: "Camera & lab", advanced: true, rows: [
+    { lab: ["KeyE"], label: "Get on / off the bike" },
+    { lab: ["KeyR"], label: "Reset at the spot" },
+    { lab: ["KeyG"], label: "Get up after a crash" },
+    { lab: ["KeyV"], label: "Camera view" },
+    { lab: ["KeyO"], label: "Orbit camera (Esc: back)" },
+    { lab: ["KeyP"], label: "Pause" },
+    { lab: ["Digit1", "Digit0"], range: true, label: "Jump to a spot", detail: "N / B: the next / previous spot" },
+    { lab: ["KeyH", "Slash"], label: "This menu", detail: "Esc closes it" },
+  ] },
+];
+/** every action the menu shows (keys rows) and every one-shot code it names */
+export function controlsActions() { const a = new Set(), l = new Set(); for (const g of CONTROLS) for (const r of g.rows) { for (const k of r.keys || []) a.add(k); for (const c of r.lab || []) l.add(c); } return { actions: a, lab: l }; }
+/** REMAP (the menu's "change key"): the action's FIRST key becomes `code` (its second - the arrow / I / K - stays). A
+ *  code already used by another riding action or a one-shot key = a conflict: returns its owner, assigns nothing unless
+ *  swap (then the other action takes this one's old key) */
+export function remapKey(action, code, { swap = false } = {}) {
+  const owner = Object.keys(KEYS).find((k) => k !== action && KEYS[k].includes(code)) || (ONE_SHOT.includes(code) ? "lab" : null);
+  if (owner && (!swap || owner === "lab")) return { ok: false, owner };
+  const old = KEYS[action][0];
+  if (owner) KEYS[owner] = KEYS[owner].map((c) => (c === code ? old : c));
+  KEYS[action] = [code, ...KEYS[action].slice(1).filter((c) => c !== code)];
+  return { ok: true, owner };
+}
+export function resetKeys() { for (const k of Object.keys(KEYS_DEFAULT)) KEYS[k] = [...KEYS_DEFAULT[k]]; }
+/** save / load the remap (localStorage, wrapped: a private window or blocked storage leaves the defaults) */
+export const KEYS_STORE = "bikeKeys.v1";
+export function saveKeys(store = globalThis.localStorage) { try { store?.setItem(KEYS_STORE, JSON.stringify(KEYS)); return true; } catch { return false; } }
+export function loadKeys(store = globalThis.localStorage) {
+  try {
+    const j = JSON.parse(store?.getItem(KEYS_STORE) || "null");
+    if (!j) return false;
+    for (const k of Object.keys(KEYS_DEFAULT)) if (Array.isArray(j[k]) && j[k].length && j[k].every((c) => typeof c === "string")) KEYS[k] = [...j[k]];
+    return true;
+  } catch { return false; }
+}
+/** the double tap of a steer key that asks the 180 (s); BIKE_GRIND.tapWindow sets it in the lab */
+export const TAP = { window: 0.28 };
 /** the lab's one-shot keys (onKey) */
 // (the BMX park, 2026-11-25: 0 = the park, N / B = the next / previous park spot)
-export const ONE_SHOT = ["KeyR", "KeyG", "KeyV", "KeyP", "Slash", "F1", ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`), "KeyE", "Digit0", "KeyN", "KeyB", "KeyO", "Escape"];
+// (claude/bikegrind, the controls audit: F1 left - Chrome opens its help page on it; H opens the controls menu)
+export const ONE_SHOT = ["KeyR", "KeyG", "KeyV", "KeyP", "Slash", "KeyH", ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`), "KeyE", "Digit0", "KeyN", "KeyB", "KeyO", "Escape"];
 export class BikeKeys {
   constructor({ active = () => true, onKey = null } = {}) {
     this.down = new Set(); this.onKey = onKey;
     this.queue = []; this.fresh = new Set(); this.lateUp = new Set();
-    this.input = { pedal: 0, sprint: false, brakeF: 0, brakeR: 0, steer: 0, lean: 0, hop: false, pump: 0, trick: false };
+    this.input = { pedal: 0, sprint: false, brakeF: 0, brakeR: 0, steer: 0, lean: 0, hop: false, pump: 0, trick: false, spin: 0 };
+    this.tapT = { left: -1e9, right: -1e9 }; this.spinQ = 0;
     this.steerK = 0; this.rearK = 0; this.pad = false; this.prevBtn = [];
     addEventListener("keydown", (e) => {
       if (!active() || e.target?.closest?.("input,select,textarea")) return;
@@ -48,11 +128,23 @@ export class BikeKeys {
     let k = 0;
     for (; k < q.length && q[k].t <= t; k++) {
       const e = q[k];
-      if (e.on) { this.down.add(e.code); this.fresh.add(e.code); }
+      if (e.on) {
+        if (!this.down.has(e.code)) this.tapCheck(e.code, e.t);
+        this.down.add(e.code); this.fresh.add(e.code);
+      }
       else if (this.fresh.has(e.code)) this.lateUp.add(e.code);     // pressed since the last step: held for one step
       else this.down.delete(e.code);
     }
     if (k) q.splice(0, k);
+  }
+  /** (claude/bikegrind) the 180's asks: T, or a second press of the same steer side within TAP.window */
+  tapCheck(code, t) {
+    if (KEYS.spin.includes(code)) { this.spinQ = this.steerK < -0.2 ? -1 : 1; return; }
+    for (const [side, dir] of [["left", 1], ["right", -1]]) {
+      if (!KEYS[side].includes(code)) continue;
+      if (t - this.tapT[side] <= TAP.window * 1000) { this.spinQ = dir; this.tapT[side] = -1e9; }
+      else this.tapT[side] = t;
+    }
   }
   /** ONE fixed step's input: the events up to t (ms) applied, the ramps advanced by dt (s) */
   sample(t, dt) {
@@ -80,6 +172,7 @@ export class BikeKeys {
     i.steer = this.steerK;
     i.lean = (on("leanBack") ? 1 : 0) - (on("leanFwd") ? 1 : 0);
     i.hop = on("hop"); i.pump = on("pump") ? 1 : 0; i.trick = on("trick");
+    i.spin = this.spinQ; this.spinQ = 0;           // (one step: a pulse)
     this.pad = this.readPad(i);
     return i;
   }
@@ -94,6 +187,8 @@ export class BikeKeys {
       const any = ax || ay || [0, 1, 2, 4, 5, 6, 7].some((n) => b(n) > 0.05);
       // one-shot buttons: Y camera, Back reset
       for (const [n, code] of [[3, "PadY"], [8, "PadBack"]]) { const on = b(n) > 0.5; if (on && !this.prevBtn[n]) this.onKey?.(code); this.prevBtn[n] = on; }
+      // (claude/bikegrind) L3 = the 180 (toward the stick's side)
+      { const on = b(10) > 0.5; if (on && !this.prevBtn[10]) i.spin = ax > 0.2 ? -1 : 1; this.prevBtn[10] = on; }
       if (!any) return false;
       i.steer = -Math.sign(ax) * (0.35 * Math.abs(ax) + 0.65 * ax * ax);
       i.lean = ay;                       // stick down = lean back (manual), up = forward

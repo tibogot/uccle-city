@@ -249,6 +249,59 @@ export const BIKE_FLOW = {
 const FL = BIKE_FLOW;
 // ?bikeback=old (viewer/features.js): no back-walk, no fakie (the bike held at a stop, standing on a ramp face)
 if (typeof location !== "undefined" && /[?&]bikeback=old(&|$)/.test(location.search)) { FL.backWalk = 0; FL.fakie = 0; }
+/** GRINDS ROUND 2 + THE 180 (claude/bikegrind, owner 2026-11-28; rule bike-grind-tagged-edges). Its own object (BIKE is
+ *  at its property limit). The physics' grind (trySnap / grindStep) keeps its lock-on window (BIKE snap*); with on = 1:
+ *  - THREE GRINDS, picked by the lean keys at any time on the edge: none = DOUBLE-PEG (both pegs on the edge), Z / I
+ *    (lean forward) = FEEBLE (the rear peg on the edge, the front wheel pushed over it), X / K (lean back) = SMITH (the
+ *    rear peg on the edge, the front wheel dropped on the near side). Each its own drag and balance.
+ *  - THE BALANCE is the kid's job: it tips by itself (tip, exponential: ignored it falls in ~2 s), the edge wobbles it,
+ *    A / D lean against it (the meter's needle shows the side it falls to: press the other way). Speed bleeds (the
+ *    drag); slower than stallV it stalls, a stall tips faster and drops off after stallTime. Lost = off to that side: a
+ *    SOFT fall (the landing sketchy at worst) unless the drop under the bike is over softH (then the old crash rule).
+ *  - SPACE pops off (any time); the end of the line = off, ridden on (the drop-off rules apply).
+ *  - scrape (0..1) + spark (0..1) per step: the hooks for the sound / the sparks (the lab draws the sparks).
+ *  - THE 180 (spin180): T, or a double tap of A / D (or Left / Right) within tapWindow, while in the air or just before a
+ *    hop (buffered): the bike turns 180 over the flight and lands facing back, rolling FAKIE; after fakieOut s of
+ *    rolling back he swings it round (pivotTime) and rides on forward.
+ *  0 = off: ?grinds=old (the round-2 grind: one kind, the helper holds the balance; no 180) */
+export const BIKE_GRIND = {
+  on: 1,
+  tip: 1.5,           // 1/s: the balance's own growth (|bal| doubles in ~0.46 s with no input)
+  steer: 2.6,         // 1/s of balance per full A / D
+  assist: 0.25,       // 1/s pulled back to the middle (a small helper)
+  wobble: 0.55,       // 1/s: the edge's unevenness pushing the balance (deterministic along the distance)
+  start: 0.12,        // the balance the grind starts with (to the side the bike came from: it must be ridden)
+  stallV: 0.45,       // m/s along the edge under which it is a stall
+  stallTip: 2.2,      // x tip while stalled
+  stallTime: 0.9,     // s a stall holds, then the kid drops off to the side
+  softH: 1.25,        // m: a lost balance over a drop lower than this is a soft fall (the landing sketchy at worst)
+  softTime: 1.2,      // s the soft-fall landing grace lasts
+  fallLat: 0.7,       // m/s sideways off the edge when the balance is lost
+  kindTime: 0.18,     // s: the blend into / between the grinds
+  feebleDrag: 0.45,   // m/s^2 more (the front tyre on the edge's top)
+  feebleTip: 0.7,     // x tip (the front wheel steadies it)
+  smithDrag: 0.2,     // m/s^2 more
+  smithTip: 1.3,      // x tip (harder)
+  smithDrop: 0.16,    // m the front hub dropped (less where the ground is near)
+  sparkV: 1.2,        // m/s from which steel / stone throws sparks
+  spin180: 1,         // 1: the 180 hop turn
+  spinTime: 0.42,     // s the turn takes at least (it spreads over the flight left, to 0.6 s)
+  tapWindow: 0.28,    // s: a double tap of A / D within this = a 180 (bikeInput.js)
+  spinBuffer: 0.25,   // s: a 180 asked on the ground waits this long for a hop
+  fakieOut: 0.45,     // s rolling fakie after the landing before he turns round
+  pivotTime: 0.5,     // s the turn round takes (the speed kept)
+};
+const GR = BIKE_GRIND;
+// ?grinds=old (viewer/features.js): the round-2 grind, no 180
+if (typeof location !== "undefined" && /[?&]grinds=old(&|$)/.test(location.search)) { GR.on = 0; GR.spin180 = 0; }
+export const BIKE_GRIND_RANGES = {
+  on: [0, 1, 1], tip: [0, 4, 0.05], steer: [0, 6, 0.1], assist: [0, 3, 0.05], wobble: [0, 2, 0.05], start: [0, 0.6, 0.01],
+  stallV: [0, 2, 0.05], stallTip: [1, 5, 0.1], stallTime: [0.2, 3, 0.05], softH: [0, 3, 0.05], softTime: [0.2, 3, 0.1], fallLat: [0, 2, 0.05], kindTime: [0.02, 0.6, 0.01],
+  feebleDrag: [0, 2, 0.05], feebleTip: [0.2, 2, 0.05], smithDrag: [0, 2, 0.05], smithTip: [0.2, 2, 0.05], smithDrop: [0, 0.3, 0.01], sparkV: [0, 4, 0.1],
+  spin180: [0, 1, 1], spinTime: [0.2, 0.8, 0.01], tapWindow: [0.1, 0.5, 0.01], spinBuffer: [0, 0.5, 0.01], fakieOut: [0, 1.5, 0.05], pivotTime: [0.2, 1.2, 0.05],
+};
+/** the grinds' names (s.flow.g.kind) */
+export const GRIND_KINDS = ["double-peg", "feeble", "smith"];
 /** panel ranges of BIKE_FLOW: key -> [min, max, step, group] */
 export const BIKE_FLOW_RANGES = {
   dropGrace: [0, 1.5, 0.05, "flow"], dropNose: [0, 0.8, 0.01, "flow"], endoBack: [-1, 3, 0.05, "flow"], faceCrashH: [0.05, 0.6, 0.01, "flow"], popDetach: [0, 0.6, 0.01, "flow"], chargedPop: [0, 2, 0.01, "flow"],
@@ -330,7 +383,11 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
     // (round 3, BIKE_FLOW: its own object as park; doubles initialised as doubles)
     flow: { dropT: -0.5, drops: 0, pumpHeld: 0.5, driftT: -0.5, exitT: -0.5, exitAmt: 0.5, boosts: 0, pumpGain: 0.5, transGain: 0.5, flats: 0,
       // (going backward: backMode 0 riding, 1 walking the bike back, 2 rolling back (fakie); the S-at-a-stop timer)
-      backMode: 0, backGo: 0, backHold: 0.5, backT: 0.5, backs: 0, fakies: 0 },
+      backMode: 0, backGo: 0, backHold: 0.5, backT: 0.5, backs: 0, fakies: 0,
+    // (claude/bikegrind, BIKE_GRIND: the grind's kind + its blend weights, the hooks, the soft fall, the 180 - in flow:
+    // a new property on the bike's own object took it past V8's 128 fast properties: dictionary mode, garbage a step)
+    g: { kind: 0, wF: 0.5, wS: 0.5, scrape: 0.5, spark: 0.5, sparkX: 0.5, sparkY: 0.5, sparkZ: 0.5, mat: 0, softUntil: -9.5, falls: 0, softFalls: 0, last: 0, lastDist: 0.5, kinds: [0, 0, 0],
+      spinAsk: 0, spinBuf: 0.5, spinDir: 0, spinT: -1.5, spinDur: 0.5, spinTot: 0.5, spinDone: 0.5, spins: 0, fakieLand: 0, fakieT: 0.5, pivotT: -1.5, pivotDir: 1, pivots: 0 } },
     skid: false, wheelspin: false, frontLock: false, slip: 0, slipAngle: 0, washT: 0, buzz: 0,
     manual: 0, pushing: false, pushT: 0, footDown: 1, grade: 0, walkPhase: 0, trick: 0,
     crashed: false, crashT: 0, crashCause: "", crashes: 0, rider: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
@@ -341,6 +398,7 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
   };
   s.flow.pumpGain = 0; s.flow.transGain = 0; s.flow.pumpHeld = 0;      // (telemetry: m/s gained; the fields already doubles)
   s.flow.backHold = 0; s.flow.backT = 0;
+  { const G = s.flow.g; G.wF = 0; G.wS = 0; G.scrape = 0; G.spark = 0; G.lastDist = 0; G.spinBuf = 0; G.spinDone = 0; G.fakieT = 0; }
   return s;
 }
 
@@ -484,6 +542,20 @@ function judgeSlopeP(env) {
   if (lg * sl <= 0) JP.r = sl > 1 ? 1 : sl < -1 ? -1 : sl;
   else if (a >= 0.6 * b) JP.r = lg > 4 ? 4 : lg < -4 ? -4 : lg;
   else JP.r = lg > 0.6 ? 0.6 : lg < -0.6 ? -0.6 : lg;
+}
+
+/** (claude/bikegrind) the 180's ask (input.spin = +1 left / -1 right for one step): started in the air (the flight left
+ *  measured to the ground under the bike: the turn spread over 85 % of it, spinTime .. 0.6 s), buffered on the ground */
+function spinAsk(s, input, grounded, env, B) {
+  const G = s.flow.g;
+  if (input.spin) { G.spinAsk = input.spin > 0 ? 1 : -1; G.spinBuf = GR.spinBuffer; }
+  if (!G.spinAsk) return;
+  G.spinBuf -= DT;
+  if (!grounded && G.spinT < 0 && s.park.vertT < 0 && s.park.wallIdx < 0 && G.pivotT < 0) {
+    GP.x = s.x; GP.z = s.z; const gy = heightAt(env), h = Math.max(0, s.yLow - gy), g = B.gravity;
+    const tRem = (s.vy + Math.sqrt(Math.max(0, s.vy * s.vy + 2 * g * h))) / g;
+    G.spinDir = G.spinAsk; G.spinAsk = 0; G.spinT = 0; G.spinDone = 0; G.spinDur = clamp(tRem * 0.85, Math.min(GR.spinTime, Math.max(0.2, tRem * 0.85)), 0.6);
+  } else if (G.spinBuf <= 0) G.spinAsk = 0;
 }
 
 /** the pop (a hop): an upward impulse + a nose-up kick (front first) */
@@ -633,6 +705,9 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
   if (!grounded && !hop && !(s.hopBuf > 0)) s.preload = 0;
   s.hopHeld = hop;
   s.popT = Math.max(0, s.popT - dt);
+  // ---- THE 180 (claude/bikegrind, BIKE_GRIND spin180): T or a double tap of A / D asks it; in the air it starts at
+  // once, on the ground it waits spinBuffer for the hop (Space released a moment later still spins)
+  if (GR.spin180) spinAsk(s, input, grounded, env, B);
   // ---- trick (placeholder: a tabletop while held in the air)
   if (!grounded && trick) s.trick = Math.min(1, s.trick + dt * 3); else s.trick = Math.max(0, s.trick - dt * 4);
   // ---- GOING BACKWARD (rule bike-backward-real): a BMX freewheels, so no pedalling back. S held at a STANDSTILL for
@@ -1051,6 +1126,14 @@ function motionPhase(s, w, B) {
     // (forgiving falls) a SPIN needs the steer pressed IN the air: a key still held from the ground (a casual rider
     // turning into a hop) does not spin the bike; with no spin the heading is drawn to the flight path (airAlign)
     if (Math.abs(steer) < 0.3) s.spinArm = true;
+    if (s.flow.g.spinT >= 0) {
+      // (claude/bikegrind) the 180: the turn spread over its duration (eased in and out), the rest of the air's yaw off
+      const G = s.flow.g; G.spinT += dt;
+      const th = Math.PI * smooth(0, 1, G.spinT / G.spinDur);
+      s.yawVel = (th - G.spinDone) / dt * G.spinDir; G.spinDone = th;
+      if (G.spinT >= G.spinDur) { G.spinT = -1; s.yawVel = 0; G.spins++; }
+      s.leanTarget = 0; s.lean += (0 - s.lean) * (1 - Math.exp(-3 * dt));
+    } else {
     // (a tap - a casual rider's correction - is not a spin: the key held ~0.25 s, the keyboard ramp past 0.85)
     const spin = s.spinArm && (steer > 0.85 || steer < -0.85) ? steer : 0, hv = hyp(s.vx, s.vz);
     let ay = spin * B.airYaw - B.airYawDamp * s.yawVel;
@@ -1062,6 +1145,21 @@ function motionPhase(s, w, B) {
     s.leanTarget = steer * 0.25;
     s.park.unleanT -= dt;
     s.lean += (s.leanTarget - s.lean) * (1 - Math.exp(-(s.park.unleanT > 0 ? 9 : 3) * dt));       // (fast back up off a wall ride)
+    }
+  }
+  // (claude/bikegrind) rolling FAKIE after a 180: fakieOut s back, then the kid swings the bike round about its middle
+  // (pivotTime, the travel kept: the tyres let it turn), riding on forward
+  if (GR.spin180 && contactNow) {
+    const G = s.flow.g;
+    if (G.pivotT >= 0) {
+      G.pivotT += dt;
+      const th = Math.PI * smooth(0, 1, G.pivotT / GR.pivotTime);
+      s.yawVel = (th - G.spinDone) / dt * G.pivotDir; G.spinDone = th;
+      if (G.pivotT >= GR.pivotTime) { G.pivotT = -1; s.yawVel = 0; G.pivots++; G.fakieLand = 0; }
+    } else if (G.fakieLand) {
+      if (vF < -0.3) { G.fakieT += dt; if (G.fakieT > GR.fakieOut) { G.pivotT = 0; G.spinDone = 0; G.pivotDir = steer > 0.2 ? 1 : steer < -0.2 ? -1 : (G.pivotDir || 1); } }
+      else if (vF > 0.3 || G.fakieT > 3) G.fakieLand = 0;
+    }
   }
   // momentum stays in world space; the heading turns
   s.vx = fx * vF + lx * vL; s.vz = fz * vF + lz * vL;
@@ -1087,6 +1185,7 @@ function motionPhase(s, w, B) {
     if (s.skid) lat *= B.skidLat * (s.surf[1] >= 2 ? B.skidLoose : 1);
     if (s.frontLock) lat *= 0.5;
     lat *= 1 - B.wobbleGrip * wob;
+    if (s.flow.g.pivotT >= 0) lat = 0;          // (claude/bikegrind: the fakie turn round, the travel kept)
     vL += w.aL * dt;                    // (the park: the bank's sideways push, before the tyres take out what is left)
     const corr = clamp(-vL * (1 - Math.exp(-B.tyreRate * dt)), -lat * dt, lat * dt);
     vL += corr;
@@ -1094,7 +1193,7 @@ function motionPhase(s, w, B) {
     s.slipAngle = Math.atan2(vL, Math.max(0.3, Math.abs(vF)));
     // washing out: sliding sideways with no skid on purpose (too much lean for the surface, or a locked front)
     // (a slide along a wall the bike is scraping is the wall's, not a wash-out: owner round 2, 40 km/h down the hill lane)
-    if (!(s.wobbleT > 0) && !s.envContacts && ((Math.abs(vL) > B.washSlip && !s.skid && !(B.skidCarry > 0 && s._skidT < 0.7)) || (s.frontLock && Math.abs(s.lean) > 0.25))) { s.washT += dt; if (s.washT > B.washTime) { crash(s, "washed out"); } }
+    if (!(s.wobbleT > 0) && !(s.flow.g.pivotT >= 0) && !s.envContacts && ((Math.abs(vL) > B.washSlip && !s.skid && !(B.skidCarry > 0 && s._skidT < 0.7)) || (s.frontLock && Math.abs(s.lean) > 0.25))) { s.washT += dt; if (s.washT > B.washTime) { crash(s, "washed out"); } }
     else s.washT = Math.max(0, s.washT - dt * 2);
     if (s.skid && Math.abs(s.slipAngle) > B.slideOut && v > 4 && !(s.wobbleT > 0)) crash(s, "slid out");
     // (round 3, the drift's exit boost: a slide held driftMinT, then the brake let go and the bike straight (< 15 deg)
@@ -1475,6 +1574,9 @@ function trySnap(s, env, B) {
   const T = s._g0, lxT = Math.cos(T[3]), lzT = -Math.sin(T[3]);
   // the balance starts from the sideways speed brought onto the edge (a square entry is balanced)
   s.grindBal = clamp((s.vx * lxT + s.vz * lzT) * 0.35, -0.7, 0.7);
+  // (claude/bikegrind) the balance must be ridden: it starts a little off, toward the side the bike came from (the
+  // sideways speed's side, else the side it rides on), and the grind starts as a double-peg
+  if (GR.on) { const sb = s.grindBal !== 0 ? sgn(s.grindBal) : -s.grindSide; s.grindBal = clamp(s.grindBal + sb * GR.start, -0.7, 0.7); const G = s.flow.g; G.kind = 0; G.wF = 0; G.wS = 0; G.last = 0; G.lastDist = 0; G.spinT = -1; }
   const go = s._go; go[0] = s.x - T[0]; go[1] = s.y - (T[1] + B.pegR - (HU[0] + HU[1]) / 2); go[2] = s.z - T[2]; go[3] = wrapA(s.heading - T[3]); go[4] = s.pitch - T[4];
   s.preload = 0; s.hopHeld = !!s.hopHeld;
   if (s.grindV < B.grindMinSpeed) s.stalls++;
@@ -1502,6 +1604,7 @@ function grindPose(s, env, B, w, wy = w) {
 
 function grindStep(s, input, env, B) {
   const dt = DT, g = B.gravity, E = env.edges;
+  s.flow.g.spinAsk = 0;            // (claude/bikegrind: the balance's A / D taps on a grind never ask a 180)
   const steer = clamp(input.steer || 0, -1, 1), hop = !!input.hop;
   s.grindT += dt;
   // speed along the edge: its slope, the material's drag; slower than grindMinSpeed it settles into a stall
@@ -1533,7 +1636,21 @@ function grindStep(s, input, env, B) {
   const A = B.grindAssist;
   // (+ the edge's own unevenness: a deterministic wander along the distance ridden, stronger with speed)
   const bump = B.grindBump * Math.sin(s.grindDist * 2.3 + 0.8 * Math.sin(s.grindDist * 0.9)) * Math.min(1, s.grindV / 3);
-  s.grindBal += (B.grindTip * (1 - A) * s.grindBal - B.grindHold * A * s.grindBal + B.grindSteer * steer + bump) * dt;
+  const G = s.flow.g;
+  if (GR.on) {
+    // (claude/bikegrind) the kind from the lean keys (Z / I forward = feeble, X / K back = smith, none = double-peg),
+    // blended over kindTime; the balance tips by itself, the edge wobbles it, A / D lean against it; a stall tips faster
+    const lean = input.lean || 0, k = lean < -0.5 ? 1 : lean > 0.5 ? 2 : 0, kb = 1 - Math.exp(-dt / Math.max(0.01, GR.kindTime) * 3);
+    G.wF += ((k === 1 ? 1 : 0) - G.wF) * kb; G.wS += ((k === 2 ? 1 : 0) - G.wS) * kb;
+    G.kind = G.wF > 0.5 ? 1 : G.wS > 0.5 ? 2 : 0; G.kinds[G.kind] += dt;
+    const stalled = s.grindV < GR.stallV;
+    const tip = GR.tip * (1 + (GR.feebleTip - 1) * G.wF + (GR.smithTip - 1) * G.wS) * (stalled ? GR.stallTip : 1);
+    const wob = GR.wobble * Math.sin(s.grindDist * 2.3 + 0.8 * Math.sin(s.grindDist * 0.9) + s.grindT * 1.7) * (stalled ? 1 : Math.min(1, 0.4 + s.grindV / 3));
+    s.grindBal += (tip * s.grindBal - GR.assist * s.grindBal + GR.steer * steer + wob) * dt;
+    // the kinds' drag (the speed bleeds)
+    s.grindV = Math.max(0, s.grindV - (GR.feebleDrag * G.wF + GR.smithDrag * G.wS) * dt);
+    if (stalled) s.grindStall += dt; else s.grindStall = 0;
+  } else s.grindBal += (B.grindTip * (1 - A) * s.grindBal - B.grindHold * A * s.grindBal + B.grindSteer * steer + bump) * dt;
   // the legs: crouched on the pegs (Space: deeper, the preload for the hop out)
   const legT = hop ? -1 : -0.5;
   const nl = s.legs + (legT - s.legs) * (1 - Math.exp(-B.legRate * dt));
@@ -1548,22 +1665,79 @@ function grindStep(s, input, env, B) {
   // the camera's vertical follow was jerked by it)
   const w = smooth(0, B.snapTime, s.grindT), wy = smooth(0, 2 * B.snapTime, s.grindT);
   grindPose(s, env, B, w, wy);
+  if (GR.on) { grindKindPose(s, E, seg, B, w); grindHooks(s, E, seg, B); }
   s.lean = s.grindBal * 0.35; s.leanTarget = s.lean; s.yawVel = 0;
-  const fx = Math.sin(s.heading), fz = Math.cos(s.heading), slN = Math.tan(s._g0[4]);
+  // (along the edge: a feeble / smith turns the heading across it, the travel stays along it)
+  const fx = Math.sin(s._g0[3]), fz = Math.cos(s._g0[3]), slN = Math.tan(s._g0[4]);
   s.vx = fx * s.grindV; s.vz = fz * s.grindV; s.vy = slN * s.grindV;
   s.spin[0] = s.spin[0]; s.cadence *= Math.exp(-6 * dt); s.pedalling = 0; s.footDown = 0; s.manual = 0; s.trick = 0;
   // leaving: a hop (released), the balance lost, a stall held too long
   if (!hop && s.hopHeld) { const p = s.preload; s.hopHeld = false; return grindExit(s, env, B, "hop", steer * 1.0, B.popVel + B.popPreload * p); }
   s.hopHeld = hop;
+  if (GR.on) {
+    // (claude/bikegrind) lost (the balance, or a stall held too long) = off to that side: a SOFT fall over a low drop
+    // (the pegs' height over the ground under the bike), the old crash only from high or fast
+    if (Math.abs(s.grindBal) >= 1 || s.grindStall > GR.stallTime) {
+      const stall = Math.abs(s.grindBal) < 1, side = sgn(s.grindBal) || -s.grindSide;
+      const drop = s._g0[1] - (E.lineH[E.segLine[seg]] > 0 ? s._g0[1] - E.lineH[E.segLine[seg]] : s._g0[1] - 0.5);
+      G.falls++;
+      const v = s.grindV;
+      grindExit(s, env, B, stall ? "stall" : "fell off", side * GR.fallLat, 0);
+      if (drop < GR.softH && v <= B.grindCrash) { G.softUntil = s.t + GR.softTime; G.softFalls++; }
+      else crash(s, "fell off the edge");
+      return;
+    }
+  } else {
   if (Math.abs(s.grindBal) >= 1) {
     if (s.grindV > B.grindCrash) { grindExit(s, env, B, "fell off", sgn(s.grindBal) * 1.2, 0); crash(s, "fell off the edge"); return; }
     return grindExit(s, env, B, "fell off", sgn(s.grindBal) * 1.2, 0);
   }
   if (s.grindStall > B.stallTime) return grindExit(s, env, B, "stall", -0.8 * sgn(s.grindBal || 1), 0);
+  }
 }
 
+/** (claude/bikegrind) the grind's kind on the pose: FEEBLE = the bike turned across the edge about the rear peg, the
+ *  front wheel over the edge's top (its tyre on it); SMITH = turned away, the front hub dropped on the near side; the
+ *  rear peg stays on the edge. w: the snap's blend (0 -> 1) */
+function grindKindPose(s, E, seg, B, w) {
+  const G = s.flow.g, wF = G.wF * w, wS = G.wS * w;
+  if (wF < 1e-3 && wS < 1e-3) return;
+  const T = s._g0, li = E.segLine[seg], off = E.lineW[li] / 2 + B.pegOut, H = E.lineH[li];
+  // (the edge is on the side opposite the bike's offset from it: grindTarget put the bike at edge + side x off x left)
+  const lx = Math.cos(T[3]), lz = -Math.sin(T[3]);
+  const sd = (s.x - T[0]) * lx + (s.z - T[2]) * lz;
+  void sd;
+  const o = seg * 6, tx = E.seg[o + 3] - E.seg[o], tz = E.seg[o + 5] - E.seg[o + 2], tl = Math.sqrt(tx * tx + tz * tz) || 1;
+  // the bike's offset direction from the edge in world: side x (-tz, tx) / tl; toward the edge = its negative
+  const ox = -tz / tl * s.grindSide, oz = tx / tl * s.grindSide;
+  const toEdge = -(ox * lx + oz * lz) >= 0 ? 1 : -1;            // +1: the edge on the bike's left (turning left = + heading)
+  const aF = Math.asin(clamp((off + 0.07) / B.wheelbase, 0, 0.6)), pF = Math.atan((B.wheelR - B.pegR) / B.wheelbase);
+  const drop = clamp(Math.min(GR.smithDrop, H - B.wheelR - B.pegR - 0.03), 0, 0.3), pS = -Math.atan(drop / B.wheelbase);
+  const yaw = toEdge * (aF * wF - 0.22 * wS), dp = pF * wF + pS * wS;
+  // about the rear hub: keep it where it is (on the edge), turn + tilt the bike
+  wheelOffsets(s, B);
+  const hR = s.heading, rx = s.x + Math.sin(hR) * RF[1], rz = s.z + Math.cos(hR) * RF[1], ry = s.y + HU[1];
+  s.heading = hR + yaw; s.pitch += dp;
+  wheelOffsets(s, B);
+  s.x = rx - Math.sin(s.heading) * RF[1]; s.z = rz - Math.cos(s.heading) * RF[1];
+  s.y = ry - HU[1];
+  const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+  for (let i = 0; i < 2; i++) { s.wheelPos[i * 2] = s.x + fx * RF[i]; s.wheelPos[i * 2 + 1] = s.z + fz * RF[i]; s.wheelY[i] = s.y + RU[i]; s.wheelBot[i] = s.wheelY[i]; }
+  s.yLow = Math.min(s.wheelBot[0], s.wheelBot[1]);
+}
+/** (claude/bikegrind) the sound / sparks hooks: scrape 0..1 (the peg on the edge: its speed), spark 0..1 (steel, and
+ *  stone a little, from sparkV), at the rear peg; mat 0 stone, 1 steel, 2 wood */
+function grindHooks(s, E, seg, B) {
+  const G = s.flow.g, t = E.lineType[E.segLine[seg]], steel = t === EDGE.rail ? 1 : 0, wood = t === EDGE.bench ? 1 : 0;
+  G.mat = steel ? 1 : wood ? 2 : 0;
+  G.scrape = clamp(s.grindV / 4, 0, 1);
+  G.spark = wood ? 0 : clamp((s.grindV - GR.sparkV) / 3, 0, 1) * (steel ? 1 : 0.6);
+  G.sparkX = s.wheelPos[2]; G.sparkZ = s.wheelPos[3]; G.sparkY = s.wheelY[1] + 0 * B.pegR;
+}
 /** off the edge: ballistic from here (latV: m/s toward the bike's left, upV: m/s up added) */
 function grindExit(s, env, B, why, latV, upV) {
+  // (claude/bikegrind) a feeble / smith turns the bike across the edge: it leaves along the edge, straightened
+  if (GR.on) { s.heading = s._g0[3]; const G = s.flow.g; G.last = G.kind; G.lastDist = s.grindDist; G.scrape = 0; G.spark = 0; G.wF = 0; G.wS = 0; }
   const fx = Math.sin(s.heading), fz = Math.cos(s.heading), lx = fz, lz = -fx;
   s.vx = fx * s.grindV + lx * latV; s.vz = fz * s.grindV + lz * latV; s.vy = Math.tan(s._g0[4]) * s.grindV + upV;
   if (why === "hop") { s.hops++; s.hopT = 0; s.popStep = s.steps; }
@@ -1595,6 +1769,10 @@ function landing(s, wheel, sl, vn, vL, vF, B) {
   // (owner round 2: a walking-pace touch-down - rolled off a kicker's open back at 0.5 m/s, nose down 42 deg - is never a
   // bail: the kid puts a foot down. Slower than 2 m/s and softer than 2 m/s into the ground: sketchy at worst)
   if (!moving && vn < 2) for (const r of R) if (r[1] > 0.99) r[1] = 0.99;
+  // (claude/bikegrind) a lost grind's soft fall (a low drop): the kid puts a foot down, sketchy at worst
+  if (s.t < s.flow.g.softUntil) { for (const r of R) if (r[1] > 0.99) r[1] = 0.99; s.flow.g.softUntil = -9; }
+  // (claude/bikegrind) the 180: the turn ends at the touch-down; landed facing back (the velocity behind) = FAKIE
+  { const G = s.flow.g; if (G.spinT >= 0) { G.spinT = -1; G.spins++; } if (GR.spin180 && vF < -1 && G.spinDir) { G.fakieLand = 1; G.fakieT = 0; G.pivotDir = G.spinDir; } G.spinDir = 0; }
   let cause = "", worst = 0, why = "";
   for (const [name, sev] of R) {
     if (sev > 1 && !cause) cause = name;

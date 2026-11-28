@@ -34,6 +34,19 @@
           background: rgba(20, 24, 30, .78); color: #f2c12e; font: 600 13px/1.4 system-ui, sans-serif; pointer-events: none;
           opacity: 0; transition: opacity .25s; white-space: nowrap; }
   #hint kbd { font: 700 12px ui-monospace, Consolas, monospace; color: #fff; padding: 0 4px; border: 1px solid #667; border-radius: 3px; }
+  /* (claude/bikegrind) the grind HUD: its name + distance, the balance meter (the needle = the side it tips to) */
+  #grindhud { position: fixed; left: 50%; top: 16%; transform: translateX(-50%) translateY(6px); display: grid; justify-items: center; gap: 6px;
+              pointer-events: none; opacity: 0; transition: opacity .15s, transform .15s; }
+  #grindhud.on { opacity: 1; transform: translateX(-50%); }
+  #grindhud .gname { font: 800 22px/1.1 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.65); letter-spacing: .01em; }
+  #grindhud .meter { position: relative; width: 260px; height: 14px; border-radius: 7px; background: rgba(20, 24, 30, .78); border: 1px solid rgba(255,255,255,.25); overflow: hidden; }
+  #grindhud .meter .zone { position: absolute; left: 32%; width: 36%; top: 0; bottom: 0; background: rgba(143, 214, 148, .28); }
+  #grindhud .meter .needle { position: absolute; top: -2px; bottom: -2px; width: 6px; margin-left: -3px; left: 50%; border-radius: 3px; background: #8fd694; box-shadow: 0 0 6px rgba(0,0,0,.6); }
+  #grindhud .ghelp { font: 600 13px/1.3 system-ui, sans-serif; color: #f2f4f7; background: rgba(20, 24, 30, .7); padding: 3px 10px; border-radius: 10px; }
+  @media (prefers-reduced-motion: reduce) { #grindhud { transition: none; } }
+  /* (claude/bikegrind) the tuning panel collapses to a slim tab: the screen almost clear while riding */
+  .upanel.closed { width: 168px !important; opacity: .82; }
+  .upanel.closed:hover { opacity: 1; }
 </style>
 <script type="importmap">
 {
@@ -47,10 +60,11 @@
 </script>
 </head>
 <body>
-<div id="title"><b>Bike Lab</b> <small>the kid's BMX, feel rounds 1-4 · docs/BIKE.md · ? controls</small></div>
+<div id="title"><b>Bike Lab</b> <small>the kid's BMX, feel rounds 1-4 · docs/BIKE.md · H / ? controls</small></div>
 <div id="card"></div>
 <div id="banner"></div>
 <div id="hint"></div>
+<div id="grindhud" aria-live="polite"></div>
 <div id="tele">loading…</div>
 <script type="module">
   // bike lab 2 (2026-11-28): the BMX spot by default (debug/bikeSpot.js); ?lab=old (or ?city=) the old test ground (debug/bikeLab.js)

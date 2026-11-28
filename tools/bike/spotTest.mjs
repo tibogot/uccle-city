@@ -13,6 +13,7 @@ import { SPOT, SPOT_SPOTS, SOLIDS, spotGround, spotEdges, spotColliders, withOne
 import { buildColliders, KIND } from "../../viewer/drive/colliders.js";
 import { createBikeEnv } from "../../viewer/bike/bikeEnv.js";
 import { applyFeel } from "../../viewer/bike/bikeFeel.js";
+import { grindChecks, staticChecks } from "./spotGrind.mjs";
 
 const quiet = process.argv.includes("--quiet"), ridesOnly = process.argv.includes("--rides-only");
 const rows = [];
@@ -401,8 +402,12 @@ const hopGrind = (name, startZ, v, leads, pedal = 0.3, at = null) => {
   const dr = ride(spot("drift pad", 6.5), (q, t) => ({ pedal: t < 1 ? 1 : 0, steer: t > 0.8 ? -1 : 0, brakeR: t > 0.9 && t < 2.2 ? 1 : 0 }), 4);
   check("drift pad: a skid turn on the packed gravel (rear brake + full steer at 23 km/h), no crash", dr.crashes === 0, `${crashTxt(dr)}, heading turned ${f1((dr.heading - SPOT_SPOTS["drift pad"][2]) * 57.3)} deg`, "no crash");
 }
-
+// ---------------------------------------------------------------- GRINDS ROUND 2, THE STREET CORNER, THE 180
+// (claude/bikegrind, rule bike-grind-tagged-edges: tools/bike/spotGrind.mjs)
+await grindChecks({ check, env, FEELN });
 }
+FEELN = "";
+await staticChecks({ check });
 applyFeel("old");
 const ms = performance.now() - T0;
 if (!quiet || failed) {

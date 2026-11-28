@@ -76,6 +76,9 @@ Kid numbers (a ~11 year old, 40 kg + an 11 kg BMX): flat 25 km/h seated, 30.6 km
 | crouch + hop (back slope: a tap pumps, a charged release still pops: round 3) | Space hold / release | A |
 | pump (round 3, feel new: press on the back side of a roller / berm, let go on the face; one press = a 0.6 s stroke) | C | B |
 | trick (air) | F | X |
+| the 180 (claude/bikegrind: in the air, or just before the hop; lands fakie, then he turns round) | T, or a double tap of A / D (Left / Right) within 0.28 s | L3 |
+| on a grind: keep the balance / feeble / smith / pop off (claude/bikegrind) | A / D (press against the needle) / Z held / X held / Space | stick X / stick up / stick down / A |
+| the controls menu (claude/bikegrind; replaces the old card: F1 dropped, Chrome takes it) | H or ?; Esc closes | - |
 | reset / get up / camera / pause / spots | R / G / V / P / 1-9 (start, kicker, table, pump, roots, bowl, kerb, sand, ...); 0 / N / B the BMX park (the Park folder) | Back / - / Y |
 | get on / off the bike (claude/kid) | E (walk up to it; off when slow: stopped = it stands, rolling = it falls) | - |
 | on foot (claude/kid) | W A S D / arrows walk, Shift run, Space jump, C crouch, mouse drag camera | - |
@@ -684,3 +687,37 @@ back slope pops). Feel "new" (bikeFeel.js; ?feel=old keeps the old):
 Polish: the dust puffs fade in / out with a per-puff opacity (peak 0.2, 0.3-0.8 s, softer rim, a little emissive: no dark disc in shade); the skid marks lie in the
 ground's plane (debug/bikeSpotFx.js streakBasis); the hills' houses got stone cornices, capped brick chimneys and zinc
 dormers with windows (bikeSpotMeshes.js houseDetails: closed boxes sunk into the body / roof). All in `bikespot`.
+
+### Round 5: grinds, the street corner, the 180, K51, the controls menu (2026-11-28, claude/bikegrind, rule bike-grind-tagged-edges)
+- **Grinds** (BIKE_GRIND in bikePhysics.js, the lab's "Bike: grinds" folder; ?grinds=old = the round-2 grind): the lock-on
+  window is the round-2 one (falling, pegs -5..+30 cm of the top, 0.45 m out, 40 deg); the lean keys pick the grind
+  (none = DOUBLE-PEG, Z = FEEBLE: the bike turned ~20 deg across the edge about the rear peg, the front tyre over / on
+  it; X = SMITH: turned away, the front hub dropped); the balance tips by itself (tip 1.5 /s, wobble 0.55, assist 0.25),
+  A / D lean against it (steer 2.6): ignored it falls in ~1-2 s; the speed bleeds (drag + feebleDrag / smithDrag); under
+  stallV 0.45 m/s a stall tips 2.2x faster and drops off after 0.9 s; a lost balance over a drop under softH 1.25 m is a
+  SOFT fall (the landing capped at sketchy). Hooks: s.flow.g.scrape / spark / mat / sparkX..Z (the lab's sparks:
+  debug/bikeGrindFx.js, a fixed pool of 64; the scrape sound is bikeAudio.js's own, off by default). HUD: "grind:
+  double-peg 2.4 m" + the balance meter (top centre; the help line from the live keys, the first 3 grinds).
+- **Tagged edges** (spotEdgeLines): bench lips (4), the ledge, the stair block's handrail, the funbox rail + the funbox
+  table's two side edges, and the street corner's flat rail, kinked rail, low wall, kerb run, two planter rims.
+- **The street corner** (viewer/bike/bikeCorner.js, x 13..25, z -28..-12, beside the plaza): two street benches, a 6 m
+  flat rail (0.40 m), a 3-step stair set (a solid: ramp up, 1.6 m platform) with a kinked rail (flat - down - flat), a
+  bluestone kerb run (0.30 m), a brick low wall with a bluestone coping (0.54 m), two concrete planters with clipped
+  shrubs, four low cast-iron bollards (0.55 m, a top: hoppable), a green bin, a STIB-style shelter (steel posts, zinc
+  roof, glass back, lit advert, a backless bench inside). Every piece closed, grounded / touching what carries it,
+  joints sunk 5 mm (no coplanar faces), merged per shared material (one draw each). Spots "street corner", "flat rail",
+  "kinked rail".
+- **The 180** (BIKE_GRIND spin180 ...): T or a double tap; in the air the turn spreads over 85 % of the flight left
+  (spinTime 0.42 .. 0.6 s), asked on the ground it waits spinBuffer 0.25 s for the hop; landed facing back = fakie; after
+  fakieOut 0.45 s rolling back he swings it round (pivotTime 0.5 s, the travel kept: the tyres' side grip off for it).
+- **K51**: a bubble-letter piece (cloud, 3-D block, fade fill, shines) in the middle of the graffiti wall's riders' face
+  (viewer/bike/bikeSpot.js GRAFFITI / graffitiLayout, painted by debug/bikeSpotLook.js); the tags keep its box free.
+- **The controls menu** (debug/bikeControls.js, from bikeInput.js KEYS / PAD / CONTROLS): a "? Controls" pill
+  bottom-left; open = a glass panel, groups Ride / Jumps / Tricks & grinds (+ Drift & backward, Camera & lab folded),
+  keycaps in the player's layout (navigator.keyboard: Z Q S D on an AZERTY), a Keyboard / Gamepad toggle, "new" dots
+  until opened once, REMAP (click the keys, press a key; a used key warns, again = swap; lab keys refused; saved,
+  "Reset keys"), H / ? / Esc, a focus trap. Fits 1280 x 720 with the advanced groups folded. The tuning panel folds
+  to a slim tab. Contrast (WCAG, the glass over the worst background): dark text 8.2:1, muted 4.8:1, headings 5.4:1;
+  light text 12.2:1, muted 5.2:1, headings 5.8:1; keycaps 12-18:1.
+- **The WebGPU error at load** (MeshPhysicalNodeMaterial_111 = the kid's camera-fade twin): the kid's Nearest 1x1
+  placeholders (unfilterable in r187: one binding) were replaced by filterable KTX2s (two): Linear placeholders now.

@@ -23,7 +23,7 @@
 // FEEL ROUND 4 (sections 17, 18): the zero-garbage step (tools/bike/zeroGarbage.mjs in a fresh process: flat ground and
 // the D6 spot); the camera (CameraRig): speed sense, looking into turns, the landing dip, never inside a solid / under
 // minClear, smooth down the stairs and onto a grind.
-import { DT, BIKE, SURF, createBikeState, stepBike, groundQuery, bikeSpeed, stateHash, advanceBike, restHeight, wheelPoints, BIKE_RANGES, bikePose } from "../../viewer/bike/bikePhysics.js";
+import { DT, BIKE, BIKE_GRIND, SURF, createBikeState, stepBike, groundQuery, bikeSpeed, stateHash, advanceBike, restHeight, wheelPoints, BIKE_RANGES, bikePose } from "../../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../../viewer/bike/bikeEnv.js";
 import { testGround, testHeight, testColliders, SPOTS, KERB, KICKER, TABLE, SLOPE, STEEP, SAND, WALL, LOG, PUMP, BOUNDS } from "../../viewer/bike/bikeGround.js";
 import { buildColliders, KIND } from "../../viewer/drive/colliders.js";
@@ -648,6 +648,9 @@ function randomInputs(seed, n) {
   const apex = 1.0 / BIKE.gravity;
   check("grind: no snap while rising / at 50 deg / 0.55 m off / pegs 15 cm under the top", (rise.snapT < 0 || rise.snapT > apex) && !wide.s.grinds && !far.s.grinds && !low.s.grinds,
     `rising: ${rise.snapT < 0 ? "none" : `snapped ${f2(rise.snapT)} s, after the apex (${f2(apex)} s)`}; in the 0.4 s pass: 50 deg ${wide.s.grinds}, 0.55 m off ${far.s.grinds}, 15 cm under ${low.s.grinds}`, "never rising; 0, 0, 0");
+  // (claude/bikegrind: 15c-15d' are the ROUND-2 grind's checks - its helper, one kind - run as ?grinds=old,
+  // BIKE_GRIND.on 0; the new grind (kinds, the ridden balance, the soft fall) is checked in tools/bike/spotTest.mjs "GRINDS")
+  const grOn = BIKE_GRIND.on; BIKE_GRIND.on = 0;
   // ---- 15c. the ledge: along 10 m, through a 30 deg bend, off at a 90 deg corner (straight on, lands)
   const led = drop(LEDGE.x - 0.3, LEDGE.z0 + 1, 0, 6, LEDGE.h + 0.08, { secs: 5 });
   check("grind: a 30 deg bend is followed, a 90 deg corner is left", led.s.grinds === 1 && led.s.grindExit === "corner" && led.s.grindDist > 12.5 && led.s.crashes === 0 && led.s.lastLanding?.band !== "bail",
@@ -676,6 +679,7 @@ function randomInputs(seed, n) {
     for (const v of [3, 4, 5]) for (let k = 0; k <= 12; k++) { const lead = k * 0.05, s = playerHop(spot, startZ, v, lead, spot === "bench" ? 4 : 5); n++; crashes += s.crashes; if (s.grinds) { ok++; lo = Math.min(lo, lead); hi = Math.max(hi, lead); } }
     check(`grind as a player: a full hop onto the ${spot} from beside it`, ok >= n * 0.5 && crashes === 0, `${ok} / ${n} hops grind (3, 4, 5 m/s; released ${f2(lo)}-${f2(hi)} s before it), ${crashes} crashes`, ">= half, 0 crashes");
   }
+  BIKE_GRIND.on = grOn;
   // ---- 15e. stairs: the ramp rides down smoothly (the raw steps do not), up = off and pushing
   const downStairs = (g, v) => {
     const env = createBikeEnv({ sets: () => [COL], ground: g, edges: testEdges }), s = createBikeState(130, 76, Math.PI, testHeightRamped(130, 76));
