@@ -133,6 +133,45 @@ for (const [w, label, want] of [[0.3, "coping 0.3 m", 0], [0.42, "coping 0.42 m"
   out(ok, `ledge: ${label} at 8 angles: ${kept} / ${total} top cells keep the layer${want ? " (should: wide)" : " (its cap carries it)"}, ${groundCut} ground cells cut${OLD ? " (OLD)" : ""}`);
 }
 
+// ---- exposure (claude/xmaslive, rule snow-exposure-per-cell): the ground cover's edge under an overhang / at a facade
+// foot, as cityWeatherize.js reads the map: a 3 m step (an awning, a roof over the pavement) at 8 angles on the 12.5 cm
+// cells, ground pixels at 0; the exposure contour at 0.5 sampled along the true edge every 1 cm, its largest deviation
+// off its 1 m running mean. Per-cell exposure blended (the fix) vs the exposure of the blended height (?snowexp=old:
+// the snowfast filtered fetch: a zigzag along every front, Saint-Job 2026-11-28)
+{
+  const expOf = (h, y) => { const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    return Math.max(ss(h - 0.6, h - 0.25, y), ss(1.2, 4.0, h - y) * 0.65); };
+  const worst = [];
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 16 + 0.13;                                    // never on the grid
+    const Hc = (i, j) => { const [u] = rot((i + 0.5) * CELL, (j + 0.5) * CELL, a); return u < 0 ? 3 : 0; };
+    const expAt = (x, z) => {
+      const cx = x / CELL - 0.5, cz = z / CELL - 0.5, i0 = Math.floor(cx), j0 = Math.floor(cz), fx = cx - i0, fz = cz - j0;
+      const lerp = (p, q, t) => p + (q - p) * t;
+      if (OLD) { const h = lerp(lerp(Hc(i0, j0), Hc(i0 + 1, j0), fx), lerp(Hc(i0, j0 + 1), Hc(i0 + 1, j0 + 1), fx), fz); return expOf(h, 0); }
+      return lerp(lerp(expOf(Hc(i0, j0), 0), expOf(Hc(i0 + 1, j0), 0), fx), lerp(expOf(Hc(i0, j0 + 1), 0), expOf(Hc(i0 + 1, j0 + 1), 0), fx), fz);
+    };
+    // walk the true edge (u = 0) every 1 cm over 6 m; across it find where the exposure crosses 10 / 50 / 90 % of its fall
+    const c = Math.cos(a), sn = Math.sin(a), off = [], width = [];
+    for (let t = -3; t <= 3; t += 0.01) {
+      const at = (u) => [C + u * c - t * sn, C + u * sn + t * c];
+      const cross = (lvl) => { let lo = -0.6, hi = 0.6; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2, [x, z] = at(m); if (expAt(x, z) < lvl) lo = m; else hi = m; } return (lo + hi) / 2; };
+      const e0 = expOf(3, 0), L = (f) => e0 + (1 - e0) * f;           // (under a 3 m roof the wind still brings 0.42)
+      off.push(cross(L(0.5))); width.push(Math.abs(cross(L(0.9)) - cross(L(0.1))));
+    }
+    let dev = 0;
+    for (let q = 50; q < off.length - 50; q++) { let m = 0; for (let r = q - 50; r <= q + 50; r++) m += off[r]; m /= 101; dev = Math.max(dev, Math.abs(off[q] - m)); }
+    const wMean = width.reduce((x, y) => x + y, 0) / width.length;
+    worst.push({ dev, w: wMean, r: dev / Math.max(1e-3, wMean) });
+  }
+  // a tooth shows when the contour's wobble is larger than the soft ramp it sits in (a hard edge along the cells' corners)
+  const w = worst.reduce((m, x) => (x.r > m.r ? x : m), worst[0]);
+  out(w.r <= 0.75, `exposure: the cover's edge under a 3 m overhang at 8 angles: its 0.5 line wobbles ${(w.dev * 100).toFixed(1)} cm inside a ${(w.w * 100).toFixed(1)} cm soft ramp (wobble / ramp ${w.r.toFixed(2)} <= 0.75; the blended height's exposure: a hard edge along the cells' corners)${OLD ? " (OLD)" : ""}`);
+  const cwz = fs.readFileSync(path.join(ROOT, "viewer/weather/cityWeatherize.js"), "utf8");
+  out(!OLD && /const EXP_OLD = /.test(cwz) && /if \(EXP_OLD \|\| !SMOOTH_EXPOSURE \|\| o\.lite\) \{ exposed\.assign\(expOf\(s\.x\)\); return; \}/.test(cwz),
+    "sources: cityWeatherize.js's filtered-fetch path blends the 4 cells' own exposure (?snowexp=old = the blended height's)");
+}
+
 // ---- sources: the bake's mark() (cityWeather.js) and the overhead pass
 const cw = fs.readFileSync(path.join(ROOT, "viewer/weather/cityWeather.js"), "utf8");
 const drawnOk = /const drawn = \(o\) => DRAWN_OLD \|\| \(o\.layers\.mask & ~WX_LAYER_BITS & camMask\) !== 0;/.test(cw) && /if \(!drawn\(o\)\)/.test(cw);
@@ -148,7 +187,7 @@ out(/r\.sdA\.buffer/.test(wk) && /r\.cut\.buffer/.test(wk), "sources: the worker
 const sl = fs.readFileSync(path.join(ROOT, "viewer/weather/snowLayer.js"), "utf8");
 out(!OLD && /map\.sampleLin\(P\.xz\)/.test(sl) && /SDF_EDGE/.test(sl), "sources: the layer's fragment cuts at the signed distance (?snowsdf=old = the vertex flag)");
 const feats = fs.readFileSync(path.join(ROOT, "viewer/features.js"), "utf8");
-for (const k of ["snowsdf", "wxfill", "wxdrawn", "wxprops"]) out(new RegExp(`old\\("${k}"`).test(feats), `features.js: the ${k} row (the dev panel's A/B)`);
+for (const k of ["snowsdf", "wxfill", "wxdrawn", "wxprops", "snowexp"]) out(new RegExp(`old\\("${k}"`).test(feats), `features.js: the ${k} row (the dev panel's A/B)`);
 
 if (fails) { console.log(`snowEdgeCheck: ${fails} FAIL`); process.exit(1); }
 console.log("snowEdgeCheck: PASS");

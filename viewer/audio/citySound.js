@@ -25,6 +25,7 @@ import { TransitBank, createTramVoice, createTrainVoice, playTramBell, playTramC
 import { AmbienceBank, BirdBank, BellBank, createWindBed, createHumBed, createRainBed, createPlaygroundVoice, birdActivity, playHourStrikes } from "./ambience.js";
 import { CrashBank, playImpact, createScrapeVoice } from "./crash.js";
 import { playBuffer, clamp } from "./util.js";
+import { calendarMonth } from "../seasons/seasonMode.js";   // (claude/xmaslive: the birds follow the city's calendar, rule xmas-season-date)
 import { createPlayerEngine, ENGINE_OLD } from "./engineSound.js";
 
 export const CITY_SOUND_OLD = typeof location !== "undefined" && /[?&]citysound=old(&|$)/.test(location.search);
@@ -571,7 +572,7 @@ export function createCitySound(host, opts = {}) {
 export function hookCitySound({ soundGate, camera, world, driver, getTram, getTrains, getTraffic, getFlocks, wx, updaters, log = () => {} }) {
   if (CITY_SOUND_OLD) { log("city sound: off (?citysound=old: the city as before, silent)"); return null; }
   const fwd = { x: 0, y: 0, z: -1 }, e = camera.matrixWorld.elements;
-  let month = new Date().getMonth() + 1;
+  let month = calendarMonth() + 1;            // (the Brussels month, or the season's / a pinned ?day='s)
   const dayP = typeof location !== "undefined" ? new URLSearchParams(location.search).get("day") : null;
   if (dayP && /^\d{4}-\d{2}/.test(dayP)) month = +dayP.slice(5, 7);
   const flockOut = [];

@@ -33,6 +33,17 @@ export function seasonMode(params = new URLSearchParams(typeof location !== "und
   return { winter, day, why };
 }
 
+/** month (0-11) of a day of the year (1-365, no leap day) */
+export const monthOfDay = (d) => { let m = 11; while (m > 0 && CUM[m] >= d) m--; return m; };
+/** (claude/xmaslive, rule xmas-season-date: one calendar) the month the city's people and sounds live in: the season's
+ *  day when it is winter or a ?day= is pinned (the tours, the dev panel, ?xmas=1 in July = December), else the BRUSSELS
+ *  month of `now` (never the visitor's clock: a Tokyo visitor on 30 Nov 20:00 Brussels is still in November) */
+export function calendarMonth(params = new URLSearchParams(typeof location !== "undefined" ? location.search : ""), now = new Date()) {
+  const S = seasonMode(params, now);
+  if (S.winter || (params.has("day") && isFinite(+params.get("day")))) return monthOfDay(S.day);
+  return brusselsDate(now).month;
+}
+
 /** the time presets' solar hour on `day`, from the summer hour (sunrise / sunset in local solar hours: season.js sunInfo) */
 export function presetHour(id, summerHour, sun, sunSummer) {
   if (id === "golden" || id === "twilight") return sun.sunset + (summerHour - sunSummer.sunset);

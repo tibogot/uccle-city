@@ -22,6 +22,7 @@ import { personUniforms } from "./personMaterial.js";
 import { CityGraph } from "./cityGraph.js";
 import { CitySim, R_KEEP } from "./citySim.js";
 import { walkState, signalClock } from "../traffic/signals.js";
+import { calendarMonth } from "../seasons/seasonMode.js";   // (claude/xmaslive: the clothes follow the city's calendar, rule xmas-season-date)
 
 const qs = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const MAX = Math.max(32, Math.min(800, +(qs.get("pedmax") ?? 420)));
@@ -180,7 +181,7 @@ export const cityPeds = {
         const tl = getTram(), d = new Date();
         sim.hour = this.hour ?? (tl ? tl.clockSecs / 3600 : d.getHours() + d.getMinutes() / 60);   // (?pedhour= / cityPeds.hour: a fixed hour for checks)
         sim.weekend = d.getDay() === 0 || d.getDay() === 6;
-        const m = d.getMonth(), season = [0.95, 0.9, 0.7, 0.5, 0.3, 0.1, 0.0, 0.05, 0.25, 0.5, 0.75, 0.9][m];
+        const m = calendarMonth(), season = [0.95, 0.9, 0.7, 0.5, 0.3, 0.1, 0.0, 0.05, 0.25, 0.5, 0.75, 0.9][m];
         const rain = Math.min(1, personUniforms.rain.value);
         sim.setWeather({ season, rain }); personUniforms.season.value = season;
       }
