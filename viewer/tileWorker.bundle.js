@@ -10055,10 +10055,12 @@ function taperSteps(surf) {
 }
 var CURVE_ERR_EDGE = 0.03;
 var CURVE_ERR = 0.015;
+var SUBCURVE_OLD = typeof location !== "undefined" && /[?&]subcurve=old(&|$)/.test(location.search);
 function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
   const key = (p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
   const ins = /* @__PURE__ */ new Map();
+  const segs = [];
   let added = 0, maxTurnBefore = 0;
   const turnAt = (a, b, c) => {
     const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1];
@@ -10103,6 +10105,7 @@ function smoothCurves(surf) {
       if (!ins.has(kab) && !ins.has(`${key(b)}|${key(a)}`)) {
         ins.set(kab, pts);
         added += pts.length;
+        segs.push([a, b, pts]);
       }
     }
   }
@@ -10123,13 +10126,105 @@ function smoothCurves(surf) {
     }
     return out;
   };
+  let subMoved = 0, subPts = 0;
+  if (segs.length && !SUBCURVE_OLD) {
+    const SC = 4, sg = /* @__PURE__ */ new Map();
+    segs.forEach((S3, i) => {
+      const [a, b] = S3;
+      S3.poly = [a, ...S3[2], b];
+      let L2 = 0;
+      S3.cum = S3.poly.map((p, k) => k ? L2 += D(S3.poly[k - 1], p) : 0);
+      for (let x = Math.floor(Math.min(a[0], b[0]) / SC); x <= Math.floor(Math.max(a[0], b[0]) / SC); x++) for (let z = Math.floor(Math.min(a[1], b[1]) / SC); z <= Math.floor(Math.max(a[1], b[1]) / SC); z++) {
+        const k = x * 100003 + z;
+        let c = sg.get(k);
+        if (!c) sg.set(k, c = []);
+        c.push(i);
+      }
+    });
+    const ends = /* @__PURE__ */ new Set();
+    for (const S3 of segs) {
+      ends.add(key(S3[0]));
+      ends.add(key(S3[1]));
+    }
+    const TOL = 0.012;
+    const onSeg = (p) => {
+      const out = [];
+      for (const i of sg.get(Math.floor(p[0] / SC) * 100003 + Math.floor(p[1] / SC)) || []) {
+        const [a, b] = segs[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+        if (l2 < 1e-8) continue;
+        const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+        if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+        if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) <= TOL) out.push([i, t]);
+      }
+      return out;
+    };
+    const place = (i, p) => {
+      const P = segs[i].poly;
+      let best = null;
+      for (let k = 0; k + 1 < P.length; k++) {
+        const A = P[k], B = P[k + 1], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1e-12, u = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dz) / l2)), q = [A[0] + dx * u, A[1] + dz * u], d = D(p, q);
+        if (!best || d < best.d) best = { d, k, u, at: q, s: segs[i].cum[k] + D(A, q) };
+      }
+      return best;
+    };
+    const moved = /* @__PURE__ */ new Map();
+    const visit = (r) => {
+      for (const p of r) {
+        const kp = key(p);
+        if (ends.has(kp) || moved.has(kp)) continue;
+        const on = onSeg(p);
+        if (on.length === 1) moved.set(kp, [on[0][0], place(on[0][0], p)]);
+      }
+    };
+    const mine = (q) => q.drive || q.cut;
+    for (const q of surf.surfaces) if (mine(q)) q.rings.forEach(visit);
+    if (moved.size) {
+      const segOf = (p) => {
+        const kp = key(p);
+        if (moved.has(kp)) return moved.get(kp);
+        return null;
+      };
+      const endOn = (i, p) => {
+        const S3 = segs[i], kp = key(p);
+        return kp === key(S3[0]) ? { s: 0, at: S3[0] } : kp === key(S3[1]) ? { s: S3.cum[S3.cum.length - 1], at: S3[1] } : null;
+      };
+      const sub = (r, closed) => {
+        const out = [], N2 = r.length;
+        for (let n = 0; n < N2; n++) {
+          const p = r[n], mp = segOf(p);
+          out.push(mp ? [mp[1].at[0], mp[1].at[1]] : p);
+          if (!closed && n === N2 - 1) break;
+          const q = r[(n + 1) % N2], mq = segOf(q);
+          if (!mp && !mq) continue;
+          const i = mp ? mp[0] : mq[0];
+          if (mp && mq && mp[0] !== mq[0]) continue;
+          const sp = mp ? mp[1].s : endOn(i, p)?.s, sq = mq ? mq[1].s : endOn(i, q)?.s;
+          if (sp == null || sq == null) continue;
+          const S3 = segs[i];
+          if (sq > sp) {
+            for (let k = 1; k < S3.poly.length - 1; k++) if (S3.cum[k] > sp + 1e-4 && S3.cum[k] < sq - 1e-4) {
+              out.push([S3.poly[k][0], S3.poly[k][1]]);
+              subPts++;
+            }
+          } else for (let k = S3.poly.length - 2; k >= 1; k--) if (S3.cum[k] < sp - 1e-4 && S3.cum[k] > sq + 1e-4) {
+            out.push([S3.poly[k][0], S3.poly[k][1]]);
+            subPts++;
+          }
+        }
+        return out;
+      };
+      subMoved = moved.size;
+      for (const q of surf.surfaces) if (mine(q)) q.rings = q.rings.map((r) => sub(r, true));
+      if (surf.flanks) surf.flanks = surf.flanks.map((l) => sub(l, false));
+    }
+  }
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
     if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
     for (const e of surf.edges || []) e.line = refine(e.line, false);
     if (surf.flanks) surf.flanks = surf.flanks.map((l) => refine(l, false));
   }
-  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore) };
+  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore), subMoved, subPts };
   return surf._curved;
 }
 function rampKerbPoints(surf) {
@@ -25077,4 +25172,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "6f0c0943e440e16f";
+self.__TILE_CODE_HASH = "b74716f107d73241";

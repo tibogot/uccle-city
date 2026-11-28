@@ -497,10 +497,12 @@ export function taperSteps(surf) {
  */
 const CURVE_ERR_EDGE = 0.03;       // m: the same for the outer edges (fronts of gardens, walls: seen from afar)
 const CURVE_ERR = 0.015;           // m: chord error allowed on a refined curve (round 3: by error, not by angle)
+const SUBCURVE_OLD = typeof location !== "undefined" && /[?&]subcurve=old(&|$)/.test(location.search);
 export function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
   const key = (p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
   const ins = new Map();                 // "a|b" -> points strictly between a and b (in a -> b order)
+  const segs = [];                       // [a, b, pts]: every refined segment (the sub-edge pass below)
   let added = 0, maxTurnBefore = 0;
   const turnAt = (a, b, c) => { const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1]; return Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz)) * 180 / Math.PI; };
   const D = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -544,7 +546,7 @@ export function smoothCurves(surf) {
       const pts = [];
       for (let i = 1; i < m; i++) pts.push(cr(p0, a, b, p3, i / m));
       const kab = `${key(a)}|${key(b)}`;
-      if (!ins.has(kab) && !ins.has(`${key(b)}|${key(a)}`)) { ins.set(kab, pts); added += pts.length; }
+      if (!ins.has(kab) && !ins.has(`${key(b)}|${key(a)}`)) { ins.set(kab, pts); added += pts.length; segs.push([a, b, pts]); }
     }
   }
   const refine = (r, closed) => {
@@ -561,13 +563,68 @@ export function smoothCurves(surf) {
     }
     return out;
   };
+  // SUB-EDGES (claude/kerbs round 6, rule drive-drops-kerb; ?subcurve=old: as before). A ring / line vertex that lies
+  // INSIDE a refined segment a-b (a dropped kerb's corner on a curved kerb, a cut sidewalk's corner on a curved back
+  // edge: UrbIS ramps have them too, 356 in D6) used to keep the chord on its own side while the neighbour across the
+  // line took the spline (refine is keyed by a|b): the two lapped or opened along the curve (B4 Rue Jean d'Osta lost a
+  // 0.5 m strip of sidewalk, D6 Rue Engeland 4 roadway cells went to sidewalk and moved 11 parked cars). Now such a
+  // vertex moves onto the refined polyline a, pts..., b (its nearest point there) and an edge between two vertices on the
+  // same segment takes the polyline's points between them: every ring and line that shares the kerb follows ONE curve.
+  let subMoved = 0, subPts = 0;
+  if (segs.length && !SUBCURVE_OLD) {
+    const SC = 4, sg = new Map();
+    segs.forEach((S, i) => { const [a, b] = S; S.poly = [a, ...S[2], b]; let L = 0; S.cum = S.poly.map((p, k) => (k ? (L += D(S.poly[k - 1], p)) : 0));
+      for (let x = Math.floor(Math.min(a[0], b[0]) / SC); x <= Math.floor(Math.max(a[0], b[0]) / SC); x++) for (let z = Math.floor(Math.min(a[1], b[1]) / SC); z <= Math.floor(Math.max(a[1], b[1]) / SC); z++) { const k = x * 100003 + z; let c = sg.get(k); if (!c) sg.set(k, (c = [])); c.push(i); } });
+    const ends = new Set(); for (const S of segs) { ends.add(key(S[0])); ends.add(key(S[1])); }
+    const TOL = 0.012;
+    // the segments whose CHORD holds p strictly inside (t in (0, 1), within TOL): [segment index, t]
+    const onSeg = (p) => { const out = []; for (const i of sg.get(Math.floor(p[0] / SC) * 100003 + Math.floor(p[1] / SC)) || []) { const [a, b] = segs[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (l2 < 1e-8) continue;
+      const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2; if (t <= 1e-4 || t >= 1 - 1e-4) continue; if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) <= TOL) out.push([i, t]); } return out; };
+    // p's place on segment i's refined polyline: { k (piece index), u (0..1 on it), at (the point), s (station) }
+    const place = (i, p) => { const P = segs[i].poly; let best = null;
+      for (let k = 0; k + 1 < P.length; k++) { const A = P[k], B = P[k + 1], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1e-12, u = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dz) / l2)), q = [A[0] + dx * u, A[1] + dz * u], d = D(p, q);
+        if (!best || d < best.d) best = { d, k, u, at: q, s: segs[i].cum[k] + D(A, q) }; } return best; };
+    const moved = new Map();               // key(p) -> [segment index, place]
+    const visit = (r) => { for (const p of r) { const kp = key(p); if (ends.has(kp) || moved.has(kp)) continue; const on = onSeg(p); if (on.length === 1) moved.set(kp, [on[0][0], place(on[0][0], p)]); } };
+    // (only the rings the garden-drive step made (build_surfaces.py --drives-only: `drive` ramps, `cut` sidewalk pieces)
+    // and the flanks: their new corners are the mid-segment vertices it adds. The UrbIS ramps' own mid-segment vertices
+    // (356 in D6) are left as they were: moving them re-drew parked cars on unchanged tiles (E4 +47 / -38, J4 +10 / -8))
+    const mine = (q) => q.drive || q.cut;
+    for (const q of surf.surfaces) if (mine(q)) q.rings.forEach(visit);
+    if (moved.size) {
+      const segOf = (p) => { const kp = key(p); if (moved.has(kp)) return moved.get(kp); return null; };
+      // the segment station of a vertex that is a refined segment's END: 0 at a, its length at b
+      const endOn = (i, p) => { const S = segs[i], kp = key(p); return kp === key(S[0]) ? { s: 0, at: S[0] } : kp === key(S[1]) ? { s: S.cum[S.cum.length - 1], at: S[1] } : null; };
+      const sub = (r, closed) => {
+        const out = [], N = r.length;
+        for (let n = 0; n < N; n++) {
+          const p = r[n], mp = segOf(p);
+          out.push(mp ? [mp[1].at[0], mp[1].at[1]] : p);
+          if (!closed && n === N - 1) break;
+          const q = r[(n + 1) % N], mq = segOf(q);
+          if (!mp && !mq) continue;
+          const i = mp ? mp[0] : mq[0];
+          if (mp && mq && mp[0] !== mq[0]) continue;      // (two different curves: a chord across, as before)
+          const sp = mp ? mp[1].s : endOn(i, p)?.s, sq = mq ? mq[1].s : endOn(i, q)?.s;
+          if (sp == null || sq == null) continue;
+          const S = segs[i];
+          if (sq > sp) { for (let k = 1; k < S.poly.length - 1; k++) if (S.cum[k] > sp + 1e-4 && S.cum[k] < sq - 1e-4) { out.push([S.poly[k][0], S.poly[k][1]]); subPts++; } }
+          else for (let k = S.poly.length - 2; k >= 1; k--) if (S.cum[k] < sp - 1e-4 && S.cum[k] > sq + 1e-4) { out.push([S.poly[k][0], S.poly[k][1]]); subPts++; }
+        }
+        return out;
+      };
+      subMoved = moved.size;
+      for (const q of surf.surfaces) if (mine(q)) q.rings = q.rings.map((r) => sub(r, true));
+      if (surf.flanks) surf.flanks = surf.flanks.map((l) => sub(l, false));   // (a flank's end at a moved ramp corner moves with it)
+    }
+  }
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
     if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
     for (const e of surf.edges || []) e.line = refine(e.line, false);
     if (surf.flanks) surf.flanks = surf.flanks.map((l) => refine(l, false));
   }
-  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore) };
+  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore), subMoved, subPts };
   return surf._curved;
 }
 

@@ -69,6 +69,10 @@ on 2026-11-17; their open items are carried into NOW below. Every merge: docs/QU
    left: cut pieces not refined like their neighbours on curved kerbs / edges (holes B4 / F9 / C3, D6 11 parked cars):
    fix smoothCurves for sub-edges with an A/B on the UrbIS ramps; then re-run streetlanes (F9 Av. de l'Agneau +17 m
    lane-dragged), roads slalomM / offCarriageCPlaces, trafmix (D6 bin at (-1031, 562), the stuck place E4 / D6).
+   Round 6: smoothCurves sub-edges for the drive-step rings (?subcurve=old): trafmix green (steps = HEAD 415), D6 /
+   E4 / J4 / K8 / B4 parked = HEAD. Left: holes where a narrow sidewalk is cut through (B4 256 / F9 56 / C3 69 cells:
+   the back edge's spline bows over a 0.5 m piece) and pits re-placed by the ramps -> streetlanes 12 new / 6 stale
+   (C8 Rue Molensteen turns 23 m), roads slalomM 4571.
    Reality rounds: facade-kit garage door without a real garage makes a drive (Delvaux 36: Street View shows a low plinth,
    railing and a garden gate, no garage; the facade kit paints one, so the gardens draw a drive there).
 

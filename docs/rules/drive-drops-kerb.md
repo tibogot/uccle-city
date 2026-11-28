@@ -70,3 +70,15 @@ trafmix: parkClamped (steps) is deterministic run to run but not a measure (per 
 the row, the parked objects carrying earlier sims' state). The row now counts clamp PLACES (a vehicle x a 10 m cell) in
 fresh sims (parked cars reset) on seeds 7 / 11 / 23 / 31 / 41 and judges the median: committed surfaces 3 / 8 / 6 / 11 /
 16 = 8, ceiling 12.
+
+Round 6 (claude/kerbs, 2026-11-28): viewer/surfaces.js smoothCurves refines SUB-EDGES (`?subcurve=old`: as before). A
+vertex of a ring the garden-drive step made (`drive` ramps, `cut` sidewalk pieces: build_surfaces.py --drives-only marks
+them) lying inside a refined (curved) kerb / edge segment moves onto that segment's refined polyline, and an edge between
+two such points takes the polyline's points between them, so the cut piece and its neighbour across the line follow ONE
+curve. Limited to those rings: on the committed data it changes nothing (E4 / G6 / J4: raster and parked cars equal);
+applied to every ring it also moved the UrbIS ramps' own mid-segment corners (D6 181) and re-drew parked cars on
+unchanged tiles (E4 +47 / -38, J4 +10 / -8). Result: D6 Rue Engeland's parked cars equal HEAD again (the 4 cells),
+as do E4 / J4 / K8 / B4. NOT fixed by it: the holes where a narrow sidewalk is cut through (B4 256 cells, F9 56, C3 69):
+there the back edge's spline bows up to 1.16 m over a 25 m chord into a piece 0.5 m wide whose other side is a straight
+chord, so the piece's ring crosses itself and draws nothing; inside the uncut sidewalk the same bow folded within one
+large ring and the half-cell clip still covered it.
