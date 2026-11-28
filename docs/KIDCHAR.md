@@ -711,7 +711,7 @@ grind to 4.1 but the seated back to 3.1 and the sprint's torso out of the photo 
 
 Shots (outside git): `C:\Users\tibog\Downloads\uccle-jobs\kidposture_shots\`: `cmp_side_idle.png` and
 `cmp_q34back_idle.png` (the bike lab, old | new), `mesh_side_before_after.png` / `mesh_q34b_before_after.png` (the
-CPU-skinned mesh, Idle / Walk / Sit / Push), `ride_sheet_new.png` (seated, standing, grind side and 3/4 back).
+CPU-skinned mesh, Idle / Walk / Sit / Push), `sheet_walk_ride_before_after.png` (the bike lab, `?kidback=old` over the new: walking side + 3/4 back, seated, standing on the pedals, grind side + 3/4 back; the riding rows are the same by design: the rider does not use the clips' spine).
 
 ### Also: the grind HUD hint (rule hud-keys-from-menu)
 The hint read "Z feeble · X smith" on an AZERTY while the controls menu read W: its first text was a QWERTY string, replaced
