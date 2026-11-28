@@ -438,8 +438,14 @@ def drives_only(tile):
     x0, z0, x1, z1 = tile_bounds(tile)
     tbox = box(x0, z0, x1, z1)
     inv = {v: k for k, v in CLASS.items()}
+    # (`ord`: the committed index. The viewer rasterises the surfaces IN LIST ORDER (viewer/surfaces.js prepareSurfaces:
+    # a later polygon wins a shared cell) and UrbIS polygons overlap by a few cm at the kerbs; cut_ramps appends its cut
+    # pieces at the end, so a re-cut sidewalk painted over the roadway cells a later roadway used to win (J4 661, E6 348,
+    # G6 350 cells roadway -> sidewalk): the parking's kerb rays, the lanes and every lane check moved along whole
+    # streets, far from any drive. Written back in the committed order, a cut row's pieces where it stood, its ramps
+    # right after them: claude/kerbs round 5, rule drive-drops-kerb)
     rows = [{"cls": inv[q["c"]], "type": q["type"], **{k: q[k] for k in ("name", "hier", "id", "course") if k in q}, "keep": q,
-             "geom": Polygon(q["rings"][0], q["rings"][1:])} for q in doc["surfaces"]]
+             "ord": i, "geom": Polygon(q["rings"][0], q["rings"][1:])} for i, q in enumerate(doc["surfaces"])]
     kerbs = [LineString(k) for k in doc.get("kerbs", [])]
     have = unary_union([r["geom"] for r in rows if r["cls"] == "ramp"])
     zones, gz = garage_zones(tile, tbox, kerbs, have)
@@ -452,11 +458,12 @@ def drives_only(tile):
     dk = doc["counts"].setdefault("droppedKerbs", {})
     dk["garageDrives"] = gz
     if ramps_n:
+        rows = sorted(rows, key=lambda r: (r["ord"], r["cls"] == "ramp"))    # (stable: the pieces keep their cut order)
         out = []
         for r in rows:
             if r.get("keep") is not None:
                 out.append(r["keep"]); continue
-            q = {k: v for k, v in r.items() if k not in ("cls", "geom", "keep", "c", "rings")}
+            q = {k: v for k, v in r.items() if k not in ("cls", "geom", "keep", "c", "rings", "ord")}
             q.pop("photo", None)
             out.append({"c": CLASS[r["cls"]], "type": r["type"], "name": q.get("name"), "hier": q.get("hier"), "id": q.get("id"),
                         **({"course": q["course"]} if "course" in q else {}), **({"drive": 1} if r["cls"] == "ramp" else {}),

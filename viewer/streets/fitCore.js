@@ -4,6 +4,7 @@ import { RAISE, SURF_CLASS } from "../surfaces.js";
 
 export const CARRIAGE = new Set([SURF_CLASS.roadway, SURF_CLASS.tramRoad, SURF_CLASS.parking]);
 const LAMP_RAMP_OLD = typeof location !== "undefined" && /[?&]lampramp=old(&|$)/.test(location.search);
+const DRIVERAMP_OLD = typeof location !== "undefined" && /[?&]driveramp=old(&|$)/.test(location.search);
 
 export function streetFit(data) {
   const g = data.grid;
@@ -71,14 +72,30 @@ export function streetFit(data) {
     }
     return { x, z, yaw: Math.atan2(-fz, fx) };
   };
-  // a garden drive's dropped kerb (surfaceData.driveRamps, rings with bounding boxes): true when (x, z) is inside one
-  const DR = (data.driveRamps || []).map((r) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { r, x0, x1, z0, z1 }; });
-  const gardenRamp = (x, z) => DR.some((d) => {
+  // a garden drive's dropped kerb (surfaceData.driveRamps, rings with bounding boxes): true when the class raster's
+  // ramp CELL at (x, z) is one: the cell's centre (where the raster sampled it) inside a garden ramp or within
+  // DR_TOL of its ring. (claude/kerbs round 5: the probe point itself was tested; a parking probe 1.2 m behind the kerb
+  // in a ramp cell whose centre is inside the 1 m deep ramp fell just outside the polygon and read as an UrbIS
+  // driveway: 10-37 parked cars per tile moved or went (E5 37, C8 25, E4 23) and the lanes, which keep clear of them,
+  // re-fitted along whole streets. ?driveramp=old: the point as before)
+  const DR_TOL = 0.25;
+  const DR = (data.driveRamps || []).map((r) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { r, x0: x0 - DR_TOL, x1: x1 + DR_TOL, z0: z0 - DR_TOL, z1: z1 + DR_TOL }; });
+  const inRamp = (d, x, z) => {
     if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) return false;
-    let c = false; const r = d.r;
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
-    return c;
-  });
+    let c = false, m = Infinity; const r = d.r;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, zi] = r[i], [xj, zj] = r[j];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+      const dx = xj - xi, dz = zj - zi, t = Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / (dx * dx + dz * dz || 1e-12)));
+      m = Math.min(m, (x - xi - dx * t) ** 2 + (z - zi - dz * t) ** 2);
+    }
+    return c || (!DRIVERAMP_OLD && m <= DR_TOL * DR_TOL);
+  };
+  const gardenRamp = (x, z) => {
+    if (!DR.length) return false;
+    if (!DRIVERAMP_OLD && g) { x = g.x0 + (Math.floor((x - g.x0) / g.step) + 0.5) * g.step; z = g.z0 + (Math.floor((z - g.z0) / g.step) + 0.5) * g.step; }
+    return DR.some((d) => inRamp(d, x, z));
+  };
   return { classAt, lift, nearKerb, placeLamp, placeCar, gardenRamp };
 }
 

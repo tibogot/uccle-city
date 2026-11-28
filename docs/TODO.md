@@ -64,6 +64,11 @@ on 2026-11-17; their open items are carried into NOW below. Every merge: docs/QU
    cause, then re-baseline roads offCarriage / streetlanes class-c + register with per-point evidence and turn it on;
    (b) a full build_surfaces.py rebuild drifts from the committed tiles (land cover re-downloaded 2026-11-23; fix_text
    names never rebuilt, and viewer/surfaces.js matches the raw names): rebuild all + re-baseline as its own job.
+   Round 5 (2026-11-28, docs/rules/drive-drops-kerb.md "Round 5"): the far-away row moves were the surface ORDER
+   (--drives-only appended its cut pieces: fixed), the garden-ramp test at the probe point and the slot slide (fixed);
+   left: cut pieces not refined like their neighbours on curved kerbs / edges (holes B4 / F9 / C3, D6 11 parked cars):
+   fix smoothCurves for sub-edges with an A/B on the UrbIS ramps; then re-run streetlanes (F9 Av. de l'Agneau +17 m
+   lane-dragged), roads slalomM / offCarriageCPlaces, trafmix (D6 bin at (-1031, 562), the stuck place E4 / D6).
    Reality rounds: facade-kit garage door without a real garage makes a drive (Delvaux 36: Street View shows a low plinth,
    railing and a garden gate, no garage; the facade kit paints one, so the gardens draw a drive there).
 

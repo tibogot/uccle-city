@@ -41,3 +41,32 @@ never rebuilt: the committed names are still double-encoded ("MarÃ©chal"), and
 names against OSM to call an engine road "mapped", so repaired names change which engine asphalt is kept. That drift
 moved 9 gate rows (sawtooth, roads, moverground, tramrails, streetlanes, drivecheck, ...). Taking it is a separate job
 (rebuild all tiles + re-baseline those rows + check the mapped-road change), not a side effect of the dropped kerbs.
+
+Round 5 (claude/kerbs, 2026-11-28): why the ramps moved rows far from any drive. Bisected on the tiles' class raster
+and parked cars (branch code + the committed surfaces gives every row its HEAD value: streetlanes register 0 new / 0
+stale, trafmix parkClamped 415), three causes, each fixed where it arose:
+(1) ORDER. viewer/surfaces.js rasterises the surfaces in list order (a later polygon wins a shared cell) and UrbIS
+polygons overlap by a few cm at the kerbs. cut_ramps appended every re-cut sidewalk and new ramp at the END of the list,
+so they now painted over roadway cells a later roadway had won: J4 661, G6 350, E6 348, K8 261 cells roadway -> sidewalk.
+The parking's kerb rays, the slots and the lanes that keep clear of them moved along whole streets.
+`--drives-only` now writes the rows in the committed order (a cut row's pieces where it stood, its ramps right after).
+(2) PROBE POINT. parkPlace.js tested a parking probe inside a ramp CELL against the garden ramp POLYGON at the probe
+point; a probe 1.2 m behind the kerb in a cell whose centre is inside the 1 m deep ramp fell outside it and read as an
+UrbIS driveway (E5 37, C8 25 cars). fitCore.js gardenRamp now tests the cell's centre, within 0.25 m of the ring
+(`?driveramp=old`). (3) SLIDE. A slot over an UrbIS driveway slides 1.4 m; the slide was judged against every ramp, so a
+garden ramp beside the UrbIS one dropped the car (E4 10 cars) (parkPlace.js: the same driveways as the slot).
+The amplifier: parkPlace.js draws a slot's occupancy from `hash(x, z + k++)`, a running count over the tile, so ONE slot
+more or less re-draws every later slot of the tile: a 4-cell change moved 11 cars across D6.
+Left (not fixed, the follow-up): a cut piece whose new vertex lies inside a curved kerb / edge segment is not refined by
+smoothCurves (keyed by the segment's two end vertices) while its neighbour across the line is, so the two lap or open
+along the curve: holes in the paving where a sidewalk under ~1 m is cut through (B4 Rue Jean d'Osta ~250 cells, F9 187,
+C3 112: 5 -> none), a few cells of roadway -> sidewalk (D6 Rue Engeland 4: 11 parked cars) and tree pits re-placed.
+Tried and withdrawn: subdividing every shared edge at the new vertices (12,560 points: the kerbs' splines changed, J4 0
+-> 307 cells), and moving a ramp's ends out to the kerb's vertices on curves (D6 unchanged). The fix belongs in
+viewer/surfaces.js smoothCurves (refine a sub-edge of a refined segment onto the same spline) with its own A/B on the
+UrbIS ramps, which have the same mid-segment vertices (356 in D6 alone).
+trafmix: parkClamped (steps) is deterministic run to run but not a measure (per seed on the same committed data 158 / 391
+/ 989 / 597 / 171 / 801; one bus held at one place made 964 steps of seed 11; the same seed read 1,747 alone and 1,919 in
+the row, the parked objects carrying earlier sims' state). The row now counts clamp PLACES (a vehicle x a 10 m cell) in
+fresh sims (parked cars reset) on seeds 7 / 11 / 23 / 31 / 41 and judges the median: committed surfaces 3 / 8 / 6 / 11 /
+16 = 8, ceiling 12.

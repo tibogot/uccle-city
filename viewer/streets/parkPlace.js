@@ -241,7 +241,10 @@ export function widthParking(roads, feats, bounds, fit, opts = {}) {
         let sh = 0;
         if (q[`drive${side}`]) {
           sh = null;
-          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg)) { sh = t; break; }
+          // (claude/kerbs round 5: the slide is judged on the same driveways as the slot: a slide onto a garden drive's
+          // dropped kerb next to an UrbIS one was refused and the slot went (E4: 10 cars, and the occupancy hash's running
+          // count `k` then shifted every later slot of the tile); ?driveslots=1: all ramps, as before)
+          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg, !DRIVESLOTS)) { sh = t; break; }
           if (sh == null) { stats.driveway = (stats.driveway || 0) + 1; continue; }
         }
         const x0 = q.x + q.lx * sg * (d - 1.05) + q.tx * sh, z0 = q.z + q.lz * sg * (d - 1.05) + q.tz * sh;

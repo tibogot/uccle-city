@@ -150,6 +150,10 @@ for (const [T, sites] of kept) {
   const drop = laneHits(sites, graphs, T); borderDropped += drop.size;
   sites.forEach((c, i) => { if (!drop.has(i)) parked.push({ x: c.x, z: c.z, y: 0, heading: c.yaw + Math.PI / 2, type: "estate", hidden: false, col: { setRGB() {} }, room: 6 }); });
 }
+// (claude/kerbs round 5: the parked cars as loaded; every sim writes hidden / busy / its caches INTO these shared
+// objects, so a sim's traffic depended on every sim run before it in this process: the clamp census restores them)
+const PARK0 = parked.map((c) => ({ hidden: c.hidden, busy: c.busy }));
+const parkedReset = () => parked.forEach((c, i) => { c.hidden = PARK0[i].hidden; c.busy = PARK0[i].busy; delete c._tpLane; delete c._tpE; });
 log(`tiles ${TILES.join(" ")} loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${parked.length} parked cars (${borderDropped} under a neighbour's lane, not drawn)`);
 // the street types as the city's traffic.js makes them (sizes / wheels from the cars2 GLB, the mix's weights)
 const fleetSrc = readFileSync(join(ROOT, "viewer/carFleet.js"), "utf8");
@@ -189,6 +193,19 @@ const SEED = +(process.argv.find((a, k) => process.argv[k - 1] === "--seed") ?? 
 // stretch), after claude/signals1: model lanes 0 / 1 / 1 = 2 (the E4 priority junction, the SIGNALS job's follow-up; a
 // patrol before a 72 m narrow street at E6, cause narrow-starved, the PARKING follow-up), the measured value; the
 // parking-both-sides places gone (the E6 ambulance, Dieweg, Rue Engeland)
+// THE CLAMP CENSUS (claude/kerbs round 5, rule drive-drops-kerb). parkClamped counts SIM STEPS in which a wide
+// vehicle's sideways move is refused beside a parked car, read from ONE cost sim (seed 11) that ran after every other
+// sim of the row. Deterministic run to run (1,919 twice, 5 and 6 cost reads), but not a measure: (1) per seed on the
+// SAME data it read 158 / 391 / 989 / 597 / 171 / 801 (seeds 7 / 11 / 23 / 31 / 41 / 53, foundation surfaces) and
+// 82..2,589 on the round-4 ramps; (2) one or two buses held at one place made most of it (seed 11: one bus 964 steps
+// at (-1260, 800)); (3) the same seed read 1,747 alone and 1,919 in the row (the parked objects carry earlier sims'
+// state). So the gate counts clamp PLACES: a vehicle (slot + generation) x a 10 m cell, each once however long it
+// waits, in fresh sims (parked cars reset) on CLAMP_SEEDS, and judges the MEDIAN against PARK_PLACES_MAX; the old step
+// count stays printed as info.
+const CLAMP_SEEDS = [7, 11, 23, 31, 41], CLAMP_STEPS = 4500;
+// (claude/kerbs round 5: the committed (foundation 6f8c80ba) surfaces read 3 / 8 / 6 / 11 / 16 places, median 8; the
+// ceiling 1.5 x that median: one seed's spread on the same data is 3..16, so a median of 5 seeds still moves a few)
+const PARK_PLACES_MAX = +(process.env.PARK_PLACES_MAX || 0) || 12, PARK_PLACES_WHY = "1.5 x the foundation surfaces' median 8 (seeds 3 / 8 / 6 / 11 / 16)";
 const PARK_CLAMP_MAX = 660;
 const STUCK_MAX = 2, MORE_SEEDS = [11, 23];
 const CHILD = argv.includes("--child"), ONE_SEED = process.argv.includes("--seed"), REG = argv.includes("--register");
@@ -516,7 +533,17 @@ console.log(`(report) long bodies vs parked cars: ${Object.entries(scrape).map((
   // 0.1-0.4 m nearer the cars: 509 -> 2,796 and the cost row near x1.15; a parked car the lane cannot clear is now
   // dropped. Ceiling 1.3 x the foundation's 509)
   const clamps = A.stats.parkClamped || 0;
-  check("wide vehicles clamped beside parked cars", clamps <= PARK_CLAMP_MAX, `parkClamped ${clamps} (ceiling ${PARK_CLAMP_MAX}: 1.3 x claude/foundation 358ec924's 509; claude/lanes5 before its fix 2,796)`);
+  const census = CLAMP_SEEDS.map((sd) => {
+    parkedReset();
+    const S = makeSim(true, sd); S.params.hour = 8;
+    const ep = new Set(), mr = S.makeRoom;
+    S.makeRoom = function (i, d) { const c0 = this.stats.parkClamped || 0, r = mr.call(this, i, d); if ((this.stats.parkClamped || 0) > c0) ep.add(`${i}:${this.gen[i]}:${Math.round(this.x[i] / 10)},${Math.round(this.z[i] / 10)}`); return r; };
+    for (let s = 0; s < Math.round(40 / STEP) + CLAMP_STEPS; s++) { S.clearObstacles(); S.step(ctx); }
+    return { seed: sd, places: ep.size, steps: S.stats.parkClamped || 0 };
+  });
+  const med = (a) => [...a].sort((p, q) => p - q)[a.length >> 1];
+  const placesMed = med(census.map((c) => c.places));
+  check("wide vehicles clamped beside parked cars", placesMed <= PARK_PLACES_MAX, `clamp places (a vehicle x a 10 m cell) median ${placesMed} over seeds ${census.map((c) => `${c.seed}: ${c.places}`).join(" / ")} (ceiling ${PARK_PLACES_MAX}: ${PARK_PLACES_WHY}); (info) clamped steps ${census.map((c) => c.steps).join(" / ")}, the old single read ${clamps} (its old ceiling ${PARK_CLAMP_MAX})`);
   check("sim cost", TRAFMIX_OLD || timed(!noisy && ratio <= COST_MAX), `${noisy ? `TOO NOISY TO MEASURE: rerun on a quiet machine (no clean read: twin within ${TWIN_TOL} of 1 in ${reads.filter(clean).length} of ${reads.length}): ` : ""}${reads.length > 1 ? `reads x${reads.map((r) => `${r.ratio.toFixed(3)}${clean(r) ? "" : `(twin ${r.twin.toFixed(3)}: noisy)`}`).join(" / ")}, median of the clean ones: ` : ""}${MT.a.toFixed(2)} us of CPU per car per step with the mix vs ${MT.b.toFixed(2)} without (x${ratio.toFixed(3)}, 30 rounds of A B B A blocks of 150 steps, two sims of each, each sim's CPU summed over ${MT.reps} reps: ${(MT.cpuMs / 1000).toFixed(1)} s; two identical plain sims x${twin.toFixed(3)}), ${A.count} + ${A2.count} / ${B.count} + ${B2.count} cars (${(MT.ms / 1000).toFixed(0)} s wall)`);
 }
 console.log(fails ? `${fails} trafmix check(s) FAILED${OLD ? " (?trafmix=old: expected)" : ""}` : "all trafmix checks pass");
