@@ -27,6 +27,12 @@ import { rippleSlope, glint, snowMask, snowMaskFast, SNOW_ALBEDO, wxLook } from 
 import { snowNoise, SNOW_FAST as FAST } from "./snowNoise.js";
 const LIN_OLD = /[?&]snowlin=old(&|$)/.test(location.search);    // (snowfast without the filtered exposure fetch: A/B)
 const SHARE_OLD = /[?&]snowshare=old(&|$)/.test(location.search);   // (snowfast without the colour -> normal share: A/B)
+// (claude/xmaslive, rule snow-exposure-per-cell, ?snowexp=old = before) the exposure under eaves / overhangs / facade
+// feet is the bilinear blend of each of the 4 nearest cells' OWN exposure, not the exposure of the bilinear height: a
+// 3 m step blended over a 12.5 cm cell and thresholded 0.25-0.6 m over the pixel puts the edge at 8-20 % of the step,
+// where the blend's iso-line hugs the cells' corners: a saw-tooth zigzag along every front and awning not on the grid
+// (Saint-Job, 2026-11-28 go-live check). The shelter stays the one filtered fetch.
+const EXP_OLD = /[?&]snowexp=old(&|$)/.test(location.search);
 
 export const WX_ON = !/[?&]weather=old(&|$)/.test(location.search);
 // polish1 (docs/POLISH.md item 1, ?snowedge=old = before): the exposure test bilinear over the 4 nearest overhead cells
@@ -82,7 +88,11 @@ function graph(I, o, wantNormal) {
         // one filtered fetch: the bilinear BASE HEIGHT (and shelter), its exposure after (was: the exposure of each of
         // the 4 nearest cells, blended): the same smooth edge at eaves / cars, flat ground unchanged
         const s = MAP.sampleLin(P.xz);
-        exposed.assign(expOf(s.x)); shelter.assign(s.y.mul(season.uLeafDensity.mul(0.75).add(0.25)));
+        shelter.assign(s.y.mul(season.uLeafDensity.mul(0.75).add(0.25)));
+        if (EXP_OLD || !SMOOTH_EXPOSURE || o.lite) { exposed.assign(expOf(s.x)); return; }
+        const c = P.xz.sub(MAP.uOrigin).div(MAP.cell).sub(0.5), c0 = floor(c), f = fract(c), N1 = MAP.res - 1;
+        const ld = (di, dj) => MAP.load(clamp(c0.x.add(di), 0, N1), clamp(c0.y.add(dj), 0, N1)).x;
+        exposed.assign(mix(mix(expOf(ld(0, 0)), expOf(ld(1, 0)), f.x), mix(expOf(ld(0, 1)), expOf(ld(1, 1)), f.x), f.y));
         return;
       }
       const s = MAP.sample(P.xz);

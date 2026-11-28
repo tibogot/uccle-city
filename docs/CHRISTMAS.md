@@ -1,5 +1,76 @@
 # Christmas in Uccle: the seasonal layer (branch claude/christmas)
 
+## GO-LIVE CHECK (claude/xmaslive, 2026-11-28, three days before 1 December)
+
+**Date switch: PASS.** The live site has no URL switch; gate row `xmasgolive` (tools/christmas/goLiveCheck.mjs, node)
+asks every date-driven part on the same instant, no `?` parameter: the layer (`xmasActive`), the December windows
+(`xmasWinOn`), the season (`seasonMode`: bare trees, the December sun), the start weather (`snowSchedule`) and the
+people's / birds' month (`calendarMonth`, new). 30 Nov 12:00 and 23:59 Brussels: off, summer, day 200. **1 Dec 00:00
+Brussels (30 Nov 23:00 UTC): on, winter day 335, dry**; 1 / 14 Dec dry; 15 Dec 00:00 = the first snow night; 15, 24, 25,
+26 Dec: snow cover at noon, cover + light snowfall at 20:00 (days 349, 358, 359, 360); 27 Dec - 6 Jan 23:59 dry and on;
+**7 Jan 00:00 Brussels off** (the end date is 6 January inclusive, rule xmas-season-date). With Date's local getters
+poisoned to Tokyo (UTC+9), Montreal (UTC-5) and UTC: the same answers on all 18 instants (the switch flips at midnight
+in Uccle, never an hour early on a UTC clock). `?day=` decides against the real date (`?day=350` on a real 30 Nov =
+on + snow cover; `?day=200` on a real 15 Dec = off; `?day=335` on a snowy 20 Dec = dry). Mutations: xmasActive on the
+local date fails the three poisoned rows; a getMonth() back in cityPeds fails the source row.
+- **Fixed (rule xmas-season-date, one calendar):** the people's clothes (viewer/pedestrians/cityPeds.js) and the birds
+  (viewer/audio/citySound.js) read the visitor's LOCAL month: `?day=350` or `?xmas=1` in November dressed the Christmas
+  square for November, and a visitor east of Brussels got December's people before the square switched on. Now
+  `calendarMonth()` (seasonMode.js): the season's day in winter or under a pinned `?day=`, else the Brussels month.
+- Deploy: the layer's files are tracked and served (models/christmas/christmas.glb, site.json, poles.json,
+  fir_needles.ktx2, data/shops/terraces.json: 200 on the live site today; .vercelignore keeps models/; the service
+  worker's hash list covers models/).
+
+**Visual pass** (`?quick=1&with=weather,traffic&day=335|350|358&time=midday|night`, no `?xmas`: the real-date path of
+the pinned day; the two games without quick). Shots: `C:/Users/tibog/Downloads/uccle-jobs/xmaslive_shots/`
+(`<place>_d<day>_<day|night>.png`, `_sheet_*` contact sheets).
+- Fine: Place Saint-Job (fir, star, LEDs, baubles, the planter on the paving, the six chalets with snow on their roofs
+  and their LED strings, the square's garlands) day 335 / 350 / 358, day and night; the fir flocked white under the night
+  snowfall, its LEDs readable; the Chaussee's December window strands and swags; Parvis Saint-Pierre (the fir before the
+  church, star, snow); Rue Xavier De Bue (garlands across the street with their LEDs, the shop swags, wreaths); the
+  police yard and the police game start (day 350 night); the falcon game start (day 358). No floating or clipped
+  decoration seen, no garland through a wall. Console: 0 errors of ours (the favicon 404 only).
+- **Fixed: a zigzag of bare paving along every shop front, under every awning / canopy on the snow days** (rule
+  snow-exposure-per-cell, `?snowexp=old`, row `snowedge`): the snowfast filtered fetch took the ground cover's exposure
+  on the bilinear HEIGHT (a hard edge along the 12.5 cm cells' corners); now each cell's own exposure, blended (a 10 cm
+  soft ramp). Shots `stjob_facadefoot_d350_day` / `stjob_street2_d358_night` (before), `..._FIX` (after),
+  `..._SNOWLINOLD` (the pre-snowfast path, the same smooth edge).
+- Loader: the police game (yard, E4) and the falcon game (Saint-Job) boot inside a decorated area (bootGate.js
+  XMAS_AREAS), so the layer loads under the play loader by design (loaded 13.6-14.4 s, its shader warm-up done before
+  the loader closed); the plain city's quick boots load it with the boot as before. Both game boots took ~47 s to the
+  cover with two "no answer from the tile worker in 45 s" errors, the SAME with `?xmas=0` (not Christmas; a hot,
+  busy laptop: see the perf verdict).
+- Open (not fixed here, listed): (1) the sett-coded streets (Rue Xavier De Bue, the Chaussee d'Alsemberg at the parvis)
+  stay fully white on the snow days (roadPaint saltMask 0.15 for setts, by design) while a junction pad coded paving
+  stones (saltMask 1) shows as a sharp bare TRIANGLE of setts in the white road (shot `debue_garlands_d350_day`): the
+  pads' surface code vs its neighbours' salting, a road-paint data class; (2) the steep roofs' snow layer edge still
+  shows the 25 cm triangle teeth near ridges (the dynamic cut, falcon start shot); (3) the falcon game's loading card is
+  a July (green) picture of Saint-Job under a snow-day game: a winter card is the owner's call; (4) a chalet's front
+  garland seen from under its own awning (0.5 m) reads as a flat pale low-poly ribbon (walker only).
+
+**Cool-GPU re-measure (rule timing-gpu-state): no COOL run is possible on this laptop.** After ~20 min with no city page
+(gpuWatch: 62 C, 0 % at rest; preflight YELLOW: other city servers listening, none rendering; browser.lock held, the
+page in front, hasFocus true before and after), the recipe page (`?quick=1&place=stjob-street&xmas=1&time=night`,
+scale pinned 0.75) heated the GPU to 80 C and the power cap within ~5 min of loading, before `run()` had finished its
+first row: gpuWatch over the run **HOT** (median 83 C, max 87 C, 94 % of the samples capped).
+- `passes()` (structure, any machine): **PASS**, street main 82 draws / 606.6 k triangles (<= 86 / 640 k), sun 0.46,
+  lamp 0, other 0; fir-8m 65 / 618.7 k (<= 68 / 650 k), sun 0.2, lamp 0, other 0 (the same as 7.7: nothing grew).
+- `run()` (HOT: an upper bound): layer-street **0.660 +- 0.019 ms** (budget 0.30, 12.7 % of the frame), fir-8m
+  **0.447 +- 0.045** (budget 0.10, 8.7 %), extra-poles -0.033 +- 0.032, extra-windows 0.006 +- 0.044 (pass). In line
+  with the hot readings of 27-28 Nov (0.47-0.67 / 0.27-0.48): no regression visible, but the budgets cannot be
+  confirmed. The 24 Nov code read 0.19-0.43 on the same machine hot (7.7), so ~0.66 is mostly the heat.
+- The snow layer on a snow day (`?quick=1&with=weather&place=stjob-street&day=350&time=midday`, the 64 layer chunks'
+  camera layers off / on, 10 rounds, scale 0.75), gpuWatch **WARM** (median 77 C, 23 % capped): **0.226 +- 0.052 ms**;
+  the snow caps alone (14 meshes, before the layer was in) 0.108 +- 0.070. (Read as indicative: another agent's merge gate
+  (kerbs, node rows) started during this A/B; the xmasPerf run above had no other gate or page.)
+- The exposure fix's cost is structural: 4 texel loads instead of one filtered fetch on non-wall pixels inside the 64 m
+  window (the path before snowfast); not timed (it cannot swap in one page; two boots on a hot GPU would be noise).
+- **Options if the owner wants the budgets met even on the hot laptop** (none applied: look calls): the swags' far band
+  ending at 100 m instead of 150 m (measured in 7.7: -0.050 +- 0.033 ms hot; the far shop garlands down the Chaussee
+  then vanish); the fir's 45 m switch at 30 m (-0.019 +- 0.022, noise: not worth it); fewer decorated fronts (the
+  551 swag modules of the reality1 site refit: ~0.18 ms hot at the street spot, the biggest share). Or accept the
+  budgets as COOL-machine budgets (the layer is 9-13 % of a hot frame, 4-9 % on 24 Nov's cooler reads).
+
 ## SEASON CHECK BY DATE (claude/xmascheck, 2026-11-27, four days before 1 December)
 
 `?quick=1&day=335|350|362`, day (`time=midday`) and `time=night`, `&with=weather,traffic`: Place Saint-Job (fir, market,
