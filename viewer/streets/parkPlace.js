@@ -140,6 +140,7 @@ export const SERVICE_CLEAR = 3.0, SERVICE_W = 2.55, SERVICE_MARGIN = 0.2;
 const PARK_HALF_W = 0.925;              // the parked box's half width (trafficGraph.js TP_BOX_HW)
 const SERVICE_OLD = typeof location !== "undefined" && /[?&]parkservice=old(&|$)/.test(location.search);
 const DRIVEPARK_OLD = typeof location !== "undefined" && /[?&]drivepark=old(&|$)/.test(location.search);
+const DRIVESLOTS = typeof location !== "undefined" && /[?&]driveslots=1(&|$)/.test(location.search);
 const SLOT = 5.6, BOTH = 8.0, ONE = 5.6, CLEAR_END = 12, OCC = 0.8, RAIL_CLEAR = 2.6;
 const PARK_CLASSES = new Set([0, 1, 3]);
 const TYPE_PARKS = { local: ["left", "right"], avenue: ["left", "right"], oneWay: ["left"] };   // the type defaults' parking sides
@@ -208,10 +209,15 @@ export function widthParking(roads, feats, bounds, fit, opts = {}) {
       const q = { x: cx, z: cz, tx, tz, lx, lz, dl, dr, w: dl + dr, r };
       for (const [k, sg, d] of [[0, 1, dl], [1, -1, dr]]) {
         const kx = x + lx * sg * d, kz = z + lz * sg * d;
-        // (claude/kerbs, rule drive-drops-kerb: no car across ANY drive (the slot slides or goes, below), but the side a
-        // one-kerb street parks on counts the UrbIS driveways only, as before the garden drives' dropped kerbs: no street
-        // flips its parking side; ?drivepark=old: the garden drives count too)
-        if (driveway(kx, kz, tx, tz, lx * sg, lz * sg)) { q[`drive${k}`] = true; const u = driveway(kx, kz, tx, tz, lx * sg, lz * sg, true); if (u) q[`urbis${k}`] = true; if (DRIVEPARK_OLD || u) W.obst[k]++; }
+        // (claude/kerbs, rule drive-drops-kerb: the slots and the side a one-kerb street parks on count the UrbIS
+        // driveways only, as before the garden drives' dropped kerbs (no street flips its side, the lanes do not re-fit);
+        // OPT-IN ?driveslots=1: no car across a garden drive either (the slot slides or goes: the follow-up, docs/TODO.md
+        // item 6); ?drivepark=old: the garden drives count for the side too)
+        if (driveway(kx, kz, tx, tz, lx * sg, lz * sg)) {
+          const u = driveway(kx, kz, tx, tz, lx * sg, lz * sg, true);
+          if (u || DRIVESLOTS) q[`drive${k}`] = true;     // (the slot: UrbIS driveways; ?driveslots=1 the garden drives too)
+          if (u || DRIVEPARK_OLD) W.obst[k]++;
+        }
       }
       W.samples.push(q);
     }

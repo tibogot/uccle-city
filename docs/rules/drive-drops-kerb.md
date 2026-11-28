@@ -18,10 +18,11 @@ run again, nothing changes), then `python pipeline/build_manifest.py` (its new ?
 tile cache rebuild the tiles: surfaces.json is fetched stamped, never re-checked). A FULL rebuild (`--all`) also needs
 `node pipeline/photo_surfaces.mjs` after it (the `photo` look build_surfaces.py does not write: without it the tram sites
 Brugmann / Churchill share with the road go back to setts and lose their zebras). Check P of garagedrive: photo looks
-present, manifest counts equal to the files. Parking (viewer/streets/parkPlace.js, coordinator 2026-11-28): no car parks
-across ANY drive (the slot slides up to 1.4 m or goes), but the side a one-kerb street parks on counts only the UrbIS
-driveways, as before (the garden drives' ramps carry `drive: 1`, surfaceData.driveRamps): no street flips its parking
-side, so the lanes, which keep clear of the parked cars, do not re-fit; ?drivepark=old: the garden drives count too.
+present, manifest counts equal to the files. Parking (viewer/streets/parkPlace.js, coordinator 2026-11-28): the slots and the side a one-kerb street parks on count
+the UrbIS driveways only, as before (the garden drives' ramps carry `drive: 1`, surfaceData.driveRamps): the parked cars
+and the lanes, which keep clear of them, stay as on the live site. OPT-IN ?driveslots=1: no car across a garden drive
+either (it took ~330 cars, re-fitted the lanes along whole streets and sent trafmix parkClamped 618 -> 1,569: the
+follow-up in docs/TODO.md item 6); ?drivepark=old: the garden drives count for the side choice too.
 No street lamp on a dropped kerb (viewer/streets/fitCore.js placeLamp: slid along the kerb up to 3 m, else none;
 ?lampramp=old): one stood on a Kauwberg driveway ramp 0.5 m off the kerb and the moto test crashed into it.
 

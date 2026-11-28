@@ -54,12 +54,16 @@ on 2026-11-17; their open items are carried into NOW below. Every merge: docs/QU
 5. Later: TENNIS (owner 2026-11-26: 159 OSM tennis pitches in the area, drawn as ground only today: courts first (lines,
    nets, wind-screen fences, instanced, near only), then an arcade tennis game lab (ball physics, AI, scoring), then E at
    any court; swings: the owner checks Mixamo), then the ideas list.
-6. DONE on claude/kerbs (2026-11-28, rules drive-drops-kerb + no-buried-street-asphalt): pipeline/build_surfaces.py takes
-   the data/gardens drives as driveway input next to UrbIS CR42L (all 120 tiles rebuilt): drives over a full kerb
-   1,833 -> 4 (row garagedrive K ceiling 4); the flat asphalt needles on the sidewalks' back edges were engine asphalt
-   buried 12 cm under the sidewalk (viewer/surfaces.js now drops the engine parts on sidewalks / dropped kerbs): row
-   streetslivers 4,685 -> 1,473 (ceiling). Left: the 4 K data cases (sidewalk ends in a gap before the kerb); the 1,473
-   needles left (roadway-side kerb clips at narrow sidewalks, base grid-cell pieces at a sidewalk edge, E6 -748, 920).
+6. claude/kerbs (2026-11-28, rules drive-drops-kerb + no-buried-street-asphalt): the garden drives' dropped kerbs by
+   `pipeline/build_surfaces.py --drives-only` on the committed partition (88 tiles, ramps only): drives over a full kerb
+   1,833 -> 6 (row garagedrive K); no lamp or Christmas pole on a dropped kerb; the buried engine asphalt under the
+   sidewalks dropped (row streetslivers 4,685 -> 2,565). FOLLOW-UP (not done): (a) the slot rule "no parked car across a garden drive"
+   is in, OPT-IN ?driveslots=1: on, it takes ~330 cars, the lanes re-fit along whole streets (they keep clear of the
+   parked cars) and trafmix parkClamped goes 618 -> 1,569 (ceiling 660): trace it per car (trafficSim.js parkClamped:
+   a sideways move refused next to a parked car, counted per step; why fewer parked cars give more of them), fix the
+   cause, then re-baseline roads offCarriage / streetlanes class-c + register with per-point evidence and turn it on;
+   (b) a full build_surfaces.py rebuild drifts from the committed tiles (land cover re-downloaded 2026-11-23; fix_text
+   names never rebuilt, and viewer/surfaces.js matches the raw names): rebuild all + re-baseline as its own job.
    Reality rounds: facade-kit garage door without a real garage makes a drive (Delvaux 36: Street View shows a low plinth,
    railing and a garden gate, no garage; the facade kit paints one, so the gardens draw a drive there).
 
