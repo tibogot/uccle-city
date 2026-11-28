@@ -54,11 +54,25 @@ on 2026-11-17; their open items are carried into NOW below. Every merge: docs/QU
 5. Later: TENNIS (owner 2026-11-26: 159 OSM tennis pitches in the area, drawn as ground only today: courts first (lines,
    nets, wind-screen fences, instanced, near only), then an arcade tennis game lab (ball physics, AI, scoring), then E at
    any court; swings: the owner checks Mixamo), then the ideas list.
-6. Later (claude/reality2, rule garage-has-drive): DROPPED KERBS at the garage drives. 1,933 of the 3,089 drives meet a
-   full kerb (garageDriveCheck K counts them). A pipeline job: pipeline/build_surfaces.py takes the data/gardens drives as
-   driveway input next to UrbIS CR42L, then the full gate (a patch of surfaces.json in place, 2026-11-27, stopped K8 / H8
-   building and sent the ground tilt 610 -> 4,755: withdrawn). Same job: the 4,685 flat asphalt needles on the sidewalks'
-   back edges (row streetslivers, the light line at the garden join).
+6. claude/kerbs (2026-11-28, rules drive-drops-kerb + no-buried-street-asphalt): the garden drives' dropped kerbs by
+   `pipeline/build_surfaces.py --drives-only` on the committed partition (88 tiles, ramps only): drives over a full kerb
+   1,833 -> 6 (row garagedrive K); no lamp or Christmas pole on a dropped kerb; the buried engine asphalt under the
+   sidewalks dropped (row streetslivers 4,685 -> 2,565). FOLLOW-UP (not done): (a) the slot rule "no parked car across a garden drive"
+   is in, OPT-IN ?driveslots=1: on, it takes ~330 cars, the lanes re-fit along whole streets (they keep clear of the
+   parked cars) and trafmix parkClamped goes 618 -> 1,569 (ceiling 660): trace it per car (trafficSim.js parkClamped:
+   a sideways move refused next to a parked car, counted per step; why fewer parked cars give more of them), fix the
+   cause, then re-baseline roads offCarriage / streetlanes class-c + register with per-point evidence and turn it on;
+   (b) a full build_surfaces.py rebuild drifts from the committed tiles (land cover re-downloaded 2026-11-23; fix_text
+   names never rebuilt, and viewer/surfaces.js matches the raw names): rebuild all + re-baseline as its own job.
+   Round 5 (2026-11-28, docs/rules/drive-drops-kerb.md "Round 5"): the far-away row moves were the surface ORDER
+   (--drives-only appended its cut pieces: fixed), the garden-ramp test at the probe point and the slot slide (fixed);
+   left: cut pieces not refined like their neighbours on curved kerbs / edges (holes B4 / F9 / C3, D6 11 parked cars):
+   fix smoothCurves for sub-edges with an A/B on the UrbIS ramps; then re-run streetlanes (F9 Av. de l'Agneau +17 m
+   lane-dragged), roads slalomM / offCarriageCPlaces, trafmix (D6 bin at (-1031, 562), the stuck place E4 / D6).
+   Round 6: smoothCurves sub-edges for the drive-step rings (?subcurve=old): trafmix green (steps = HEAD 415), D6 /
+   E4 / J4 / K8 / B4 parked = HEAD. Left: holes where a narrow sidewalk is cut through (B4 256 / F9 56 / C3 69 cells:
+   the back edge's spline bows over a 0.5 m piece) and pits re-placed by the ramps -> streetlanes 12 new / 6 stale
+   (C8 Rue Molensteen turns 23 m), roads slalomM 4571.
    Reality rounds: facade-kit garage door without a real garage makes a drive (Delvaux 36: Street View shows a low plinth,
    railing and a garden gate, no garage; the facade kit paints one, so the gardens draw a drive there).
    DONE claude/facades5 (rules garage-needs-drive, strip-square-to-edge): a garage door needs a car way in front (UrbIS CR42L /

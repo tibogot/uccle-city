@@ -54,6 +54,9 @@ RAISED = {"sidewalk", "median", "square", "ramp"}
 # dropped kerbs (class "ramp", cut out of the sidewalk): RAMP_DEPTH m deep behind the kerb, the driveway's width
 # (UrbIS Topo CR42L, drawn on the property line) + RAMP_FLARE each side, or CROSS_HALF each side of an OSM crossing
 RAMP_DEPTH, RAMP_FLARE, CROSS_HALF = 1.0, 0.3, 2.0
+GARDENS = TILES.parent / "gardens"   # data/gardens/<T>.json (tools/gardens/build_gardens.py): the garage drives
+RAMP_MIN = 0.5                        # m2: a dropped-kerb piece smaller than this is a sliver: it stays sidewalk
+GDRIVE_REACH = 8.0                    # m: a garage drive's kerb is the first one on its axis within this of its end
 MERGE = ("sidewalk", "median", "square")      # adjacent pieces of these classes become one polygon
 PRECISION = 0.01        # snap to 1 cm (the output precision) so neighbours share vertices exactly
 SLIVER = 0.2            # m², dropped
@@ -227,7 +230,7 @@ def smooth_network(rows, tbox):
     return out, {"pointsAdded": added, "areaChange": round(area1 - area0, 2), "polygons": [len(rows), len(out)]}
 
 
-def split_holes(rows):
+def split_holes(rows, min_area=SLIVER):
     """Polygons with holes (a merged sidewalk round a block) are cut along a north-south line through each hole,
     so the viewer only gets simple rings (clipped per grid cell cheaply). Same class, height and paving on both
     sides of the cut, so it does not show."""
@@ -237,7 +240,7 @@ def split_holes(rows):
         while todo:
             g = todo.pop()
             if not g.interiors:
-                if g.area >= SLIVER:
+                if g.area >= min_area:
                     out.append({**r, "geom": g})
                 continue
             hx = shapely.Polygon(g.interiors[0]).representative_point().x
@@ -304,11 +307,188 @@ def bollards_of(tile, e0, n0, e1, n1, tbox):
     return out
 
 
+def kerb_ahead(p0, d, kerbs):
+    """(kerb, point): the first kerb line within 0.15 m of the ray from p0 along d (every 0.25 m, up to GDRIVE_REACH),
+    or None. None too when that kerb is met from its LOW side (kerbs carry the raised side on their LEFT): the ray left
+    over a roadway first, i.e. the drive meets the road at grade and the kerb is the far side's."""
+    L = (d[0] ** 2 + d[1] ** 2) ** 0.5 or 1.0
+    nx, nz = d[0] / L, d[1] / L
+    near = [k for k in kerbs if k.distance(Point(p0)) < GDRIVE_REACH + 0.2]
+    for s in np.arange(0, GDRIVE_REACH + 1e-9, 0.25):
+        p = Point(p0[0] + nx * s, p0[1] + nz * s)
+        ks = [k for k in near if k.distance(p) < 0.15]
+        if ks:
+            k = min(ks, key=lambda k: k.distance(p))
+            c = k.project(p)
+            a, b = k.interpolate(max(0, c - 0.1)), k.interpolate(min(k.length, c + 0.1))
+            lx, lz = -(b.y - a.y), b.x - a.x          # the raised side's normal
+            return (k, p) if nx * lx + nz * lz < 0 else None
+    return None
+
+
+def garage_drives(tile, tbox):
+    """The garage drive rings (data/gardens/<T>.json drives, CONTRACT gardens) of the tile and its 8 neighbours that
+    come within GDRIVE_REACH of the tile: [[door0, door1, end1, end0], ...] in local metres. Empty if none are built."""
+    col, row = tile[0], int(tile[1:])
+    out = []
+    for dc in (-1, 0, 1):
+        for dr in (-1, 0, 1):
+            f = GARDENS / f"{chr(ord(col) + dc)}{row + dr}.json"
+            if not f.exists():
+                continue
+            for d in read_json(f).get("drives", []):
+                r = d.get("ring") or []
+                if len(r) == 4 and Polygon(r).distance(tbox) < GDRIVE_REACH:
+                    out.append(r)
+    return out
+
+
+def garage_zones(tile, tbox, kerbs, have=None):
+    """The kerb pieces to drop for the garage drives (rule drive-drops-kerb): data/gardens/<T>.json `drives`
+    (tools/gardens/build_gardens.py: a ring door0, door1, end1, end0, its end on the sidewalk's back edge) of this tile
+    and its neighbours. Each drive's axis is walked from its end on across the sidewalk to the first kerb within
+    GDRIVE_REACH met from its raised side (garageDriveCheck.mjs K: the same walk; met from its low side the drive meets
+    the roadway at grade: nothing to drop); the span where the axis and the drive's two sides meet it + RAMP_FLARE each
+    side, like a CR42L driveway. Before this only the UrbIS driveways were dropped: 1,833 of 2,937 drives met a full
+    kerb. A drive whose axis already crosses a dropped kerb (`have`: the ramps there, the UrbIS CR42L driveways) gets
+    none: it is served, and a second cut beside the first only leaves ramp slivers. Returns (zones, count)."""
+    zones = []
+    for ring in garage_drives(tile, tbox):
+        m0 = ((ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2)
+        m1 = ((ring[2][0] + ring[3][0]) / 2, (ring[2][1] + ring[3][1]) / 2)
+        hit = kerb_ahead(m1, (m1[0] - m0[0], m1[1] - m0[1]), kerbs)
+        if hit is None:
+            continue
+        k, at = hit
+        if have is not None and not have.is_empty:      # (the check's test: an axis point every 0.25 m inside a ramp)
+            L = Point(m1).distance(at)
+            n = max(1, round(L / 0.25))                 # (kerb_ahead's own samples: m1 + k * 0.25 m along the axis)
+            if any(have.contains(Point(m1[0] + (at.x - m1[0]) * i / n, m1[1] + (at.y - m1[1]) * i / n)) for i in range(n + 1)):
+                continue
+        ss = [k.project(at)]           # the two sides' rays (door corner -> end corner) where they meet that kerb
+        for d0, d1 in ((ring[0], ring[3]), (ring[1], ring[2])):
+            h = kerb_ahead(d1, (d1[0] - d0[0], d1[1] - d0[1]), [k])
+            if h is not None:
+                ss.append(k.project(h[1]))
+        s0, s1 = min(ss), max(ss)
+        wide = ((ring[2][0] - ring[3][0]) ** 2 + (ring[2][1] - ring[3][1]) ** 2) ** 0.5
+        if s1 - s0 < 1.0 or s1 - s0 > 2 * wide + 2:  # a grazing angle / a side ray missing, or across a closed kerb
+            c = k.project(at); s0, s1 = c - max(1.4, wide / 2), c + max(1.4, wide / 2)   # loop's seam: round the axis
+        zones.append(substring(k, max(0, s0 - RAMP_FLARE), min(k.length, s1 + RAMP_FLARE)))
+    return zones, len(zones)
+
+
+def drop_of(zones):
+    """The area dropped behind the kerb pieces: RAMP_DEPTH on their raised (left) side."""
+    def one_side(z):
+        for g in (z, z.simplify(0.02)):          # a kerb piece that doubles back on itself breaks GEOS (F9)
+            try:
+                return g.buffer(RAMP_DEPTH, single_sided=True)
+            except shapely.errors.GEOSException:
+                pass
+        return Polygon()
+    return unary_union([one_side(z) for z in zones if z.length > 0.5]) if zones else Polygon()
+
+
+def cut_ramps(rows, drop, kerbs):
+    """The sidewalk rows cut by `drop`: the parts inside become "ramp" rows, holes split; the flanks (ramp | sidewalk
+    boundaries, the ramp on the LEFT) of all the ramps. Rows a row dict may mark `keep` (drives-only mode: the committed
+    surface, written back as it was) stay untouched unless the drop reaches them; a cut row loses `keep`. Returns (rows, new ramps, flanks)."""
+    ramps_n, flanks = 0, []
+    if drop.is_empty:
+        return rows, 0, []
+    new_rows, cut = [], []
+    for r in rows:
+        if r["cls"] != "sidewalk" or not r["geom"].intersects(drop):
+            new_rows.append(r); continue
+        # (claude/kerbs: no piece is dropped, or it leaves a hole in the paving: a ramp scrap under RAMP_MIN stays
+        # sidewalk, a sidewalk scrap under SLIVER joins the ramp; each class's pieces are re-unioned first)
+        inside = shapely.set_precision(r["geom"].intersection(drop), PRECISION)
+        outside = shapely.set_precision(r["geom"].difference(drop), PRECISION)
+        small_in = [p_ for p_ in polys_of(inside) if p_.area < RAMP_MIN]
+        small_out = [p_ for p_ in polys_of(outside) if p_.area < SLIVER]
+        inside = shapely.set_precision(unary_union([p_ for p_ in polys_of(inside) if p_.area >= RAMP_MIN] + small_out), PRECISION)
+        outside = shapely.set_precision(unary_union([p_ for p_ in polys_of(outside) if p_.area >= SLIVER] + small_in), PRECISION)
+        for p_ in polys_of(inside):
+            if p_.area >= 0.01:
+                cut.append({**r, "cls": "ramp", "geom": p_, "keep": None}); ramps_n += 1
+        for p_ in polys_of(outside):
+            if p_.area >= 0.01:
+                cut.append({**r, "geom": p_, "keep": None})
+    rows = new_rows + split_holes(cut, 0.01)     # (keep the small pieces: dropped, each is a hole in the paving)
+    ramp_u = unary_union([r["geom"] for r in rows if r["cls"] == "ramp"])
+    side_u = unary_union([r["geom"] for r in rows if r["cls"] == "sidewalk"])
+    if not ramp_u.is_empty:
+        fl_ = ramp_u.boundary.intersection(side_u.buffer(KERB_TOL, join_style="mitre")).difference(MultiLineString(kerbs).buffer(0.05) if kerbs else Polygon())
+        flanks = [line_out(orient_left(l, ramp_u)) for l in lines_of(linemerge(lines_of(fl_))) if l.length >= 0.1]
+    return rows, ramps_n, flanks
+
+
+def drives_only(tile):
+    """--drives-only: the garage-drive step alone on the COMMITTED data/tiles/<T>/surfaces.json (rule drive-drops-kerb).
+    A full rebuild does not give back the committed partition: the land cover was re-downloaded on 2026-11-23
+    (docs/DATA_RESTORE_2026-11-23.md: footprints within 0.05 m2 per tile, not byte-equal) and the code moved on after the
+    2026-11-05 build (fix_text repairs the double-encoded names the committed data and the viewer's name logic still
+    use), so every tile drifted by a few smoothing points, polygons and names. This mode reads the committed surfaces,
+    kerbs and flanks, drops the kerb at the garage drives with the same garage_zones / drop_of / cut_ramps as the full
+    build, and writes back every surface the drop does not reach exactly as it was (photo look included): the tile
+    changes by its new ramps only. Run it again and nothing changes (a dropped piece is a ramp, not a sidewalk)."""
+    f = TILES / tile / "surfaces.json"
+    doc = read_json(f)
+    x0, z0, x1, z1 = tile_bounds(tile)
+    tbox = box(x0, z0, x1, z1)
+    inv = {v: k for k, v in CLASS.items()}
+    # (`ord`: the committed index. The viewer rasterises the surfaces IN LIST ORDER (viewer/surfaces.js prepareSurfaces:
+    # a later polygon wins a shared cell) and UrbIS polygons overlap by a few cm at the kerbs; cut_ramps appends its cut
+    # pieces at the end, so a re-cut sidewalk painted over the roadway cells a later roadway used to win (J4 661, E6 348,
+    # G6 350 cells roadway -> sidewalk): the parking's kerb rays, the lanes and every lane check moved along whole
+    # streets, far from any drive. Written back in the committed order, a cut row's pieces where it stood, its ramps
+    # right after them: claude/kerbs round 5, rule drive-drops-kerb)
+    rows = [{"cls": inv[q["c"]], "type": q["type"], **{k: q[k] for k in ("name", "hier", "id", "course") if k in q}, "keep": q,
+             "ord": i, "geom": Polygon(q["rings"][0], q["rings"][1:])} for i, q in enumerate(doc["surfaces"])]
+    kerbs = [LineString(k) for k in doc.get("kerbs", [])]
+    have = unary_union([r["geom"] for r in rows if r["cls"] == "ramp"])
+    zones, gz = garage_zones(tile, tbox, kerbs, have)
+    drop, ramps_n = drop_of(zones), 0
+    for _ in range(3):              # (a scrap re-joined on one pass can meet the drop again: until nothing changes)
+        rows, n, fl = cut_ramps(rows, drop, kerbs)
+        if not n:
+            break
+        ramps_n, flanks = ramps_n + n, fl
+    dk = doc["counts"].setdefault("droppedKerbs", {})
+    dk["garageDrives"] = gz
+    if ramps_n:
+        rows = sorted(rows, key=lambda r: (r["ord"], r["cls"] == "ramp"))    # (stable: the pieces keep their cut order)
+        out = []
+        for r in rows:
+            if r.get("keep") is not None:
+                out.append(r["keep"]); continue
+            q = {k: v for k, v in r.items() if k not in ("cls", "geom", "keep", "c", "rings", "ord")}
+            q.pop("photo", None)
+            out.append({"c": CLASS[r["cls"]], "type": r["type"], "name": q.get("name"), "hier": q.get("hier"), "id": q.get("id"),
+                        **({"course": q["course"]} if "course" in q else {}), **({"drive": 1} if r["cls"] == "ramp" else {"cut": r["ord"] + 1}),
+                        "rings": polygon_out(r["geom"])})   # (drive: a garden drive's dropped kerb, viewer/streets/parkPlace.js; cut: a
+                                                    # sidewalk piece the drop re-cut, = 1 + the committed index of the sidewalk it was cut from: viewer/surfaces.js
+                                                    # keeps that sidewalk's ONE paving frame on all its pieces)
+        doc["surfaces"] = out
+        doc["flanks"] = flanks
+        counts, areas = {}, {}
+        for r in rows:
+            counts[r["type"]] = counts.get(r["type"], 0) + 1
+            areas[r["cls"]] = areas.get(r["cls"], 0) + r["geom"].area
+        doc["counts"].update(surfaces=len(out), byType=counts, area={k: round(v, 1) for k, v in sorted(areas.items())})
+        dk["rampPolygons"] = dk.get("rampPolygons", 0) + ramps_n
+    doc["source"]["garageDrives"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    write_json(f, doc)
+    print(f"{tile}: {gz} garage drives -> {ramps_n} new ramp polygons -> {f}", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tile", action="append", help="tile name (repeatable)")
     ap.add_argument("--all", action="store_true", help="every tile of the grid that touches the study area (120)")
     ap.add_argument("--no-topo", action="store_true", help="skip the UrbIS Topo layers (kerb check, bollards: no WFS query)")
+    ap.add_argument("--drives-only", action="store_true", help="only the garage-drive dropped kerbs, on the committed surfaces.json (see drives_only)")
     a = ap.parse_args()
     tiles = list(all_tiles()) if a.all else [t.upper() for t in (a.tile or [])]
     if not tiles:
@@ -316,7 +496,7 @@ def main():
     failed = []
     for t in tiles:
         try:
-            build_tile(t, a.no_topo)
+            drives_only(t) if a.drives_only else build_tile(t, a.no_topo)
         except Exception as e:          # report and go on: one bad tile must not stop the batch
             print(f"{t}: FAILED {e!r}", file=sys.stderr)
             failed.append(t)
@@ -405,38 +585,21 @@ def build_tile(tile, no_topo=False):
         if s1 - s0 < 1.0:                      # a line across the sidewalk, not along it: a standard 2.8 m drive
             c = k.project(g.centroid); s0, s1 = c - 1.4, c + 1.4
         zones.append(substring(k, max(0, s0 - RAMP_FLARE), min(k.length, s1 + RAMP_FLARE)))
+    # the garage drives (claude/kerbs, rule garage-has-drive): data/gardens/<T>.json `drives` (tools/gardens/
+    # build_gardens.py: a ring door0, door1, end1, end0, its end on the sidewalk's back edge) of this tile and its
+    # neighbours (a drive near a tile border). Walk the drive's axis from its end on across the sidewalk to the first
+    # kerb within GDRIVE_REACH (garageDriveCheck.mjs K: the same walk), project both end corners onto that kerb and drop
+    # it along the drive's width + RAMP_FLARE each side, like a CR42L driveway. Before this only the UrbIS driveways
+    # were dropped, so 1,833 of the 2,937 drives met a full 13 cm kerb.
+    gz, gzones = garage_zones(tile, tbox, kerbs, drop_of(zones))
+    zones += gz
     for pt in crossings:
         for k in kerbs:
             if k.distance(pt) < 12:
                 c = k.project(pt)
                 zones.append(substring(k, max(0, c - CROSS_HALF), min(k.length, c + CROSS_HALF)))
-    def one_side(z):
-        for g in (z, z.simplify(0.02)):          # a kerb piece that doubles back on itself breaks GEOS (F9)
-            try:
-                return g.buffer(RAMP_DEPTH, single_sided=True)
-            except shapely.errors.GEOSException:
-                pass
-        return Polygon()
-    drop = unary_union([one_side(z) for z in zones if z.length > 0.5]) if zones else Polygon()
-    ramps_n = 0
-    flanks = []
-    if not drop.is_empty:
-        new_rows = []
-        for r in rows:
-            if r["cls"] != "sidewalk":
-                new_rows.append(r); continue
-            for p_ in polys_of(shapely.set_precision(r["geom"].intersection(drop), PRECISION)):
-                if p_.area >= 0.1:
-                    new_rows.append({**r, "cls": "ramp", "geom": p_}); ramps_n += 1
-            for p_ in polys_of(shapely.set_precision(r["geom"].difference(drop), PRECISION)):
-                if p_.area >= SLIVER:
-                    new_rows.append({**r, "geom": p_})
-        rows = split_holes(new_rows)
-        ramp_u = unary_union([r["geom"] for r in rows if r["cls"] == "ramp"])
-        side_u = unary_union([r["geom"] for r in rows if r["cls"] == "sidewalk"])
-        if not ramp_u.is_empty:
-            fl_ = ramp_u.boundary.intersection(side_u.buffer(KERB_TOL, join_style="mitre")).difference(MultiLineString(kerbs).buffer(0.05) if kerbs else Polygon())
-            flanks = [line_out(orient_left(l, ramp_u)) for l in lines_of(linemerge(lines_of(fl_))) if l.length >= 0.1]
+    drop = drop_of(zones)
+    rows, ramps_n, flanks = cut_ramps(rows, drop, kerbs)
 
     # optional check against the surveyed kerb lines (UrbIS Topo BR0101L)
     check = None
@@ -471,7 +634,7 @@ def build_tile(tile, no_topo=False):
                    "skippedLevels": other_lvl, "unknownTypes": unknown,
                    "area": {k: round(v, 1) for k, v in sorted(areas.items())},
                    "kerbLength": round(sum(l.length for l in kerbs), 1), "inputPolygons": n_in, "smoothing": smooth_stats,
-                   "droppedKerbs": {"driveways": len(drives), "crossings": len(crossings), "rampPolygons": ramps_n}},
+                   "droppedKerbs": {"driveways": len(drives), "garageDrives": gzones, "crossings": len(crossings), "rampPolygons": ramps_n}},
         "kerbCheck": check,
         "surfaces": [{"c": CLASS[r["cls"]], "type": r["type"], "name": r["name"], "hier": r["hier"], "id": r["id"],
                       **({"course": r["course"]} if "course" in r else {}), "rings": polygon_out(r["geom"])} for r in rows],

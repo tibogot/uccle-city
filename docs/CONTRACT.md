@@ -448,9 +448,12 @@ through the vertices where they sample a curve: turns of 2-40 deg, about one poi
 in bends, corners and straight runs untouched; every original vertex kept), the polygons rebuilt from the smoothed
 edges, holes split along a north-south cut. Raised classes (kerb lines between them and the low ones): sidewalk,
 median, square, ramp. `counts` also has `inputPolygons`, `smoothing` (`pointsAdded`, `areaChange` m², polygons in/out)
-and `droppedKerbs` (`driveways`, `crossings`, `rampPolygons`). Dropped kerbs ("ramp", type SW): cut out of the sidewalk
+and `droppedKerbs` (`driveways`, `garageDrives`, `crossings`, `rampPolygons`). Dropped kerbs ("ramp", type SW): cut out of the sidewalk
 1.0 m deep behind the kerb, along the driveway's width + 0.3 m each side (UrbIS Topo CR42L, drawn on the property line,
-projected onto the nearest kerb within 8 m) and 2 m each side of every OSM crossing point (features.json) on each
+projected onto the nearest kerb within 8 m), along every garage drive of data/gardens (rule drive-drops-kerb: the
+drive's axis walked from its end to the first kerb within 8 m met from its raised side, the span where the drive's axis
+and two sides meet it, + 0.3 m each side; the gardens of the tile and its neighbours; none where the drive meets the
+roadway at grade) and 2 m each side of every OSM crossing point (features.json) on each
 kerb within 12 m; the viewer ramps them from 2 cm at the kerb to the full kerb height 1 m behind it.
 
 

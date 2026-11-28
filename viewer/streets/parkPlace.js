@@ -139,6 +139,8 @@ export function parkingClear(sites, { graph = null, inside = null, nearest = nul
 export const SERVICE_CLEAR = 3.0, SERVICE_W = 2.55, SERVICE_MARGIN = 0.2;
 const PARK_HALF_W = 0.925;              // the parked box's half width (trafficGraph.js TP_BOX_HW)
 const SERVICE_OLD = typeof location !== "undefined" && /[?&]parkservice=old(&|$)/.test(location.search);
+const DRIVEPARK_OLD = typeof location !== "undefined" && /[?&]drivepark=old(&|$)/.test(location.search);
+const DRIVESLOTS = typeof location !== "undefined" && /[?&]driveslots=1(&|$)/.test(location.search);
 const SLOT = 5.6, BOTH = 8.0, ONE = 5.6, CLEAR_END = 12, OCC = 0.8, RAIL_CLEAR = 2.6;
 const PARK_CLASSES = new Set([0, 1, 3]);
 const TYPE_PARKS = { local: ["left", "right"], avenue: ["left", "right"], oneWay: ["left"] };   // the type defaults' parking sides
@@ -160,8 +162,11 @@ export function widthParking(roads, feats, bounds, fit, opts = {}) {
   const carr = (x, z) => PARK_CLASSES.has(fit.classAt(x, z));
   const ray = (x, z, sx, sz) => { for (let d = 0.25; d < 20; d += 0.25) if (!carr(x + sx * d, z + sz * d)) return d; return null; };
   // a driveway: a ramp (dropped kerb) just behind the kerb under the car (1.8 m either side of its centre; the slot slides up to 1.4 m to clear it)
-  const driveway = (x, z, tx, tz, ox, oz) => {
-    for (let a = -1.8; a <= 1.8; a += 0.9) for (const b of [0.6, 1.2]) if (fit.classAt(x + tx * a + ox * b, z + tz * a + oz * b) === 8) return true;
+  const driveway = (x, z, tx, tz, ox, oz, urbisOnly = false) => {
+    for (let a = -1.8; a <= 1.8; a += 0.9) for (const b of [0.6, 1.2]) {
+      const px = x + tx * a + ox * b, pz = z + tz * a + oz * b;
+      if (fit.classAt(px, pz) === 8 && !(urbisOnly && fit.gardenRamp?.(px, pz))) return true;
+    }
     return false;
   };
   // 1. sample every way: width, both sides' kerb distances, obstacles per side
@@ -204,7 +209,15 @@ export function widthParking(roads, feats, bounds, fit, opts = {}) {
       const q = { x: cx, z: cz, tx, tz, lx, lz, dl, dr, w: dl + dr, r };
       for (const [k, sg, d] of [[0, 1, dl], [1, -1, dr]]) {
         const kx = x + lx * sg * d, kz = z + lz * sg * d;
-        if (driveway(kx, kz, tx, tz, lx * sg, lz * sg)) { W.obst[k]++; q[`drive${k}`] = true; }
+        // (claude/kerbs, rule drive-drops-kerb: the slots and the side a one-kerb street parks on count the UrbIS
+        // driveways only, as before the garden drives' dropped kerbs (no street flips its side, the lanes do not re-fit);
+        // OPT-IN ?driveslots=1: no car across a garden drive either (the slot slides or goes: the follow-up, docs/TODO.md
+        // item 6); ?drivepark=old: the garden drives count for the side too)
+        if (driveway(kx, kz, tx, tz, lx * sg, lz * sg)) {
+          const u = driveway(kx, kz, tx, tz, lx * sg, lz * sg, true);
+          if (u || DRIVESLOTS) q[`drive${k}`] = true;     // (the slot: UrbIS driveways; ?driveslots=1 the garden drives too)
+          if (u || DRIVEPARK_OLD) W.obst[k]++;
+        }
       }
       W.samples.push(q);
     }
@@ -228,7 +241,10 @@ export function widthParking(roads, feats, bounds, fit, opts = {}) {
         let sh = 0;
         if (q[`drive${side}`]) {
           sh = null;
-          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg)) { sh = t; break; }
+          // (claude/kerbs round 5: the slide is judged on the same driveways as the slot: a slide onto a garden drive's
+          // dropped kerb next to an UrbIS one was refused and the slot went (E4: 10 cars, and the occupancy hash's running
+          // count `k` then shifted every later slot of the tile); ?driveslots=1: all ramps, as before)
+          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg, !DRIVESLOTS)) { sh = t; break; }
           if (sh == null) { stats.driveway = (stats.driveway || 0) + 1; continue; }
         }
         const x0 = q.x + q.lx * sg * (d - 1.05) + q.tx * sh, z0 = q.z + q.lz * sg * (d - 1.05) + q.tz * sh;
