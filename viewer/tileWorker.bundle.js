@@ -10175,6 +10175,7 @@ function taperSteps(surf) {
 }
 var CURVE_ERR_EDGE = 0.03;
 var CURVE_ERR = 0.015;
+var CUTFRAME_OLD = typeof location !== "undefined" && /[?&]cutframe=old(&|$)/.test(location.search);
 var SUBCURVE_OLD = !(typeof location !== "undefined" && /[?&]subcurve=1(&|$)/.test(location.search));
 function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
@@ -11474,9 +11475,13 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
   const paved = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
   const cen = /* @__PURE__ */ new Map();
   const hostOf = (si2) => prep.host?.get(si2) ?? si2;
+  const frameOf = (si2) => {
+    const s = surf.surfaces[si2];
+    return s?.cut && !CUTFRAME_OLD ? `cut${s.cut}` : si2;
+  };
   for (const b of base) {
     if (!paved(b.cls)) continue;
-    const fsi = hostOf(b.si);
+    const fsi = frameOf(hostOf(b.si));
     const A2 = Math.abs(area22(b.a, b.b, b.c)), c0 = cen.get(fsi) || [0, 0, 0];
     c0[0] += A2 * (b.a[0] + b.b[0] + b.c[0]) / 3;
     c0[1] += A2 * (b.a[1] + b.b[1] + b.c[1]) / 3;
@@ -11539,7 +11544,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
     let uvs = pts.map((p) => [p[0], p[1]]), frame3 = -1, uv2 = uvs, fw = [0, 0, 0];
     if (paved(cls)) {
       const ok = (ks2) => ks2 && ks2.every(Boolean) && Math.max(...ks2.map((k) => k.s)) - Math.min(...ks2.map((k) => k.s)) < 3 * CELL3;
-      let li = sidewalkKerb.get(hostOf(b.si)) ?? -1;
+      let li = sidewalkKerb.get(frameOf(hostOf(b.si))) ?? -1;
       let ks = li >= 0 ? pts.map((p) => prep.nearKerbUV(p[0], p[1], li)) : null;
       if (!ok(ks)) {
         const k0 = prep.nearKerbUV((b.a[0] + b.b[0] + b.c[0]) / 3, (b.a[1] + b.b[1] + b.c[1]) / 3);
@@ -11549,7 +11554,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
       if (ok(ks)) {
         uvs = ks.map((k) => [k.s, k.d]);
         frame3 = li;
-        const [tx, tz] = straight.get(hostOf(b.si)) || [1, 0];
+        const [tx, tz] = straight.get(frameOf(hostOf(b.si))) || [1, 0];
         uv2 = pts.map((p) => [p[0] * tx + p[1] * tz, -p[0] * tz + p[1] * tx]);
         const bend = ks.some((k) => Math.abs(k.kap) > 1 / 30 && Math.abs(k.d) < 6) || ks.some((k) => Math.abs(k.d) > 5);
         fw = bend ? [1, 1, 1] : [0, 0, 0];
@@ -25296,4 +25301,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "60156219fc756e04";
+self.__TILE_CODE_HASH = "fc83fa2554ac2d86";

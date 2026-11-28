@@ -466,9 +466,10 @@ def drives_only(tile):
             q = {k: v for k, v in r.items() if k not in ("cls", "geom", "keep", "c", "rings", "ord")}
             q.pop("photo", None)
             out.append({"c": CLASS[r["cls"]], "type": r["type"], "name": q.get("name"), "hier": q.get("hier"), "id": q.get("id"),
-                        **({"course": q["course"]} if "course" in q else {}), **({"drive": 1} if r["cls"] == "ramp" else {"cut": 1}),
+                        **({"course": q["course"]} if "course" in q else {}), **({"drive": 1} if r["cls"] == "ramp" else {"cut": r["ord"] + 1}),
                         "rings": polygon_out(r["geom"])})   # (drive: a garden drive's dropped kerb, viewer/streets/parkPlace.js; cut: a
-                                                    # sidewalk piece the drop re-cut: viewer/surfaces.js smoothCurves sub-edges)
+                                                    # sidewalk piece the drop re-cut, = 1 + the committed index of the sidewalk it was cut from: viewer/surfaces.js
+                                                    # keeps that sidewalk's ONE paving frame on all its pieces)
         doc["surfaces"] = out
         doc["flanks"] = flanks
         counts, areas = {}, {}

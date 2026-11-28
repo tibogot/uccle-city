@@ -501,6 +501,7 @@ const CURVE_ERR = 0.015;           // m: chord error allowed on a refined curve 
 // moved twice what it fixed: parked cars differ from the foundation in 35 tiles (+509 / -482) with it, 17 (+281 / -277)
 // without; raster none -> sidewalk 1,491 vs 323 cells, sidewalk -> roadway 1,260 vs 54. On the round-5 ramps it had fixed D6
 // Rue Engeland, which the new drives no longer reach)
+const CUTFRAME_OLD = typeof location !== "undefined" && /[?&]cutframe=old(&|$)/.test(location.search);
 const SUBCURVE_OLD = !(typeof location !== "undefined" && /[?&]subcurve=1(&|$)/.test(location.search));
 export function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
@@ -1625,9 +1626,14 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
   const paved = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
   const cen = new Map();                 // si -> [sum ax, sum az, area] for the polygon's own straight frame
   const hostOf = (si) => prep.host?.get(si) ?? si;
+  // (claude/kerbs round 8, rule drive-drops-kerb: the pieces of a sidewalk the garden-drive step re-cut (`cut` = 1 + the
+  // committed index of the sidewalk they come from) share that sidewalk's ONE frame: each piece's own centroid moved
+  // its paving rows to the kerb tangent somewhere else (Lycee Francais: the paving behind the gate rotated and read lit
+  // instead of dark, 98 m from the drive that cut it). ?cutframe=old: each piece its own, as round 7)
+  const frameOf = (si) => { const s = surf.surfaces[si]; return s?.cut && !CUTFRAME_OLD ? `cut${s.cut}` : si; };
   for (const b of base) {
     if (!paved(b.cls)) continue;
-    const fsi = hostOf(b.si);
+    const fsi = frameOf(hostOf(b.si));
     const A2 = Math.abs(area2(b.a, b.b, b.c)), c0 = cen.get(fsi) || [0, 0, 0];
     c0[0] += A2 * (b.a[0] + b.b[0] + b.c[0]) / 3; c0[1] += A2 * (b.a[1] + b.b[1] + b.c[1]) / 3; c0[2] += A2;
     cen.set(fsi, c0);
@@ -1684,7 +1690,7 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
       // inside a sidewalk
       // (a sidewalk round a block faces several streets: where its own kerb is out of reach, the nearest kerb)
       const ok = (ks) => ks && ks.every(Boolean) && Math.max(...ks.map((k) => k.s)) - Math.min(...ks.map((k) => k.s)) < 3 * CELL;
-      let li = sidewalkKerb.get(hostOf(b.si)) ?? -1;
+      let li = sidewalkKerb.get(frameOf(hostOf(b.si))) ?? -1;
       let ks = li >= 0 ? pts.map((p) => prep.nearKerbUV(p[0], p[1], li)) : null;
       if (!ok(ks)) {
         const k0 = prep.nearKerbUV((b.a[0] + b.b[0] + b.c[0]) / 3, (b.a[1] + b.b[1] + b.c[1]) / 3);
@@ -1695,7 +1701,7 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
         uvs = ks.map((k) => [k.s, k.d]); frame = li;
         // cross-fade to the polygon's straight frame where the kerb frame would stretch the pavers: far from the kerb
         // (a wide forecourt, where two kerbs' frames meet) or outside a tight bend (|d| x curvature large)
-        const [tx, tz] = straight.get(hostOf(b.si)) || [1, 0];
+        const [tx, tz] = straight.get(frameOf(hostOf(b.si))) || [1, 0];
         uv2 = pts.map((p) => [p[0] * tx + p[1] * tz, -p[0] * tz + p[1] * tx]);
         // (round 2: the kerb frame kept further: on the smoothed kerb a corner spreads its curvature, and the cross-fade
         // to the straight frame showed two patterns at once over whole corners. Tiles fanning round a corner is how they
