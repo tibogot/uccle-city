@@ -7,7 +7,7 @@
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Panel } from "../viewer/panelUI.js";
-import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
+import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, BIKE_GRIND, BIKE_GRIND_RANGES, GRIND_KINDS, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../viewer/bike/bikeEnv.js";
 import { SPOT_SPOTS, spotGround, spotHeightRamped, spotEdges, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
 import { EDGE_NAMES } from "../viewer/bike/bikeEdges.js";
@@ -24,13 +24,16 @@ import { loadBmx } from "../viewer/kid/bmxModel.js";
 import { buildSpotLook } from "./bikeSpotLook.js";
 import { createSkidFx } from "./bikeSpotFx.js";
 import { applyFeel, FEEL } from "../viewer/bike/bikeFeel.js";
+import { mountControls, capOf } from "./bikeControls.js";
+import { createGrindFx } from "./bikeGrindFx.js";
+import { TAP, KEYS } from "../viewer/bike/bikeInput.js";
 
 const qs = new URLSearchParams(location.search);
 Object.assign(RIDE, RIDE_KIDA);
 // (round 2) the feel: "new" (a higher charged hop, the skid drift, quicker steering, softer landings) or ?feel=old
 const FEELN = qs.get("feel") === "old" ? "old" : "new";
 applyFeel(FEELN);
-const DEFAULTS0 = { ...BIKE }, FLOW_DEFAULTS = { ...BIKE_FLOW }, PARK_DEFAULTS = { ...BIKE_PARK }, SURF_DEFAULTS = SURFACES.map((s) => ({ ...s }));
+const DEFAULTS0 = { ...BIKE }, FLOW_DEFAULTS = { ...BIKE_FLOW }, GRIND_DEFAULTS = { ...BIKE_GRIND }, PARK_DEFAULTS = { ...BIKE_PARK }, SURF_DEFAULTS = SURFACES.map((s) => ({ ...s }));
 document.getElementById("title").innerHTML = `<b>Bike Lab</b> <small>the BMX spot · ? controls · <a href="?lab=old" style="color:#8fb8ff">old lab</a></small>`;
 // ?gputime=1: GPU timestamps per frame -> window.__gpuTime (the kid look A/B, docs/KIDCHAR.md phase 6)
 const GPUTIME = new URLSearchParams(location.search).get("gputime") === "1";
@@ -70,6 +73,7 @@ const edgeLines = (() => {
 
 // ---------------------------------------------------------------- the bike + the kid
 const skidFx = createSkidFx(scene, (x, z) => W.height(x, z));
+const grindFx = createGrindFx(scene);
 const env = createBikeEnv({ sets: () => [COL], ground: W.ground, edges: W.edges, wallrides: null });
 const model = createBikeModel(BIKE, { rider: false });
 scene.add(model.root, model.fallen);
@@ -77,7 +81,7 @@ const groundAt = (x, z) => W.height(x, z);
 const chase = new BikeCamera(camera, BIKE_CAMERA);
 if (qs.get("cam")) BIKE_CAMERA.mode = qs.get("cam");
 let s;
-const P = { feel: FEELN, fx: true, pause: false, slow: +(qs.get("slow") || 1), spot: SPOT_SPOTS[qs.get("spot")] ? qs.get("spot") : "start", info: "", card: true, edges: qs.get("edges") === "1", time: TIMES.includes(qs.get("time")) ? qs.get("time") : "golden" };
+const P = { feel: FEELN, fx: true, sparks: true, pause: false, slow: +(qs.get("slow") || 1), spot: SPOT_SPOTS[qs.get("spot")] ? qs.get("spot") : "start", info: "", card: true, edges: qs.get("edges") === "1", time: TIMES.includes(qs.get("time")) ? qs.get("time") : "golden" };
 const snd = new BikeSound().followGate(() => s);
 soundGate.mountButton();
 const K = { on: false, tp: null, rider: null, kid: null, E: null, snap: null, crashYaw: 0, ik: "", bmx: null };
@@ -110,14 +114,17 @@ try {
 } catch (e) { console.warn("[bike spot] the kid failed:", e); }
 
 const names = Object.keys(SPOT_SPOTS);
-const keys = new BikeKeys({ onKey: (code) => {
+// (claude/bikegrind) the controls menu (debug/bikeControls.js): riding keys pause while its panel has the focus
+const menu = mountControls({ onOpen: (o) => { if (o) hintShown(); } });
+menu.pill.addEventListener("keydown", (e) => { if (e.code === "Space" || e.code.startsWith("Arrow")) { e.preventDefault(); menu.pill.blur(); } });
+menu.pill.addEventListener("keyup", (e) => { if (e.code === "Space") e.preventDefault(); });
+const keys = new BikeKeys({ active: () => !(menu.isOpen && menu.el.contains(document.activeElement)) && !menu.listening, onKey: (code) => {
   if (code === "KeyE") { K.e = true; return; }
   if (code === "KeyO" || (code === "Escape" && ORB.on)) { orbitToggle(code === "KeyO" ? !ORB.on : false); return; }
   if (code === "KeyR" || code === "PadBack") place(P.spot);
   else if (code === "KeyV" || code === "PadY") banner(`camera: ${chase.next()}`);
   else if (code === "KeyP") P.pause = !P.pause;
   else if (code === "KeyG") { if (s.crashed) getUp(s, env); }
-  else if (code === "Slash" || code === "F1") { P.card = !P.card; card.classList.toggle("hidden", !P.card); }
   else if (/^Digit[0-9]$/.test(code)) { const n = names[(+code.slice(5) + 9) % 10]; if (n) { place(n); banner(n); } }
   else if (code === "KeyN" || code === "KeyB") { const i = names.indexOf(P.spot), n = names[((i < 0 ? 0 : i) + (code === "KeyN" ? 1 : -1) + names.length) % names.length]; place(n); banner(n); }
 } });
@@ -140,36 +147,11 @@ function orbitPreset(name) {
   orbit.target.copy(t); ORB_PREV.copy(t); camera.position.set(t.x + off[0], t.y + off[1], t.z + off[2]); orbit.update();
 }
 function orbitStep(p) { FOCUS.set(p.x, (p.y ?? 0) + 0.4, p.z); camera.position.add(FOCUS.clone().sub(ORB_PREV)); orbit.target.copy(FOCUS); ORB_PREV.copy(FOCUS); orbit.update(); }
-// ---------------------------------------------------------------- the controls card
+// ---------------------------------------------------------------- the controls: the menu (debug/bikeControls.js) replaces
+// the old always-on card (claude/bikegrind, owner: "it bloats the screen")
 const card = document.getElementById("card");
-card.textContent = [
-  "THE BMX SPOT: funbox + rail, quarter pipe, ledge,",
-  "manual pad, stairs + handrail, two wooden kickers,",
-  "pump track, dirt table, whoops, hill, drift pad",
-  "",
-  "W / Up       pedal      Shift  stand up + sprint",
-  "S / Down     rear brake   Q  front brake",
-  "S at a stop  hold = WALK BACK (feet down; A / D steer it,",
-  "             let go or W: stop / pedal on)",
-  "ramp face    stop on it = roll back (fakie): A / D steer,",
-  "             S brakes",
-  "S + A / D    SKID DRIFT: lock the rear, slide it round",
-  "             (best on the gravel pad)",
-  "A D / Left Right   steer (lean)",
-  "Space        hold = charge (crouch), release = HOP",
-  "C            PUMP: press on the back side of a roller /",
-  "             bump / berm, let go on the face (no pedalling)",
-  "S + steer    the drift: the steer sets the slide angle,",
-  "             let go of S clean = a speed boost",
-  "Z / X        lean fwd / back",
-  "F            trick in the air (let go before landing!)",
-  "E            get on / off the bike",
-  "R reset  G get up  V camera  P pause  O orbit",
-  "1-9, 0       the spots (N / B next / previous)",
-  "",
-  "ON FOOT: WASD walk, Shift run, Space jump, E: bike",
-  "? this card",
-].join("\n");
+card.classList.add("hidden");
+function hintShown() { /* the menu opened: nothing else to do (its new dots clear themselves) */ }
 const bannerEl = document.getElementById("banner");
 let bannerT = 0;
 function banner(t) { bannerEl.textContent = t; bannerEl.style.opacity = 1; bannerT = 1.6; }
@@ -220,9 +202,14 @@ fr.add(P, "slow", 0.05, 1, 0.05).name("time scale");
 edgeLines.visible = P.edges;
 fr.add(P, "edges").name("debug: the grind lines").onChange((v) => { edgeLines.visible = v; });
 fr.buttons([["reset bike (R)", () => place(P.spot)], ["get up (G)", () => s.crashed && getUp(s, env)], ["camera (V)", () => banner(`camera: ${chase.next()}`)],
-  ["constants to defaults", () => { Object.assign(BIKE, DEFAULTS0); Object.assign(BIKE_FLOW, FLOW_DEFAULTS); applyFeel(P.feel); Object.assign(BIKE_PARK, PARK_DEFAULTS); SURFACES.forEach((x, i) => Object.assign(x, SURF_DEFAULTS[i])); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); }]], 2);
+  ["constants to defaults", () => { Object.assign(BIKE, DEFAULTS0); Object.assign(BIKE_FLOW, FLOW_DEFAULTS); Object.assign(BIKE_GRIND, GRIND_DEFAULTS); applyFeel(P.feel); Object.assign(BIKE_PARK, PARK_DEFAULTS); SURFACES.forEach((x, i) => Object.assign(x, SURF_DEFAULTS[i])); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); }]], 2);
 fr.add(P, "info").name("state").listen();
 const groups = {};
+// (claude/bikegrind) the grinds + the 180 (viewer/bike/bikePhysics.js BIKE_GRIND; ?grinds=old: on 0)
+{ const fg = ui.addFolder("Bike: grinds", { id: "spot-bike-grinds", open: false });
+  fg.add(P, "sparks").name("sparks").onChange((v) => { grindFx.S.on = v; });
+  for (const [k, [a, b, st]] of Object.entries(BIKE_GRIND_RANGES)) { const c = fg.add(BIKE_GRIND, k, a, b, st).name(k); if (k === "tapWindow") c.onChange((v) => { TAP.window = v; }); }
+  TAP.window = BIKE_GRIND.tapWindow; }
 // (round 3) the drop-off fixes, the landings, pumping, the drift (viewer/bike/bikePhysics.js BIKE_FLOW)
 for (const [k, [a, b, st, grp]] of Object.entries(BIKE_FLOW_RANGES)) (groups[grp] ||= ui.addFolder(`Bike: ${grp} (round 3)`, { id: `spot-bike-${grp}`, open: false })).add(BIKE_FLOW, k, a, b, st).name(k);
 for (const [k, [a, b, st, grp]] of Object.entries(BIKE_PARK_RANGES)) (groups[grp] ||= ui.addFolder(`Bike: ${grp}`, { id: `spot-bike-${grp}`, open: false })).add(BIKE_PARK, k, a, b, st).name(k);
@@ -237,11 +224,40 @@ for (const [k, [a, b, st]] of Object.entries(SOUND_RANGES)) fsd.add(SOUND, k, a,
 
 // ---------------------------------------------------------------- the telemetry strip
 const tele = document.getElementById("tele");
+// (claude/bikegrind) the grind HUD over the strip: its name + distance and the balance meter (the needle = the side it
+// tips to: press the other way); the last grind stays a moment after it ends
+const gh = document.getElementById("grindhud");
+gh.innerHTML = `<div class="gname" id="gname"></div><div class="meter" aria-label="balance"><i class="zone"></i><i class="needle" id="gneedle"></i></div><div class="ghelp" id="ghelp">A / D: keep the balance · Z feeble · X smith · Space: pop</div>`;
+const GH = { t: 0, shown: false, text: "", helpN: 0 };
+function grindHud(dt) {
+  const G = s.flow.g, on = s.grindSeg >= 0 && !s.crashed;
+  if (on) {
+    const stall = s.grindV < BIKE_GRIND.stallV;
+    const t = `${stall ? "stall" : "grind"}: ${GRIND_KINDS[G.kind]} ${s.grindDist.toFixed(1)} m`;
+    if (t !== GH.text) { GH.text = t; $("gname").textContent = t; }
+    const b = Math.max(-1, Math.min(1, s.grindBal));
+    // (+ bal = tipping to the bike's left: the needle goes left)
+    $("gneedle").style.left = `${50 - b * 48}%`;
+    $("gneedle").style.background = Math.abs(b) > 0.65 ? "#ff6b4a" : Math.abs(b) > 0.35 ? "#f2c12e" : "#8fd694";
+    if (!GH.shown) {
+      GH.shown = true; gh.classList.add("on"); GH.helpN++;
+      // (the help from the live keys: the player's layout, a remap: never a stale letter)
+      const c = (a) => capOf(KEYS[a][0]);
+      $("ghelp").textContent = `${c("left")} / ${c("right")}: keep the balance · hold ${c("leanFwd")} feeble · ${c("leanBack")} smith · ${c("hop")}: pop`;
+      $("ghelp").style.display = GH.helpN <= 3 ? "" : "none";
+    }
+    GH.t = 1.4;
+  } else if (GH.shown) {
+    GH.t -= dt;
+    if (GH.t < 1.3 && G.lastDist > 0 && !GH.done) { GH.done = true; $("gname").textContent = `${GRIND_KINDS[G.last]} ${G.lastDist.toFixed(1)} m${s.grindExit === "fell off" ? " · fell off" : s.grindExit === "hop" ? " · popped" : ""}`; }
+    if (GH.t <= 0) { GH.shown = false; GH.done = false; GH.text = ""; gh.classList.remove("on"); }
+  }
+}
 tele.innerHTML = `<div class="big" id="tv">0<small> km/h</small></div>
 <div class="col"><span><span class="k">lean</span> <b id="tl">0</b>° <span class="k">pitch</span> <b id="tp">0</b>°</span><span><span class="k">grade</span> <b id="tg">0</b> % <span class="k">fps</span> <b id="tfps">0</b></span></div>
 <div class="col"><span id="tst"></span><span id="tland" class="k"></span></div>`;
 const $ = (id) => document.getElementById(id);
-window.__bike = { fx: skidFx, applyFeel, get state() { return s; }, renderer, camera, orbit,
+window.__bike = { fx: skidFx, grindFx, menu, BIKE_GRIND, applyFeel, get state() { return s; }, renderer, camera, orbit,
   /** a fixed look (orbit on, the bike paused): view([x, y, z], [tx, ty, tz]) */
   view(p, t) { if (!ORB.on) orbitToggle(true); ORB.fixed = true; camera.position.set(...p); orbit.target.set(...t); orbit.update(); }, ORB, orbitToggle, orbitPreset, look, BIKE, env, chase, place, P, K, mount, SPOT_SPOTS };
 
@@ -276,7 +292,8 @@ renderer.setAnimationLoop(() => {
   keys.apply(now);
   if (s.lastLanding && s.lastLanding.t !== landT) { landT = s.lastLanding.t; if (s.lastLanding.band === "sketchy") banner(`sketchy landing (${s.lastLanding.why})`); }
   snd.update(s, BIKE);
-  if (!P.pause) skidFx.update(s, fdt);
+  if (!P.pause) { skidFx.update(s, fdt); grindFx.update(s, fdt); }
+  grindHud(dt);
   bikePose(s, P.pause ? 1 : s.alpha, pose);
   model.update(s, pose, groundAt);
   K.bmx?.update(s, camera.position.distanceTo(model.root.position), groundAt);
@@ -314,14 +331,15 @@ renderer.setAnimationLoop(() => {
   if (bannerT > 0 && (bannerT -= dt) <= 0) bannerEl.style.opacity = 0;
   if (s.crashed && s.crashT < 0.05 && s.crashT > 0) banner(`crash: ${s.crashCause}`);
   if (s.flow.boosts !== FLOWSEEN.boosts) { if (s.flow.boosts > FLOWSEEN.boosts) banner("clean drift: + speed"); FLOWSEEN.boosts = s.flow.boosts; }
+  if (s.flow.g.spins !== FLOWSEEN.spins) { if (s.flow.g.spins > FLOWSEEN.spins) banner("180!"); FLOWSEEN.spins = s.flow.g.spins; }
   hintStep(fdt, riding && (!K.on || mount.state === "riding"));
   if (++frames % 6 === 0) writeTele();
 });
-const FLOWSEEN = { boosts: 0 };
+const FLOWSEEN = { boosts: 0, spins: 0 };
 function writeTele() {
   $("tv").innerHTML = `${Math.abs(bikeSpeed(s) * 3.6).toFixed(0)}<small> km/h</small>`;
   $("tl").textContent = (s.lean * 57.3).toFixed(0); $("tp").textContent = (s.pitch * 57.3).toFixed(0); $("tg").textContent = (s.grade * 100).toFixed(0); $("tfps").textContent = fps.toFixed(0);
-  const st = s.crashed ? `<span class="warn">CRASH: ${s.crashCause}</span>` : s.grindSeg >= 0 ? `<span class="hot">${s.grindV < BIKE.grindMinSpeed ? "stall" : "grind"} ${EDGE_NAMES[s.grindType]} ${s.grindDist.toFixed(1)} m</span>` : s.air ? `<span class="hot">${s.park.vertT >= 0 ? "vert " : ""}air ${s.airT.toFixed(2)} s</span>` : s.manual > 0 ? `<span class="hot">manual ${s.manual.toFixed(1)} s</span>` : s.skid ? `<span class="hot">SKID</span>` : s.flow.backMode === 1 ? `<span class="hot">backing up</span>` : s.flow.backMode === 2 ? `<span class="hot">rolling back</span>` : `<span class="ok">riding</span>`;
+  const st = s.crashed ? `<span class="warn">CRASH: ${s.crashCause}</span>` : s.grindSeg >= 0 ? `<span class="hot">${BIKE_GRIND.on ? `${s.grindV < BIKE_GRIND.stallV ? "stall" : "grind"}: ${GRIND_KINDS[s.flow.g.kind]} ${s.grindDist.toFixed(1)} m (${EDGE_NAMES[s.grindType]})` : `${s.grindV < BIKE.grindMinSpeed ? "stall" : "grind"} ${EDGE_NAMES[s.grindType]} ${s.grindDist.toFixed(1)} m`}</span>` : s.air ? `<span class="hot">${s.park.vertT >= 0 ? "vert " : ""}air ${s.airT.toFixed(2)} s</span>` : s.manual > 0 ? `<span class="hot">manual ${s.manual.toFixed(1)} s</span>` : s.skid ? `<span class="hot">SKID</span>` : s.flow.backMode === 1 ? `<span class="hot">backing up</span>` : s.flow.g.fakieLand ? `<span class="hot">fakie</span>` : s.flow.backMode === 2 ? `<span class="hot">rolling back</span>` : `<span class="ok">riding</span>`;
   $("tst").innerHTML = st + ` <span class="k">hops ${s.hops} grinds ${s.grinds} crashes ${s.crashes} · pumped +${s.flow.pumpGain.toFixed(1)} m/s</span>`;
   const L = s.lastLanding;
   $("tland").textContent = L ? `last landing: ${L.band}${L.band === "clean" ? "" : ` (${L.why})`} (${L.air.toFixed(2)} s air)` : "";

@@ -19,6 +19,7 @@
 import { SURF, groundQuery } from "./bikePhysics.js";
 import { EDGE, gardenEdges, stairEdges, handrailEdges, buildEdgeLayer, withStairRamps, benchEdges, benchPieces, BENCH } from "./bikeEdges.js";
 import { gardenPieces } from "../gardens/gardenClear.js";
+import { CORNER, stairSetProfile, CORNER_STEPS, cornerEdgeLines, cornerColliders, CORNER_SPOTS } from "./bikeCorner.js";
 
 const D = Math.PI / 180;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -113,6 +114,8 @@ for (const k of P.kickers) {
   solid(k.name, "wood", k.xc, k.kw, k.z0, 1, arc((s) => (s <= 0 ? 0 : k.R - Math.sqrt(k.R * k.R - s * s)) + TOE, 0, k.len, 0.04), { smooth: true, kicker: k });
   solid(`${k.name} landing`, "wood", k.xc, k.lw, k.zl, 1, [[0, k.land], [k.deck, k.land], [k.deck + k.downLen, TOE]]);
 }
+// (claude/bikegrind) the street corner's short stair set (viewer/bike/bikeCorner.js: a ramp up, a platform, 3 steps down)
+{ const S = CORNER.stairSet; solid("corner stairs", "concrete", S.xc, S.w, S.z0, 1, stairSetProfile(TOE), { stairs: true }); }
 export { SOLIDS };
 
 // ---------------------------------------------------------------- the terrain (the ground the solids stand on)
@@ -231,6 +234,8 @@ export function spotPaint(x, z, out = [0, 0, 0, 0]) {
   let asph = 1 - sstep(-0.3, 0.3, dPlaza);
   const dSlab = sdRect(x, z, Sl.x0, Sl.x1, Sl.z0, Sl.z1, 0.05);
   let conc = 1 - sstep(-0.03, 0.03, dSlab);
+  // (claude/bikegrind) the street corner's pavement (concrete slabs; its own straight edge, a kerb-like line)
+  { const A = CORNER.area; conc = Math.max(conc, 1 - sstep(-0.03, 0.03, sdRect(x, z, A.x0, A.x1, A.z0, A.z1, A.r))); }
   // the dirt: the pump track's band + its shoulders, the table, the whoops, worn paths
   let dirt = 0;
   if (x > PT.ax - PT_M - 2 && x < PT.bx + PT_M + 2 && z > PT.z - PT_M - 2 && z < PT.z + PT_M + 2) {
@@ -267,27 +272,65 @@ export function spotSurface(x, z) {
 }
 
 // ---------------------------------------------------------------- furniture, the ledge, the walls (colliders + edges)
-export const SPOT_FURNITURE = { benches: [{ id: "spot:bench", piece: "bench_park", x: P.bench.x, y: 0, z: P.bench.z, yaw: P.bench.yaw }] };
+export const SPOT_FURNITURE = { benches: [{ id: "spot:bench", piece: "bench_park", x: P.bench.x, y: 0, z: P.bench.z, yaw: P.bench.yaw }, ...CORNER.benches, CORNER.shelterBench] };
 export const SPOT_GARDENS = (() => {
   const L = P.ledge;
   return { styles: [{ kind: "wall", cap: 1, rail: -1, wallH: L.h, railH: 0 }], segs: [[L.x, 0, L.z0, L.x, 0, L.z1, 0, L.h]], pillars: [], gates: [], hedges: [] };
 })();
 export const LEDGE_TOP = P.ledge.h + 0.08;     // (gardenPieces / gardenEdges: the wall + its 8 cm coping)
 /** the stair flight as an OSM steps line, bottom to top (the flight goes DOWN along +z) */
-export const SPOT_FEATURES = { lines: [{ id: "spot:steps", kind: "steps", line: [[P.stairs.xc, P.stairs.z1], [P.stairs.xc, P.stairs.zs]], tags: { highway: "steps", width: String(P.stairs.w - 0.4) } }] };
+export const SPOT_FEATURES = { lines: [{ id: "spot:steps", kind: "steps", line: [[P.stairs.xc, P.stairs.z1], [P.stairs.xc, P.stairs.zs]], tags: { highway: "steps", width: String(P.stairs.w - 0.4) } }, CORNER_STEPS] };
 /** the funbox rail (a steel tube 0.3 m over the table) */
 export const FUNBOX_RAIL = { x: P.funbox.xc, z0: P.funbox.zt0 + 0.3, z1: P.funbox.zt1 - 0.3, y: P.funbox.h + P.funbox.rail };
+/** THE GRAFFITI (the wall's canvas, 2048 x 1024: the +z face = the top half, the -z face = the bottom half; the canvas
+ *  maps 2048 px to the wall's length, 512 px to its height). The tags are invented 90s Brussels names; the PIECE is the
+ *  owner's "K51" (claude/bikegrind, 2026-11-28): big bubble letters with a 3-D block, an outline, highlights and a cloud
+ *  behind, in the middle of the face the riders see coming back from the quarter pipe. The tags leave its box free.
+ *  Pure JS: debug/bikeSpotLook.js paints it, tools/bike/spotTest.mjs checks it (the piece there, big, readable, clear). */
+export const GRAFFITI = {
+  tags: [["ZOOT", "#e8452c", "#1d1d1d"], ["KRAZ", "#2e7dd6", "#f2f2f2"], ["UCL 92", "#f2c12e", "#2a2a2a"], ["SKRT", "#3aa65a", "#111"], ["RAD", "#d63ad0", "#fff"], ["BONK", "#ff8a1e", "#222"], ["DIEWEG", "#f4f1ea", "#c8302c"], ["MOLO", "#21b3b3", "#111"]],
+  // the piece: centre (canvas px, the +z face), its letters' cap height (px of the 512 = the wall's height), colours
+  piece: { text: "K51", face: "+z", cx: 1040, cy: 270, cap: 300, fill: ["#ffe14a", "#ff5a1f"], line: "#141414", block: "#2a1a5e", cloud: "#f4f1ea", glow: "#5fd0ff" },
+};
+/** the tags' layout on the canvas (deterministic): [{ text, fill, line, x, y, size, rot, face }]; the piece's box is
+ *  kept free on its face (lo..hi canvas x) */
+export function graffitiLayout() {
+  const R = (k) => { const x = Math.sin(k * 91.7 + 3.1) * 43758.5; return x - Math.floor(x); };
+  const G = GRAFFITI, pc = G.piece, out = [];
+  const pw = pieceWidth(pc), lo = pc.cx - pw / 2 - 40, hi = pc.cx + pw / 2 + 40;
+  for (const [yBase, seed, face] of [[0, 0, "+z"], [512, 3, "-z"]]) {
+    let x = 30;
+    for (let i = 0; i < 9; i++) {
+      const [t, fill, line] = G.tags[(i * 3 + seed) % G.tags.length];
+      const size = 130 + R(i + seed) * 90, rot = (R(i * 7 + seed) - 0.5) * 0.18, w = size * t.length * 0.62 * 0.5;
+      if (face === pc.face && x + w > lo && x < hi) { x = hi + 20; }
+      if (x + w > 2020) break;
+      out.push({ text: t, fill, line, x: x + size * 0.2, y: yBase + 300 + (R(i + 11 + seed) - 0.5) * 80, size, rot, face, w });
+      x += w + 90 + R(i + 5 + seed) * 120;
+    }
+  }
+  return out;
+}
+/** the piece's width on the canvas (px): the bubble letters at 0.5 squeeze (the canvas' x / y scale) */
+export function pieceWidth(pc = GRAFFITI.piece) { return pc.text.length * pc.cap * 0.78 * 0.5 + pc.cap * 0.25; }
 /** the cones (a slalom on the drift pad, two at the plaza) and the bins: [x, z] */
 export const CONES = [[29, -9.5], [29.6, -6.5], [29, -3.5], [29.6, -0.5], [-2.5, -15.5], [2.5, -15.5]];        // (a slalom on the pad's east side: the west is the drift's)
 export const BINS = [[-6.6, 11.2], [9.5, -17], [13, 10]];
 /** the trees that stand in the riding area (trunk colliders); the rest are round it, far from the lines */
-export const NEAR_TREES = [[-8, 16], [12, 15], [-34, 14], [-40, -16], [-14, -16], [20, -16], [33, 8], [16, 24], [-30, 32], [-12, 32], [8, -24], [-24, -18]];
+export const NEAR_TREES = [[-8, 16], [12, 15], [-34, 14], [-40, -16], [-14, -16], [26.5, -25], [33, 8], [16, 24], [-30, 32], [-12, 32], [8, -24], [-24, -18]];
 
 export const BOUNDS = { x0: -120, x1: 120, z0: -100, z1: 140 };
+/** THE TAGGED GRIND EDGES (rule bike-grind-tagged-edges): every lab element with a grindable edge is a line here -
+ *  the bench lips (the spot's + the corner's + the shelter's), the ledge, the stair block's handrail, the funbox rail and
+ *  the funbox table's two side edges, the corner's flat rail / kinked rail / low wall / kerb run / planters. Nothing
+ *  else grinds (a kicker deck, the manual pad, a bin, the graffiti wall: no line, no lock-on) */
 export function spotEdgeLines() {
-  const stairs = stairEdges(SPOT_FEATURES, spotHeight);
-  return [...benchEdges(SPOT_FURNITURE), ...gardenEdges(SPOT_GARDENS), ...stairs, ...handrailEdges(stairs, { side: 1 }),
-    { type: EDGE.rail, pts: [[FUNBOX_RAIL.x, FUNBOX_RAIL.y, FUNBOX_RAIL.z0], [FUNBOX_RAIL.x, FUNBOX_RAIL.y, FUNBOX_RAIL.z1]], height: P.funbox.rail, width: 0.04, grind: true, mat: "steel" }];
+  const stairs = stairEdges(SPOT_FEATURES, spotHeight), F = P.funbox;
+  return [...benchEdges(SPOT_FURNITURE), ...gardenEdges(SPOT_GARDENS), ...stairs, ...handrailEdges([stairs[0]], { side: 1 }),
+    { type: EDGE.rail, pts: [[FUNBOX_RAIL.x, FUNBOX_RAIL.y, FUNBOX_RAIL.z0], [FUNBOX_RAIL.x, FUNBOX_RAIL.y, FUNBOX_RAIL.z1]], height: P.funbox.rail, width: 0.04, grind: true, mat: "steel", what: "funbox rail" },
+    // (the funbox table's side edges: the bike grinds beside the box, its pegs on the edge; the ramps' edges are not)
+    ...[-1, 1].map((sd) => ({ type: EDGE.ledge, pts: [[F.xc + sd * F.w / 2, F.h, F.zt0 + 0.05], [F.xc + sd * F.w / 2, F.h, F.zt1 - 0.05]], height: F.h, width: 0, grind: true, mat: "wood", what: "funbox edge" })),
+    ...cornerEdgeLines()];
 }
 export const spotEdges = buildEdgeLayer(spotEdgeLines(), BOUNDS);
 export const spotHeightRamped = withStairRamps(spotHeight, spotEdges);
@@ -335,7 +378,11 @@ export function spotColliders(KIND) {
       polys.push({ rings: [[[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]]], kind: KIND.wall, top: spotHeight((x0 + x1) / 2, (z0 + z1) / 2) + 1.6, base: -10, what: "fence" });
     }
   }
+  // (claude/bikegrind) the street corner
+  const CC = cornerColliders(KIND);
+  polys.push(...CC.polys);
   const circles = [
+    ...CC.circles,
     ...CONES.map(([x, z]) => ({ x, z, r: 0.16, kind: KIND.post })),
     ...BINS.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.post })),
     ...NEAR_TREES.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.tree })),
@@ -367,4 +414,5 @@ export const SPOT_SPOTS = {
   "berm": [WH.xc, WH.z1 + 0.3, 0, 5],
   "hill": [HL.x, HL.z - HL.rz - 3, 0, 4],
   "drift pad": [P.drift.x - 6, P.drift.z - 9, 0.6, 6],
+  ...CORNER_SPOTS,
 };
