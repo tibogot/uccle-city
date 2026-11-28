@@ -19,7 +19,8 @@ Without `?quick=1` nothing changes: everything is behind the flag (`viewer/quick
 | `far=2` | a far ring round them after all (default: none) |
 | `with=a,b` | optional systems kept: `traffic`, `birds`, `weather`, `night`, `trams`, `trains`, `falcons`, `map`, `panel`, `game` (all OFF otherwise) |
 | `view=walk\|third\|drive\|fly` | start that mode at the camera spot instead of the orbit camera |
-| `fov=<deg>`, `ready=<ms>` | the field of view; the ready check's time limit (default 90000) |
+| `fov=<deg>`, `ready=<ms>` | the field of view; the ready check's base limit (default 90000) |
+| `readycap=<ms>`, `readystall=<ms>` | past the base limit the check waits on only while the build progresses, up to this cap (default 240000); no progress for `readystall` (default 20000) = stuck (rule ready-wait-adaptive, viewer/readyWait.js) |
 
 Any other switch works as usual and wins over quick mode's choices (`&traffic=1` keeps the traffic, `&police=0` leaves
 the police station out even inside the radius). `wx=` implies `with=weather`; `time=night|twilight` or `hour=` imply
@@ -41,7 +42,9 @@ were so. Then the camera is put at the spot once more (its tiles' ground is in n
 
 ```js
 { ms, ok, coverMs, waitMs, tiles: ["H5", "I5", "H6", "I6"], heapMB, landmarks: ["stjob"], bridges: [...], with: [], place,
-  radius, frames, errors, stuck? }          // ms: since the navigation; ok false = the time limit (stuck: what was left)
+  radius, frames, errors, slow, limits, stuck? }   // ms: since the navigation; slow: built past the base limit (still
+// progressing: a loaded machine); ok false: stuck.why "stuck" (no progress for readystall: a real fault) or "cap" (still
+// progressing at readycap: overloaded), with what was left
 ```
 
 `window.__quickErrors`: every `console.error`, uncaught exception and unhandled rejection since the boot.

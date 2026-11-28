@@ -107,7 +107,7 @@ let flagged = 0;
 for (const v of cfg.views) {
   const tol = { ...T0, ...v.tol };
   const fa = path.join(baseDir, `${v.id}.png`), fb = path.join(runDir, `${v.id}.png`);
-  const row = { view: v.id, pixels: "", cell: "", ssim: "", mean: "", result: "" };
+  const row = { view: v.id, pixels: "", cell: "", ssim: "", mean: "", result: "", note: "" };
   const info = { base: runInfo(baseRun, v.id), run: runInfo(runRun, v.id) };
   let why = [];
   if (!fs.existsSync(fa) || !fs.existsSync(fb)) {
@@ -124,7 +124,11 @@ for (const v of cfg.views) {
       if (why.length) fs.writeFileSync(path.join(outDir, `${v.id}.png`), triple(A, B, m, tol));
     }
   }
-  if (info.run && !info.run.ok) why.push(`run view not fully built (${info.run.fail ?? info.run.why})`);
+  // (rule ready-wait-adaptive) the reason: stuck (no progress: a real build fault) or cap (still progressing: overload)
+  const notBuilt = (r) => r.fail ?? (r.quick?.stuck?.why === "stuck" ? `STUCK: no progress for ${Math.round((r.quick.stuck.idleMs ?? 0) / 1000)} s, ${JSON.stringify({ tiles: `${r.quick.stuck.tiles}/${r.quick.stuck.want}`, fading: r.quick.stuck.fading, jobs: r.quick.stuck.jobs, pipes: r.quick.stuck.pipes, missing: r.quick.stuck.missing })}`
+    : r.quick?.stuck?.why === "cap" ? `still progressing at the ${Math.round((r.quick.limits?.capMs ?? 0) / 1000)} s cap: machine overloaded, re-run the view on a quieter machine` : r.why);
+  if (info.run && !info.run.ok) why.push(`run view not fully built (${notBuilt(info.run)})`);
+  if (info.run?.ok && info.run.quick?.slow) row.note = `slow build ${Math.round(info.run.quick.waitMs / 1000)} s (progressing)`;
   if (info.run?.errors?.length) why.push(`${info.run.errors.length} console errors in the run`);
   row.result = why.length ? "FLAG" : "ok";
   if (why.length) flagged++;

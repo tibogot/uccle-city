@@ -3,7 +3,7 @@
   "common": { "quick": "1", "quality": "native", "rscale": "1", "dynres": "0", "still": "1", "xmas": "0", "time": "golden" },
   "size": [1280, 720],
   "settle": { "minFrames": 60, "minMs": 2000, "maxMs": 15000, "exposureTol": 0.004, "tslTime": 12.5 },
-  "readyLimitMs": 150000,
+  "readyLimitMs": 330000,
   "thresholds": { "pixel": 24, "pixels": 0.5, "cell": 10.0, "ssim": 0.985 },
   "views": [
     { "id": "stjob-shops", "what": "Place Saint-Job: shop fronts, the corner block (557601: its oriel front went hollow in the wall repair bug)",
@@ -39,8 +39,7 @@
     { "id": "cortenbosch-lane", "what": "Cortenbosch: herringbone pavers, 1990s houses, painted words",
       "q": { "at": "-104,1010,1.7", "look": "-146,1036,1.5" } },
     { "id": "lycee-front", "what": "Lycee Francais Jean Monnet: the school front (glass curtain wall, railings)",
-      "q": { "at": "-291,1120,1.7", "look": "-306,1160,5" },
-      "tol": { "cell": 30.0, "why": "a surface behind the gate railing is lit in one run, dark in the next (17-20 % of one cell, source not found)" } },
+      "q": { "at": "-291,1120,1.7", "look": "-306,1160,5" } },
     { "id": "police-station", "what": "The police station (Rue Rouge) and its street",
       "q": { "at": "-470,-380,30", "look": "-510,-342,4" } },
     { "id": "wolvendael-park", "what": "Parc de Wolvendael from 70 m: trees, lawns, paths",
