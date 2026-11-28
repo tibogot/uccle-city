@@ -1377,6 +1377,10 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
       for (let j = Math.floor(Math.min(az, bz) / 8); j <= Math.floor(Math.max(az, bz) / 8); j++) push(kseg, cellKey(i, j), [ax, az, bx, bz]);
   }
   const LINE_OK = (c) => c === SURF_CLASS.roadway || c === SURF_CLASS.tramRoad || c === SURF_CLASS.parking;
+  // (sidewalks and dropped kerbs only: a median / square can be drawn at the road's level (the tour's churchill-blocks
+  // roundabout median showed its setts once the asphalt over it went), so the engine asphalt over them stays)
+  const UNDER_RAISED = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
+  let underRaisedDropped = 0;
   let linesClipped = 0;
   const splitByKerbs = (parts, T) => {
     if (!opts.lineClip) return parts;
@@ -1397,7 +1401,10 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
       }
       const cls = pcs.map((q) => { let x = 0, z = 0; for (const p of q) { x += p[0]; z += p[1]; } return prep.classAt(x / q.length, z / q.length); });
       if (cls.every(LINE_OK)) { out.push(pt); continue; }          // (unsplit: drawn exactly as before)
-      pcs.forEach((q, k) => { const off = !LINE_OK(cls[k]); if (off) linesClipped++; out.push({ poly: q, inside: off }); });
+      // (claude/kerbs, rule no-hidden-asphalt: a part under a raised surface (sidewalk, square, median, dropped kerb) is
+      // dropped, not drawn 12 cm under it: clipped against the sidewalk's back edge such parts were fanned into the
+      // 4,685 flat needles along the garden join, row streetslivers; the raised surface and its kerb face cover the spot)
+      pcs.forEach((q, k) => { const off = !LINE_OK(cls[k]); if (off) linesClipped++; out.push({ poly: q, inside: off, under: UNDER_RAISED(cls[k]) }); });
     }
     return out;
   };
@@ -1488,6 +1495,7 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
       // crease it spans, else cut at the creases. Drawn on the plane always, a part could rise over the paint decal)
       const hv = P2.map((q) => H(q[0], q[1]));
       for (const cp of cutParts) {
+        if (cp.under) { underRaisedDropped++; continue; }
         zeroLines = cp.inside;
         const xs2 = cp.poly.map((q) => q[0]), zs2 = cp.poly.map((q) => q[1]), pcs = [];
         for (let i = Math.floor(Math.min(...xs2) / CELL); i <= Math.floor(Math.max(...xs2) / CELL); i++)
@@ -1894,7 +1902,7 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
   const bollards = (surf.bollards || []).filter(([x, z]) => inTile(x, z)).map(([x, z]) => { const c = prep.classAt(x, z); return [x, H(x, z) + (c >= 0 ? riseAt(c, x, z) : 0), z]; });
   const stats = {
     surfaces: surf.surfaces.length, baseTris: base.length, overlayTris, overlayWhole, linesClipped, overlayCutAtCreases: devFail, overlayCutAtStreetEdge: cutAtEdge, keptEngineTris: keptTris, droppedEngineTris: droppedTris,
-    kerbTris, skirtTris, sidewalkFill: fill, foldDropped, linesCutAtCrossings: linesCut, baseHiddenUnderLayer: baseHidden, skirtsInWalls,
+    kerbTris, skirtTris, sidewalkFill: fill, foldDropped, underRaisedDropped, linesCutAtCrossings: linesCut, baseHiddenUnderLayer: baseHidden, skirtsInWalls,
     liftTiers: lift ? { pieces: lift.size, overlapping: [...lift.values()].filter((t) => t > 0).length, max: Math.max(0, ...lift.values()) } : null,
     keptSideTris: keptSide, kerbLength: Math.round(kerbLen), mappedPieces: mapped.size, unmappedPieces: tally.size - mapped.size,
     unframedSidewalkTris: unframed, cutFallbacks: prep.fallbacks, bollards: bollards.length, treePits: (prep.pits || []).length,

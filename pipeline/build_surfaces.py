@@ -54,6 +54,8 @@ RAISED = {"sidewalk", "median", "square", "ramp"}
 # dropped kerbs (class "ramp", cut out of the sidewalk): RAMP_DEPTH m deep behind the kerb, the driveway's width
 # (UrbIS Topo CR42L, drawn on the property line) + RAMP_FLARE each side, or CROSS_HALF each side of an OSM crossing
 RAMP_DEPTH, RAMP_FLARE, CROSS_HALF = 1.0, 0.3, 2.0
+GARDENS = TILES.parent / "gardens"   # data/gardens/<T>.json (tools/gardens/build_gardens.py): the garage drives
+GDRIVE_REACH = 8.0                    # m: a garage drive's kerb is the first one on its axis within this of its end
 MERGE = ("sidewalk", "median", "square")      # adjacent pieces of these classes become one polygon
 PRECISION = 0.01        # snap to 1 cm (the output precision) so neighbours share vertices exactly
 SLIVER = 0.2            # m², dropped
@@ -304,6 +306,42 @@ def bollards_of(tile, e0, n0, e1, n1, tbox):
     return out
 
 
+def kerb_ahead(p0, d, kerbs):
+    """(kerb, point): the first kerb line within 0.15 m of the ray from p0 along d (every 0.25 m, up to GDRIVE_REACH),
+    or None. None too when that kerb is met from its LOW side (kerbs carry the raised side on their LEFT): the ray left
+    over a roadway first, i.e. the drive meets the road at grade and the kerb is the far side's."""
+    L = (d[0] ** 2 + d[1] ** 2) ** 0.5 or 1.0
+    nx, nz = d[0] / L, d[1] / L
+    near = [k for k in kerbs if k.distance(Point(p0)) < GDRIVE_REACH + 0.2]
+    for s in np.arange(0, GDRIVE_REACH + 1e-9, 0.25):
+        p = Point(p0[0] + nx * s, p0[1] + nz * s)
+        ks = [k for k in near if k.distance(p) < 0.15]
+        if ks:
+            k = min(ks, key=lambda k: k.distance(p))
+            c = k.project(p)
+            a, b = k.interpolate(max(0, c - 0.1)), k.interpolate(min(k.length, c + 0.1))
+            lx, lz = -(b.y - a.y), b.x - a.x          # the raised side's normal
+            return (k, p) if nx * lx + nz * lz < 0 else None
+    return None
+
+
+def garage_drives(tile, tbox):
+    """The garage drive rings (data/gardens/<T>.json drives, CONTRACT gardens) of the tile and its 8 neighbours that
+    come within GDRIVE_REACH of the tile: [[door0, door1, end1, end0], ...] in local metres. Empty if none are built."""
+    col, row = tile[0], int(tile[1:])
+    out = []
+    for dc in (-1, 0, 1):
+        for dr in (-1, 0, 1):
+            f = GARDENS / f"{chr(ord(col) + dc)}{row + dr}.json"
+            if not f.exists():
+                continue
+            for d in read_json(f).get("drives", []):
+                r = d.get("ring") or []
+                if len(r) == 4 and Polygon(r).distance(tbox) < GDRIVE_REACH:
+                    out.append(r)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tile", action="append", help="tile name (repeatable)")
@@ -405,6 +443,32 @@ def build_tile(tile, no_topo=False):
         if s1 - s0 < 1.0:                      # a line across the sidewalk, not along it: a standard 2.8 m drive
             c = k.project(g.centroid); s0, s1 = c - 1.4, c + 1.4
         zones.append(substring(k, max(0, s0 - RAMP_FLARE), min(k.length, s1 + RAMP_FLARE)))
+    # the garage drives (claude/kerbs, rule garage-has-drive): data/gardens/<T>.json `drives` (tools/gardens/
+    # build_gardens.py: a ring door0, door1, end1, end0, its end on the sidewalk's back edge) of this tile and its
+    # neighbours (a drive near a tile border). Walk the drive's axis from its end on across the sidewalk to the first
+    # kerb within GDRIVE_REACH (garageDriveCheck.mjs K: the same walk), project both end corners onto that kerb and drop
+    # it along the drive's width + RAMP_FLARE each side, like a CR42L driveway. Before this only the UrbIS driveways
+    # were dropped, so 1,833 of the 2,937 drives met a full 13 cm kerb.
+    gdrives = garage_drives(tile, tbox)
+    gzones = 0
+    for ring in gdrives:
+        m0 = ((ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2)
+        m1 = ((ring[2][0] + ring[3][0]) / 2, (ring[2][1] + ring[3][1]) / 2)
+        hit = kerb_ahead(m1, (m1[0] - m0[0], m1[1] - m0[1]), kerbs)
+        if hit is None:                         # no kerb in front (a square, a shared surface), or the drive meets the
+            continue                            # roadway itself (no sidewalk on that side: at grade, nothing to drop)
+        k, at = hit
+        # the two sides' rays (door corner -> end corner) where they meet that kerb: the drive's span along it
+        ss = [k.project(at)]
+        for d0, d1 in ((ring[0], ring[3]), (ring[1], ring[2])):
+            h = kerb_ahead(d1, (d1[0] - d0[0], d1[1] - d0[1]), [k])
+            if h is not None:
+                ss.append(k.project(h[1]))
+        s0, s1 = min(ss), max(ss)
+        wide = ((ring[2][0] - ring[3][0]) ** 2 + (ring[2][1] - ring[3][1]) ** 2) ** 0.5
+        if s1 - s0 < 1.0 or s1 - s0 > 2 * wide + 2:  # a grazing angle / a side ray missing, or across a closed kerb
+            c = k.project(at); s0, s1 = c - max(1.4, wide / 2), c + max(1.4, wide / 2)   # loop's seam: round the axis
+        zones.append(substring(k, max(0, s0 - RAMP_FLARE), min(k.length, s1 + RAMP_FLARE))); gzones += 1
     for pt in crossings:
         for k in kerbs:
             if k.distance(pt) < 12:
@@ -471,7 +535,7 @@ def build_tile(tile, no_topo=False):
                    "skippedLevels": other_lvl, "unknownTypes": unknown,
                    "area": {k: round(v, 1) for k, v in sorted(areas.items())},
                    "kerbLength": round(sum(l.length for l in kerbs), 1), "inputPolygons": n_in, "smoothing": smooth_stats,
-                   "droppedKerbs": {"driveways": len(drives), "crossings": len(crossings), "rampPolygons": ramps_n}},
+                   "droppedKerbs": {"driveways": len(drives), "garageDrives": gzones, "crossings": len(crossings), "rampPolygons": ramps_n}},
         "kerbCheck": check,
         "surfaces": [{"c": CLASS[r["cls"]], "type": r["type"], "name": r["name"], "hier": r["hier"], "id": r["id"],
                       **({"course": r["course"]} if "course" in r else {}), "rings": polygon_out(r["geom"])} for r in rows],

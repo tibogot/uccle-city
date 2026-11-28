@@ -15,9 +15,11 @@
 //    width + 0.3 m a side; its end follows the sidewalk's edge (straight between the two corners' entries) (round 4's first cut twisted / skewed it: the ragged blob of shot c5_garage_drive_new)
 // E  its sidewalk end on the drawn sidewalk's back edge (tools/gardens/drawnSurfaces.mjs, raised classes): both corners
 //    and the middle within 0.2 m (gap 0: no lawn between the drive and the sidewalk; 0.2 for a curved edge between the corners)
-// K  (counted, not failed) the drives over a dropped kerb (a ramp, class 8, on the axis between the end and the kerb:
-//    the UrbIS driveways) and over a full kerb: dropping those needs pipeline/build_surfaces.py to take the drives as
-//    driveway input (a patch of surfaces.json in place broke 2 tile builds and the ground census: withdrawn)
+// K  every drive over a dropped kerb (a ramp, class 8, on the axis between the end and the kerb): pipeline/
+//    build_surfaces.py takes the drives as driveway input (claude/kerbs, rule drive-drops-kerb; 1,833 met a full kerb
+//    before); the ones left are ceilinged by --max K. A kerb met from its low side is the far side's (the drive meets
+//    the roadway at grade): counted apart, not a K
+// P  every tram site / square / median has its orthophoto photo look (pipeline/photo_surfaces.mjs after a rebuild)
 // V  the viewer draws them (main.js garageDrives into buildGrounds, ?garagedrive=old none), all but those whose end
 //    meets the drawn street over a step > 0.3 m (driveFlat: the DTM may show no jump where the drawn street does, H2)
 import { readFileSync, readdirSync } from "node:fs";
@@ -45,7 +47,7 @@ const drawn = JSON.parse(execFileSync(process.execPath, [join(ROOT, "tools/garde
 const RAISED = new Set([4, 5, 6, 8]);              // square, sidewalk, median, ramp (pipeline/build_surfaces.py RAISED)
 const segDist = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1e-12, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L2)); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
 const ringDist = (r, x, z) => { let d = Infinity; for (let i = 0; i < r.length; i++) d = Math.min(d, segDist(x, z, r[i], r[(i + 1) % r.length])); return d; };
-let doors = 0, drives = 0, noRun = 0, steep = 0, beside = 0, ramps = 0, noKerb = 0, noWalk = 0, fullKerb = 0;
+let doors = 0, drives = 0, noRun = 0, steep = 0, beside = 0, ramps = 0, noKerb = 0, noWalk = 0, fullKerb = 0, atGrade = 0;
 for (const f of readdirSync(join(ROOT, "data/gardens")).filter((n) => /^[A-O]\d+\.json$/.test(n))) {
   const g = json(`data/gardens/${f}`);
   for (const d of g.garageDoors || []) { doors++; if (d.drive) drives++; else if (d.noRun) noRun++; else if (d.steep) steep++; else if (d.doorBeside) beside++; else fail(`G ${f} garage door at (${d.x}, ${d.z}): no drive and a garden run in front`); }
@@ -72,11 +74,18 @@ for (const f of readdirSync(join(ROOT, "data/gardens")).filter((n) => /^[A-O]\d+
     {
       const m0 = [(R4[0][0] + R4[1][0]) / 2, (R4[0][1] + R4[1][1]) / 2], m1 = endPts[2], L = Math.hypot(m1[0] - m0[0], m1[1] - m0[1]) || 1, nx = (m1[0] - m0[0]) / L, nz = (m1[1] - m0[1]) / L;
       const raw = surfOf(T), axisPts = Array.from({ length: 33 }, (_, k) => [m1[0] + nx * k * 0.25, m1[1] + nz * k * 0.25]);
-      let kerbAt = -1;
-      for (const [k, p] of axisPts.entries()) { if (raw.kerbs.some((l) => l.some((q, i) => i && segDist(p[0], p[1], l[i - 1], q) < 0.15))) { kerbAt = k; break; } }
+      let kerbAt = -1, fromLow = false;
+      for (const [k, p] of axisPts.entries()) {
+        let best = null, bd = 0.15;
+        for (const l of raw.kerbs) for (let i = 1; i < l.length; i++) { const dd = segDist(p[0], p[1], l[i - 1], l[i]); if (dd < bd) { bd = dd; best = [l[i - 1], l[i]]; } }
+        // (claude/kerbs: a kerb met from its LOW side (raised on the kerb's LEFT) is the far side's: the drive met the
+        // roadway at grade first, there is no kerb of its own to drop)
+        if (best) { kerbAt = k; fromLow = nx * -(best[1][1] - best[0][1]) + nz * (best[1][0] - best[0][0]) > 0; break; }
+      }
       if (kerbAt < 0) noKerb++;
+      else if (fromLow) atGrade++;
       else if (axisPts.slice(0, kerbAt + 1).some(([x, z]) => raw.ramps.some((q) => inRing(q, x, z)))) ramps++;
-      else fullKerb++;                                  // (counted, not failed: the dropped kerbs need the pipeline, see the rule)
+      else { fullKerb++; fail(`K ${f} drive of ${dr.bu}: over a full kerb at (${m1[0].toFixed(1)}, ${m1[1].toFixed(1)})`); }   // (claude/kerbs: the pipeline drops them, rule drive-drops-kerb; ceilinged by --max K)
     }
     const r = shrink(dr.ring);
     for (const s of g.segs) { for (const t of [0.25, 0.5, 0.75]) if (inRing(r, s[0] + (s[3] - s[0]) * t, s[2] + (s[5] - s[2]) * t)) { fail(`R ${f} drive of ${dr.bu}: a wall / railing in it at (${s[0]}, ${s[2]})`); break; } }
@@ -84,7 +93,21 @@ for (const f of readdirSync(join(ROOT, "data/gardens")).filter((n) => /^[A-O]\d+
     for (const h of g.hedges) if ((h.points || []).some(([x, z]) => inRing(r, x, z))) { fail(`R ${f} drive of ${dr.bu}: a hedge in it`); }
   }
 }
-console.log(`G ${doors} garage doors: ${drives} with a drive, ${noRun} on the sidewalk line (no garden run), ${steep} behind a garden step over 0.4 m (no car gets in: no drive), ${beside} where the drive would reach over the house door's opening (the door keeps its gate: no drive); K ${ramps} drives over a dropped kerb (UrbIS driveway), ${fullKerb} over a full kerb (to do), ${noKerb} with no kerb within 8 m, E ${noWalk} with no measured sidewalk in front`);
+console.log(`G ${doors} garage doors: ${drives} with a drive, ${noRun} on the sidewalk line (no garden run), ${steep} behind a garden step over 0.4 m (no car gets in: no drive), ${beside} where the drive would reach over the house door's opening (the door keeps its gate: no drive); K ${ramps} drives over a dropped kerb (UrbIS driveway), ${fullKerb} over a full kerb, ${atGrade} meeting the roadway at grade (no sidewalk on their side), ${noKerb} with no kerb within 8 m, E ${noWalk} with no measured sidewalk in front`);
+// P (claude/kerbs) a surfaces rebuild (pipeline/build_surfaces.py, which makes the dropped kerbs) is followed by
+// pipeline/photo_surfaces.mjs: every tram site / square / median carries its orthophoto `photo` look (without it the
+// tram sites the road shares went back to setts and lost their zebras: Brugmann, Churchill in the tour)
+// and by pipeline/build_manifest.py: the manifest's ?v= build stamp is the tile cache's key for surfaces.json (a stamped
+// URL is not re-checked by ETag, viewer/tileCache.js), so without it the browsers keep the tiles built from the old
+// surfaces (the tour showed the old tram sites); its per-tile surface count must match the file
+const MANI = new Map(json("data/tiles/manifest.json").tiles.map((t) => [t.name, t]));
+for (const T of readdirSync(join(ROOT, "data/tiles")).filter((n) => /^[A-O]\d+$/.test(n))) {
+  let s; try { s = json(`data/tiles/${T}/surfaces.json`); } catch { continue; }
+  const mc = MANI.get(T)?.counts?.surfaces;
+  if (mc != null && mc !== s.counts.surfaces) fail(`P ${T}: manifest says ${mc} surfaces, surfaces.json has ${s.counts.surfaces} (run python pipeline/build_manifest.py)`);
+  const lack = s.surfaces.filter((q) => (q.c === 2 || q.c === 4 || q.c === 6) && !q.photo).length;
+  if (lack) fail(`P ${T}: ${lack} tram site / square / median surfaces without their photo look (run node pipeline/photo_surfaces.mjs ${T})`);
+}
 const m = readFileSync(join(ROOT, "viewer/main.js"), "utf8");
 if (!/\.filter\(driveFlat\)/.test(m) || !/garageDrives = params\.get\("garagedrive"\) === "old" \? \[\]/.test(m) || !/\.\.\.garageDrives\], bounds/.test(m)) fail("V viewer/main.js does not draw the garage drives");
 // --max E=n,K=n,R=n: the counts the row allows per test (the known data cases, listed in the row's reason); any other
