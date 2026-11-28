@@ -5,7 +5,9 @@ check: `streetslivers` (tools/audit/streetSliverCheck.mjs N: flat asphalt needle
 ---
 **Rule.** The engine's asphalt overlay (viewer/surfaces.js buildSurfaceRoads, the mapped-road branch) is drawn only where
 it can be seen: each engine triangle, clipped to the outer street edges and split at the measured kerbs (opts.lineClip,
-the default), drops every part lying on a sidewalk or a dropped kerb (not a median or square: the tour's churchill-blocks roundabout median
+the default), drops every part lying wholly on a sidewalk or a dropped kerb (its centre and every corner pulled 10 % in: a piece the
+kerb split did not cut, where no kerb is measured between a tram roadway and its sidewalk (E2, Av. Brugmann), spans
+both and stays: dropping it opened the tram road's overlay, moverground tram 259 -> 272) (not a median or square: the tour's churchill-blocks roundabout median
 showed its setts once the asphalt over it went, so those keep it). Those parts used to be
 drawn LIFT over the street height field, 12 cm under the raised surface, so nothing could see them; the raised top and
 its kerb face cover the spot. `stats.underRaisedDropped` counts them per tile. `?roadlines=old` (no kerb split) keeps the

@@ -1381,6 +1381,10 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
   // roundabout median showed its setts once the asphalt over it went), so the engine asphalt over them stays)
   const UNDER_RAISED = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
   let underRaisedDropped = 0;
+  // (the whole piece on it: every corner, pulled 10 % toward the centre, on a sidewalk / dropped kerb too. A piece the
+  // kerb split did not cut (no measured kerb between a tram roadway and its sidewalk, E2 Av. Brugmann) spans both: kept)
+  const allUnder = (q) => { let cx = 0, cz = 0; for (const p of q) { cx += p[0]; cz += p[1]; } cx /= q.length; cz /= q.length;
+    return q.every((p) => UNDER_RAISED(prep.classAt(p[0] + (cx - p[0]) * 0.1, p[1] + (cz - p[1]) * 0.1))); };
   let linesClipped = 0;
   const splitByKerbs = (parts, T) => {
     if (!opts.lineClip) return parts;
@@ -1404,7 +1408,7 @@ export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = (
       // (claude/kerbs, rule no-hidden-asphalt: a part under a raised surface (sidewalk, square, median, dropped kerb) is
       // dropped, not drawn 12 cm under it: clipped against the sidewalk's back edge such parts were fanned into the
       // 4,685 flat needles along the garden join, row streetslivers; the raised surface and its kerb face cover the spot)
-      pcs.forEach((q, k) => { const off = !LINE_OK(cls[k]); if (off) linesClipped++; out.push({ poly: q, inside: off, under: UNDER_RAISED(cls[k]) }); });
+      pcs.forEach((q, k) => { const off = !LINE_OK(cls[k]); if (off) linesClipped++; out.push({ poly: q, inside: off, under: UNDER_RAISED(cls[k]) && allUnder(q) }); });
     }
     return out;
   };

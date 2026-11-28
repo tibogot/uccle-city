@@ -3,6 +3,7 @@
 import { RAISE, SURF_CLASS } from "../surfaces.js";
 
 export const CARRIAGE = new Set([SURF_CLASS.roadway, SURF_CLASS.tramRoad, SURF_CLASS.parking]);
+const LAMP_RAMP_OLD = typeof location !== "undefined" && /[?&]lampramp=old(&|$)/.test(location.search);
 
 export function streetFit(data) {
   const g = data.grid;
@@ -39,9 +40,18 @@ export function streetFit(data) {
   const placeLamp = (s) => {
     const k = nearKerb(s.x, s.z, 10);
     if (!k) return null;
+    // (claude/kerbs, rule drive-drops-kerb: never on a dropped kerb (a drive's or a crossing's way in: a lamp there stood
+    // in the drive, and 0.5 m off the kerb the moto test's Kauwberg line hit it); slid along the kerb clear of it, up to
+    // 3 m, else no lamp; ?lampramp=old: as before)
+    const ok = (c) => RAISE[c] > 0 && (LAMP_RAMP_OLD || c !== SURF_CLASS.ramp);
     for (const back of [0.5, 0.35, 0.7]) {
       const x = k.x + k.lx * back, z = k.z + k.lz * back;
-      if (RAISE[classAt(x, z)] > 0) return { ...s, x, z, yaw: Math.atan2(k.lx, k.lz) };     // lamps.js: yaw = atan2(n) with n from the road to the lamp
+      if (ok(classAt(x, z))) return { ...s, x, z, yaw: Math.atan2(k.lx, k.lz) };     // lamps.js: yaw = atan2(n) with n from the road to the lamp
+    }
+    if (RAISE[classAt(k.x + k.lx * 0.5, k.z + k.lz * 0.5)] > 0) for (const t of [1, -1, 2, -2, 3, -3]) {
+      const k2 = nearKerb(k.x + k.tx * t, k.z + k.tz * t, 1.5); if (!k2) continue;
+      const x = k2.x + k2.lx * 0.5, z = k2.z + k2.lz * 0.5;
+      if (ok(classAt(x, z))) return { ...s, x, z, yaw: Math.atan2(k2.lx, k2.lz) };
     }
     return null;
   };
@@ -61,6 +71,14 @@ export function streetFit(data) {
     }
     return { x, z, yaw: Math.atan2(-fz, fx) };
   };
-  return { classAt, lift, nearKerb, placeLamp, placeCar };
+  // a garden drive's dropped kerb (surfaceData.driveRamps, rings with bounding boxes): true when (x, z) is inside one
+  const DR = (data.driveRamps || []).map((r) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { r, x0, x1, z0, z1 }; });
+  const gardenRamp = (x, z) => DR.some((d) => {
+    if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) return false;
+    let c = false; const r = d.r;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; }
+    return c;
+  });
+  return { classAt, lift, nearKerb, placeLamp, placeCar, gardenRamp };
 }
 

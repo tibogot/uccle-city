@@ -59,6 +59,28 @@
  "spans": [
   {
    "id": "pg0",
+   "street": "Chaussée de Saint-Job",
+   "a": {
+    "kind": "pole",
+    "x": 1094.58,
+    "z": 508.231,
+    "h": 7.2
+   },
+   "b": {
+    "kind": "pole",
+    "x": 1079.422,
+    "z": 519.402,
+    "h": 7.2
+   },
+   "width": 18.83,
+   "sag": 0.68,
+   "motif": false,
+   "tram": true,
+   "clear": 6.56,
+   "tramClear": 6.56
+  },
+  {
+   "id": "pg1",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -80,7 +102,7 @@
    "tramClear": 6.86
   },
   {
-   "id": "pg1",
+   "id": "pg2",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -101,7 +123,7 @@
    "clear": 6.17
   },
   {
-   "id": "pg2",
+   "id": "pg3",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -122,7 +144,7 @@
    "clear": 6.17
   },
   {
-   "id": "pg3",
+   "id": "pg4",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "lamp",
@@ -143,7 +165,7 @@
    "clear": 5.16
   },
   {
-   "id": "pg4",
+   "id": "pg5",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -164,7 +186,7 @@
    "clear": 5.87
   },
   {
-   "id": "pg5",
+   "id": "pg6",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -185,7 +207,7 @@
    "clear": 6.21
   },
   {
-   "id": "pg6",
+   "id": "pg7",
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
@@ -206,7 +228,7 @@
    "clear": 5.03
   },
   {
-   "id": "pg7",
+   "id": "pg8",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "pole",
@@ -227,7 +249,7 @@
    "clear": 6.25
   },
   {
-   "id": "pg8",
+   "id": "pg9",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "pole",
@@ -248,7 +270,7 @@
    "clear": 5.11
   },
   {
-   "id": "pg9",
+   "id": "pg10",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "lamp",
@@ -269,7 +291,7 @@
    "clear": 5.1
   },
   {
-   "id": "pg10",
+   "id": "pg11",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "pole",
@@ -290,7 +312,7 @@
    "clear": 6.21
   },
   {
-   "id": "pg11",
+   "id": "pg12",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "pole",
@@ -311,7 +333,7 @@
    "clear": 5.11
   },
   {
-   "id": "pg12",
+   "id": "pg13",
    "street": "Avenue du Prince de Ligne",
    "a": {
     "kind": "pole",
@@ -333,21 +355,20 @@
   }
  ],
  "counts": {
-  "spans": 13,
+  "spans": 14,
   "hooks": {
    "lamp": 5,
    "tram": 0,
-   "pole": 21
+   "pole": 23
   },
   "rejected": {
    "a wall garland there": 16,
    "no pole spot (a traffic lane / turn)": 9,
    "no pole spot (a bollard)": 1,
    "no pole spot (a dropped kerb (a drive / crossing ramp))": 1,
-   "a lamp hook over a tram line": 1,
    "width": 1,
-   "no kerb within 16 m": 3,
-   "a pole garland there": 3
+   "no kerb within 16 m": 1,
+   "a pole garland there": 5
   }
  }
 }
