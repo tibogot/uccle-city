@@ -214,5 +214,17 @@ export function staticChecks({ check }) {
     resetKeys();
     check("CONTROLS REMAP: change a key (trick -> Y), a used key warns (C = pump) and swaps on the second press, a lab key is refused, saved + loaded (localStorage), reset to the defaults", ok && JSON.stringify(KEYS) === JSON.stringify(KEYS_DEFAULT),
       `Y ${r1.ok}; C ${r2.ok ? "taken" : `refused (${r2.owner})`} then ${r3.ok ? "swapped" : "?"}; R ${r4.ok ? "taken!" : "refused"}; reset -> ${afterReset}; loaded ${loaded}`, "all");
+  }).then(async () => {
+    // (claude/kidposture, rule hud-keys-from-menu: the grind HUD read "Z feeble · X smith" on an AZERTY while the menu
+    // read W) the hint = the menu's lookup: an AZERTY layout map and a remap show in it; bikeSpot.js has no key string
+    const C = await import("../../debug/bikeControls.js"), I = await import("../../viewer/bike/bikeInput.js");
+    let calls = 0; const off = C.onKeyCaps(() => calls++);
+    C.setLayoutMap(new Map([["KeyA", "q"], ["KeyD", "d"], ["KeyZ", "w"], ["KeyX", "x"], ["KeyW", "z"], ["KeyQ", "a"]]));
+    const az = C.grindHelpText();
+    I.remapKey("leanBack", "KeyY"); const rm = C.grindHelpText(); I.resetKeys(); C.setLayoutMap(null); off();
+    const src = fs.readFileSync(new URL("../../debug/bikeSpot.js", import.meta.url), "utf8");
+    const literal = /[A-Z] (feeble|smith)|[A-Z] \/ [A-Z]: keep the balance/.test(src);
+    check("GRIND HUD hint in the player's layout + keys (the controls menu's lookup): AZERTY -> Q / D, W feeble; a remap shows; no key string in bikeSpot.js", /^Q \/ D: .*hold W feeble · X smith/.test(az) && /hold W feeble · Y smith/.test(rm) && calls >= 1 && !literal,
+      `AZERTY "${az}"; remapped "${rm}"; ${literal ? "a key string left in bikeSpot.js" : "no key string"}`, "Q / D, W feeble, Y after the remap");
   }).then(() => check("the street corner's spots are in the menu (street corner, flat rail, kinked rail)", ["street corner", "flat rail", "kinked rail"].every((n) => SPOT_SPOTS[n]), Object.keys(SPOT_SPOTS).slice(-3).join(", "), "all"));
 }

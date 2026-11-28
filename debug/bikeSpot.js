@@ -24,9 +24,9 @@ import { loadBmx } from "../viewer/kid/bmxModel.js";
 import { buildSpotLook } from "./bikeSpotLook.js";
 import { createSkidFx } from "./bikeSpotFx.js";
 import { applyFeel, FEEL } from "../viewer/bike/bikeFeel.js";
-import { mountControls, capOf } from "./bikeControls.js";
+import { mountControls, grindHelpText, onKeyCaps } from "./bikeControls.js";
 import { createGrindFx } from "./bikeGrindFx.js";
-import { TAP, KEYS } from "../viewer/bike/bikeInput.js";
+import { TAP } from "../viewer/bike/bikeInput.js";
 
 const qs = new URLSearchParams(location.search);
 Object.assign(RIDE, RIDE_KIDA);
@@ -227,7 +227,11 @@ const tele = document.getElementById("tele");
 // (claude/bikegrind) the grind HUD over the strip: its name + distance and the balance meter (the needle = the side it
 // tips to: press the other way); the last grind stays a moment after it ends
 const gh = document.getElementById("grindhud");
-gh.innerHTML = `<div class="gname" id="gname"></div><div class="meter" aria-label="balance"><i class="zone"></i><i class="needle" id="gneedle"></i></div><div class="ghelp" id="ghelp">A / D: keep the balance · Z feeble · X smith · Space: pop</div>`;
+gh.innerHTML = `<div class="gname" id="gname"></div><div class="meter" aria-label="balance"><i class="zone"></i><i class="needle" id="gneedle"></i></div><div class="ghelp" id="ghelp"></div>`;
+// (rule hud-keys-from-menu: the hint from the controls menu's own lookup - the player's layout + remaps - set now and
+// re-set whenever the layout map arrives or a key is remapped; never a QWERTY string)
+const setGrindHelp = () => { const el = document.getElementById("ghelp"); if (el) el.textContent = grindHelpText(); };
+setGrindHelp(); onKeyCaps(setGrindHelp);
 const GH = { t: 0, shown: false, text: "", helpN: 0 };
 function grindHud(dt) {
   const G = s.flow.g, on = s.grindSeg >= 0 && !s.crashed;
@@ -241,9 +245,7 @@ function grindHud(dt) {
     $("gneedle").style.background = Math.abs(b) > 0.65 ? "#ff6b4a" : Math.abs(b) > 0.35 ? "#f2c12e" : "#8fd694";
     if (!GH.shown) {
       GH.shown = true; gh.classList.add("on"); GH.helpN++;
-      // (the help from the live keys: the player's layout, a remap: never a stale letter)
-      const c = (a) => capOf(KEYS[a][0]);
-      $("ghelp").textContent = `${c("left")} / ${c("right")}: keep the balance · hold ${c("leanFwd")} feeble · ${c("leanBack")} smith · ${c("hop")}: pop`;
+      setGrindHelp();
       $("ghelp").style.display = GH.helpN <= 3 ? "" : "none";
     }
     GH.t = 1.4;

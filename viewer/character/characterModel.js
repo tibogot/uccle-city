@@ -62,6 +62,8 @@ async function loadLoco(name, def, renderer = null) {
   let tris = 0, mesh = null, kid = null;
   if (def.kid) {
     const { prepareKid } = await import("../kid/kidModel.js");
+    // (kid A: the clips' slouch off his back, rule kid-back-natural; ?kidback=old: as before)
+    if (def.atlas) { const { applyKidBack } = await import("../kid/kidBack.js"); applyKidBack(gltf); }
     kid = prepareKid(gltf, def.atlas ? { atlas: base + def.atlas, detail: def.detail && base + def.detail, fabric: def.fabric && base + def.fabric, renderer, look } : {}); tris = kid.tris[0];
   }
   gltf.scene.traverse((o) => { if (o.isSkinnedMesh && !mesh) mesh = o; });

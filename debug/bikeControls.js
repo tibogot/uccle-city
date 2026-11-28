@@ -69,12 +69,27 @@ const NAMES = { Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Slash: 
 /** a key code as the player's keyboard prints it (navigator.keyboard's layout map: Z on an AZERTY for KeyW) */
 let LAYOUT = null;
 export const capOf = (code) => ARROWS[code] || NAMES[code] || (LAYOUT?.get(code) || code.replace(/^Key|^Digit/, "")).toUpperCase();
+// (claude/kidposture, owner 2026-11-28: the grind HUD's hint read "Z feeble · X smith" on an AZERTY while this menu read
+// W: the hint was a QWERTY string in bikeSpot.js, replaced only once, at the first grind, from its own copy of the
+// lookup. Rule hud-keys-from-menu: every on-screen key hint is built HERE, from the live KEYS (remaps) + the layout map,
+// and re-built when either changes. tools/bike/spotGrind.mjs checks it with an AZERTY map)
+const KEY_LISTENERS = new Set();
+/** cb() whenever the keys' caps may have changed (the layout map arrived, a remap, a reset); returns an unsubscribe */
+export function onKeyCaps(cb) { KEY_LISTENERS.add(cb); return () => KEY_LISTENERS.delete(cb); }
+const keyCapsChanged = () => { for (const cb of KEY_LISTENERS) { try { cb(); } catch (e) { console.warn("[controls] key caps listener:", e); } } };
+/** (tests / a layout from elsewhere) set the layout map: a Map code -> printed key */
+export function setLayoutMap(m) { LAYOUT = m; keyCapsChanged(); }
+/** the grind HUD's hint, in the player's layout and keys (the menu's own lookup) */
+export const grindHelpText = () => {
+  const c = (a) => capOf(KEYS[a][0]);
+  return `${c("left")} / ${c("right")}: keep the balance · hold ${c("leanFwd")} feeble · ${c("leanBack")} smith · ${c("hop")}: pop`;
+};
 
 /** mount the menu: { setOpen, isOpen, el, pill, render }. opts.onOpen(open) */
 export function mountControls({ onOpen = null } = {}) {
   loadKeys();
   if (!document.getElementById("bkm-css")) { const st = document.createElement("style"); st.id = "bkm-css"; st.textContent = CSS; document.head.append(st); }
-  navigator.keyboard?.getLayoutMap?.().then((m) => { LAYOUT = m; render(); }).catch(() => {});
+  navigator.keyboard?.getLayoutMap?.().then((m) => { LAYOUT = m; render(); keyCapsChanged(); }).catch(() => {});
   const pill = document.createElement("button");
   pill.className = "bkpill"; pill.type = "button"; pill.setAttribute("aria-haspopup", "dialog"); pill.setAttribute("aria-controls", "bkm");
   const m = document.createElement("section");
@@ -118,7 +133,7 @@ export function mountControls({ onOpen = null } = {}) {
     const t = e.target.closest("button"); if (!t) return;
     if (t.classList.contains("x")) return setOpen(false);
     if (t.dataset.dev) { S.pad = t.dataset.dev === "pad"; S.listen = null; render(); m.querySelector(`[data-dev=${t.dataset.dev}]`)?.focus(); return; }
-    if (t.classList.contains("reset")) { resetKeys(); saveKeys(); S.msg = "Keys reset to the defaults."; S.warn = false; render(); return; }
+    if (t.classList.contains("reset")) { resetKeys(); saveKeys(); S.msg = "Keys reset to the defaults."; S.warn = false; render(); keyCapsChanged(); return; }
     if (t.dataset.r && !t.disabled) { S.listen = t.dataset.r; S.pending = null; S.msg = "Press a key for it (Esc: cancel)."; S.warn = false; render(); m.querySelector(`[data-r="${t.dataset.r}"]`)?.focus(); }
   });
   m.addEventListener("toggle", (e) => { const d = e.target; if (d.tagName === "DETAILS") { S.fold[d.dataset.g] = d.open; ls.set(FOLD_KEY, JSON.stringify(S.fold)); } }, true);
@@ -131,7 +146,7 @@ export function mountControls({ onOpen = null } = {}) {
       const [gi, ri] = S.listen.split(".").map(Number), r = CONTROLS[gi].rows[ri], act = r.keys[0];
       const res = remapKey(act, e.code, { swap: S.pending === e.code });
       if (!res.ok) { S.pending = e.code; S.warn = true; S.msg = res.owner === "lab" ? `${capOf(e.code)} is a lab key: pick another.` : `${capOf(e.code)} is used by "${res.owner}": press it again to swap.`; render(); m.querySelector(`[data-r="${S.listen}"]`)?.focus(); return; }
-      saveKeys(); S.msg = `${r.label}: ${capOf(e.code)}${res.owner ? ` (swapped with "${res.owner}")` : ""}.`; S.warn = false; S.listen = null; S.pending = null; render(); m.querySelector(`[data-r="${gi}.${ri}"]`)?.focus();
+      saveKeys(); S.msg = `${r.label}: ${capOf(e.code)}${res.owner ? ` (swapped with "${res.owner}")` : ""}.`; S.warn = false; S.listen = null; S.pending = null; render(); keyCapsChanged(); m.querySelector(`[data-r="${gi}.${ri}"]`)?.focus();
       return;
     }
     if (e.repeat) return;

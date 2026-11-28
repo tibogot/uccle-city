@@ -42,6 +42,15 @@ const t0 = performance.now();
 const kid = readGLB(path.join(ROOT, `models/characters/${MODEL}.glb`));
 const ual = readGLB(path.join(ROOT, "models/characters/ual.glb"));
 const meta = JSON.parse(fs.readFileSync(path.join(ROOT, `models/characters/${MODEL}.json`), "utf8"));
+// (kid A, rule kid-back-natural: the clips' slouch off his back, as the viewer does at load: viewer/kid/kidBack.js;
+// KIDBACK=old measures the clips as they were)
+const KB = await import("../../viewer/kid/kidBack.js");
+const KIDBACK_ON = IS_A && process.env.KIDBACK !== "old";
+if (KIDBACK_ON) {
+  const W0 = worldPose(kid, sampleAnim(kid, null, 0));
+  const C = KB.backPoseOffsets((n) => (kid.byName.has(n) ? W0[kid.byName.get(n)].q : null), true);
+  for (const a of kid.anims) for (const ch of a.channels) { const n = kid.nodes[ch.node].name; if (ch.path === "rotation" && C[n]) KB.offsetQuatTrack(ch.values, C[n]); }
+}
 const jn = (g) => g.json.skins[0].joints.map((i) => g.nodes[i].name);
 const kj = jn(kid), uj = jn(ual);
 check("skeleton = the UAL rig's joints (names, order)", kj.length === uj.length && kj.every((n, i) => n === uj[i]), `${kj.length} joints${kj.every((n, i) => n === uj[i]) ? "" : " (differ)"}`, `${uj.length}, identical`);
@@ -340,6 +349,32 @@ if (IS_A) {
     `sides ${(wM * 1000).toFixed(0)} mm in front of the middle, depth ${(dLo * 100).toFixed(1)}-${(dHi * 100).toFixed(1)} cm`, "<= 8 mm, 15-24 cm");
 }
 
+// ------------------------------------------------------------------------------------------------ the back (kid A)
+// (owner, 2026-11-28, kid A next to the BMX: "he looks like he has a bump on his back, something that makes him stand
+// weird and not natural". Root cause: the UAL clips' slouch (spine_02 + spine_03 flexed ~10-11 deg each, the head down)
+// on his MPFB back; the posture row above compared him WITH the mannequin, so it passed it (docs/KIDCHAR.md phase 8,
+// rule kid-back-natural). Measured on the CPU-skinned LOD0 in the trunk's own frame (tools/kid/kidBack.mjs):
+//   - hump: the back's bulge behind the line from the lower back (spine_01) to the base of the neck (neck_01) <= 4.4 cm
+//     (his own bind shape: 3.4; the slouched clips: 4.9-5.2);
+//   - headFwd: the back of the head in front of the upper back's rearmost point <= 4 cm (slouched: 5.6-6.4)
+// over the standing / walking / sitting / pushing clips.)
+const { backProfile } = await import("./kidBack.mjs");
+if (IS_A) {
+  const sk = skinner(kid), SLn = meta.kid.slots, res = [];
+  const STAND = [["Idle", 0], ["Idle", 1.2], ["IdleFoldArms", 0.6], ["IdleTalk", 0.7], ["Walk", 0.3], ["Walk", 1.0], ["StairsUp", 0.3], ["Sit", 0.4], ["Push", 0.7]];
+  for (const [clip, t] of STAND) {
+    const a = kid.anims.find((x) => x.name === clip); if (!a) continue;
+    const { X, W, SL } = sk(sampleAnim(kid, a, t));
+    res.push({ at: `${clip}@${t}`, ...backProfile(X, SL, SLn, (n) => W[kid.byName.get(n)].p) });
+  }
+  globalThis.__BACK_STAND = res;
+  const wH = Math.max(...res.map((r) => r.hump)), wF = Math.max(...res.map((r) => r.headFwd));
+  const at = (k) => res.reduce((m, r) => (r[k] > m[k] ? r : m)).at;
+  if (!quiet) console.log("  back: " + res.map((r) => `${r.at} hump ${(r.hump * 100).toFixed(1)} head ${(r.headFwd * 100).toFixed(1)}`).join(" | "));
+  check("the back (standing, walking, sitting, pushing; side view): no hump, the head over the upper back (rule kid-back-natural)", wH <= 0.044 && wF <= 0.04,
+    `hump ${(wH * 100).toFixed(1)} cm (${at("hump")}), head ${(wF * 100).toFixed(1)} cm in front of the upper back (${at("headFwd")})${KIDBACK_ON ? "" : " [KIDBACK=old]"}`, "<= 4.4 cm, <= 4 cm");
+}
+
 {
   const D = deformStats(kid), U = deformStats(ual);
   check("bind pose: the inverse bind matrices reproduce the mesh", D.bindErr < 1e-4, `${(D.bindErr * 1000).toFixed(3)} mm`, "< 0.1 mm");
@@ -368,6 +403,7 @@ else {
   const { prepareKid } = await import("../../viewer/kid/kidModel.js");
   const buf = fs.readFileSync(path.join(ROOT, `models/characters/${MODEL}.glb`));
   const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), "");
+  if (KIDBACK_ON) KB.applyKidBack(gltf, true);
   let prepErr = "";
   try { const k = prepareKid(gltf, IS_A ? { atlas: "none" } : {}); if (k.meshes.length !== 3) prepErr = `${k.meshes.length} LODs`; k.autoLod(30); if (k.lod !== 1) prepErr += " LOD by distance"; k.autoLod(2); }
   catch (e) { prepErr = e.message; }
@@ -452,6 +488,28 @@ else {
       },
     };
   })() : null;
+  // ---- THE BACK in the riding modes (rule kid-back-natural): the same profile on the posed LOD0 (all vertices,
+  // CPU-skinned as the GPU does), the rider's own spine bend (bind pose + RIDE bend), not the clips
+  const BACKR = IS_A ? (() => {
+    let mesh = null; gltf.scene.traverse((o) => { if (o.isSkinnedMesh && /LOD0/.test(o.name)) mesh = o; });
+    if (!mesh) return null;
+    const g = mesh.geometry, Pp = g.attributes.position, SLa = g.attributes._slot || g.attributes._SLOT, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const n = Pp.count, X = new Float64Array(n * 3), SLc = new Float32Array(n);
+    for (let i = 0; i < n; i++) SLc[i] = SLa.getX(i);
+    const v = new THREE.Vector3(), t = new THREE.Vector3(), acc = new THREE.Vector3(), m4 = new THREE.Matrix4(), res = {};
+    return { res, at(mode) {
+      gltf.scene.updateMatrixWorld(true); mesh.skeleton.update();
+      for (let i = 0; i < n; i++) {
+        v.fromBufferAttribute(Pp, i).applyMatrix4(mesh.bindMatrix); acc.set(0, 0, 0);
+        for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (!w) continue; m4.fromArray(mesh.skeleton.boneMatrices, si.getComponent(i, k) * 16); acc.addScaledVector(t.copy(v).applyMatrix4(m4), w); }
+        acc.applyMatrix4(mesh.matrixWorld.clone().multiply(mesh.bindMatrixInverse));
+        X[i * 3] = acc.x; X[i * 3 + 1] = acc.y; X[i * 3 + 2] = acc.z;
+      }
+      const J = (nm) => gltf.scene.getObjectByName(nm).getWorldPosition(new THREE.Vector3()).toArray();
+      const r = backProfile(X, SLc, slots, J), o = res[mode] ||= { hump: 0, headFwd: -9 };
+      o.hump = Math.max(o.hump, r.hump); o.headFwd = Math.max(o.headFwd, r.headFwd);
+    } };
+  })() : null;
   let bm = null, E = null, rig = null;
   for (const bike of ["placeholder", "bmx"]) {
     if (bike === "bmx" && !fs.existsSync(path.join(ROOT, "models/bike/bmx.glb"))) { check("rider on the BMX", true, "skipped (no models/bike/bmx.glb)", "-"); continue; }
@@ -470,6 +528,7 @@ else {
       bikePose(s, 1, pose); bm.update(s, pose, () => 0); rig?.update(s); bm.root.updateMatrixWorld(true);
       const M = rider.ride(E, s, holder, 0);
       if (POKE && bike === "bmx" && steer === 0 && c % 6 === 0) POKE.at(mname);
+      if (BACKR && bike === "bmx" && steer === 0 && c % 12 === 0) BACKR.at(mname);
       legMax = Math.max(legMax, ...M.legRatio); armMax = Math.max(armMax, ...M.armRatio);
       legErr = Math.max(legErr, ...M.legErr); armErr = Math.max(armErr, ...M.armErr); fitMax = Math.max(fitMax, M.fitted); spineMax = Math.max(spineMax, M.spine);
       if (mname === "seated" && steer === 0) {
@@ -615,6 +674,19 @@ else {
     if (process.env.POKE_DEBUG) for (const [k, r] of worst) console.log(`  poke ${k}: ${r.bad} pairs, worst ${(r.worst * 1000).toFixed(1)} mm (${r.where})`);
     check(`no poke-through in the riding poses (${Object.keys(R).length} modes on the BMX x 4 crank angles, ${POKE.pairs} inner / outer layer pairs)`, frac <= POKE_MAX,
       `worst mode ${worst[0][0]}: ${worst[0][1].bad} pairs (${(frac * 100).toFixed(2)} %), deepest ${(Math.max(...Object.values(R).map((r) => r.worst)) * 1000).toFixed(1)} mm (${worst[0][1].where})`, `<= ${(POKE_MAX * 100).toFixed(1)} % of the pairs > 2 mm out`);
+  }
+  if (BACKR && Object.keys(BACKR.res).length) {
+    const R = BACKR.res;
+    if (!quiet || process.env.BACK_DEBUG) console.log("  back riding: " + Object.entries(R).map(([k, r]) => `${k} hump ${(r.hump * 100).toFixed(1)} head ${(r.headFwd * 100).toFixed(1)}`).join(" | "));
+    globalThis.__BACK_RIDE = R;
+    // (the rider's spine is the bind pose + riderIK's bend, not the clips: seated / standing / in the air the back stays
+    // as long as standing; crouched over the bars (grind, wobble, manual) a rider rounds it, as in photos: <= 5.2 cm.
+    // A wider bend spread (more at spine_01) was tried: the grind 4.8 -> 4.1 cm but seated 2.0 -> 3.1 and the sprint's
+    // torso out of the photo range: not taken)
+    const up = ["seated", "standing", "air"].filter((k) => R[k]), wUp = Math.max(...up.map((k) => R[k].hump)), wAll = Math.max(...Object.values(R).map((r) => r.hump));
+    const worstK = Object.entries(R).sort((a, b) => b[1].hump - a[1].hump)[0][0];
+    check(`the back on the BMX (${Object.keys(R).length} modes x 2 crank angles; rule kid-back-natural): seated / standing / air no hump, crouched modes rounded at most like a rider's`, wUp <= 0.03 && wAll <= 0.052,
+      `seated / standing / air ${(wUp * 100).toFixed(1)} cm; worst ${worstK} ${(wAll * 100).toFixed(1)} cm`, "<= 3 cm, all <= 5.2 cm");
   }
   // pushing + the crash poses + the mount blend: finite
   let bad = 0;
