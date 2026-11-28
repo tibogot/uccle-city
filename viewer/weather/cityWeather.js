@@ -148,6 +148,11 @@ export const cityWeather = {
   /** does anything on screen need the overhead map now? */
   needsMap() {
     const S = this.weather.state;
+    return this.weatherNeedsMap() || !!this.leavesNeed?.();
+  },
+  /** the weather's own need (the autumn leaves, viewer/leaves/cityLeaves.js, set leavesNeed: their ground field) */
+  weatherNeedsMap() {
+    const S = this.weather.state;
     return wx.uRain.value > 0 || wx.uSnowFall.value > 0 || S.depth > 0.002 || S.wet > 0.05 || S.puddle > 0.01 || this.leavesOn > 0;
   },
 
@@ -165,7 +170,8 @@ export const cityWeather = {
     // ---- the overhead map: baked while the weather needs it, re-baked when the camera leaves its middle half
     if (this.needsMap()) {
       const c = map.centre, far = Math.hypot(camPos.x - c.x, camPos.z - c.z) > MAP_SIZE * 0.22;
-      const stale = now - (this.bakedAt ?? -1e9) > 12000;           // tiles streaming in, cars moving: refresh now and then
+      // (claude/leaves: when only the leaves need it, a refresh every 30 s: the field changes little)
+      const stale = now - (this.bakedAt ?? -1e9) > (this.weatherNeedsMap() ? 12000 : 30000);           // tiles streaming in, cars moving: refresh now and then
       if (!this.baking && (!map.ready || far || stale || this.wantBake)) this.bake(camPos, cam);
     }
     // ---- falling things
@@ -173,7 +179,8 @@ export const cityWeather = {
     this.rain.update(cam, dt, wx.uRain.value, H);
     this.snow.update(cam, dt, wx.uSnowFall.value, H);
     // leaves: autumn, only while there is weather (wind) on: clear stays the city as before
-    this.leavesOn = this.w > 0 && map.ready && this.crowns ? season.uLeafFall.value * (0.3 + 0.7 * Math.min(1, W.input.wind / 6)) * this.w : 0;
+    // (claude/leaves: the autumn leaves of viewer/leaves/ replace these while they run: leavesNeed is theirs)
+    this.leavesOn = this.w > 0 && map.ready && this.crowns && !this.leavesNeed ? season.uLeafFall.value * (0.3 + 0.7 * Math.min(1, W.input.wind / 6)) * this.w : 0;
     this.leaves.update(cam, dt, this.leavesOn * 0.6, H);
     // the foliage family (hedges, garden plants, our grass) has its own snow / wet uniforms: the weather drives them
     foliageSeason.uSnow.value = wx.uSnowCover.value * Math.min(1, wx.uSnowDepth.value / 0.03);

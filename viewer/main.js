@@ -113,6 +113,7 @@ import { deckHeight } from "./streets/bridgeDecks.js";
 import { footTop, footColliders } from "./rail/footbridge.js";            // (claude/footbridge) the station footbridges (tile worker built)
 import { footMaterials } from "./rail/footbridgeLook.js";
 import { cityGrass } from "./grass/cityGrass.js";
+import { cityLeaves } from "./leaves/cityLeaves.js";   // claude/leaves: autumn leaves (falling, on the ground, piles), 1 Oct - 31 Dec, ?leaves=0 / 1 (docs/LEAVES.md)
 import { cityBirds } from "./birds/cityBirds.js";
 import { liteShown } from "./liteShown.js";
 import { setAORenderer } from "./aoTexture.js";
@@ -1152,6 +1153,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   own.features.add(fo);
   await frame("rails");
   fo.userData.addTrees();
+  cityLeaves.addTile(entry.name, feats?.trees, bounds, treeGround ?? ((x, z) => hm.surface(x, z)));   // (claude/leaves) the crowns that drop leaves
   if (fo.userData.update) ups.push(fo.userData.update);
   await frame("trees");
   // ?roads=surface: lamps, parked cars, the walker and the bollards on the measured street (viewer/streetFit.js)
@@ -1378,6 +1380,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
     cityStops.removeTile(entry.name);               // its instances leave the stop pools (its stand-ins go with the groups below)
     cityStreetLife.removeTile(entry.name);          // its atlas pages and pooled props (its meshes go with the groups below)
     cityGrass.removeTile(entry.name);               // ?grass=1: out of the grass field
+    cityLeaves.removeTile(entry.name);              // (claude/leaves) its crowns drop no more leaves
     lamps.release();                                // its lamp heads leave the light pool (the lights stay)
     cityNight?.removeTile(entry.name);              // ?night=1: and the night pool's registry
     for (const u of ups) { const i = updaters.indexOf(u); if (i >= 0) updaters.splice(i, 1); }
@@ -2178,6 +2181,11 @@ async function main() {
   // ---- WEATHER (viewer/weather/cityWeather.js): one Weather + its systems; clear on load = the city as before
   cityWeather.start({ scene, renderer, camera, lighting, updaters, world, pipe, log }).catch((e) => log(`weather: ${e.message}`));
   cityWeather.movers = { driver, walker, third: () => third, traffic: () => window.__traffic };   // snowtracks: who stamps the snow
+  // ---- AUTUMN LEAVES (claude/leaves, viewer/leaves/cityLeaves.js, docs/LEAVES.md): on the weather's overhead map
+  { let falconObj = null, falconLook = -1e9;
+    cityLeaves.movers = { driver, walker, third: () => third, traffic: () => window.__traffic,
+      falcon: () => { if (!falconObj && performance.now() - falconLook > 2000) { falconLook = performance.now(); falconObj = scene.getObjectByName("player-falcon") ?? null; } return falconObj; } }; }
+  cityLeaves.start({ scene, renderer, camera, updaters, world, weather: cityWeather, pipe, log }).catch((e) => log(`leaves: ${e.message}`));
   // ---- /WEATHER
   // ---- CITY SOUND (viewer/audio/citySound.js, docs/SOUND_CITY.md): the sound engine on the live city (traffic, trams,
   // trains, birds, wind, rain, people, bells, crashes). Nothing is built until the speaker button unmutes the first time;

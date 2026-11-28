@@ -263,6 +263,32 @@ window.__bike = { fx: skidFx, grindFx, menu, BIKE_GRIND, applyFeel, get state() 
   /** a fixed look (orbit on, the bike paused): view([x, y, z], [tx, ty, tz]) */
   view(p, t) { if (!ORB.on) orbitToggle(true); ORB.fixed = true; camera.position.set(...p); orbit.target.set(...t); orbit.update(); }, ORB, orbitToggle, orbitPreset, look, BIKE, env, chase, place, P, K, mount, SPOT_SPOTS };
 
+// ---------------------------------------------------------------- autumn leaves (claude/leaves, docs/LEAVES.md): leaf piles on the
+// spot to ride / walk through (viewer/leaves/labLeaves.js: the city's leaf system on the spot's ground); ?leaves=0: none
+const SPOT_PILES = [[0, -12, 1.3, 0.42], [3, -13.5, 1.0, 0.34], [-3, -10, 1.2, 0.4], [-4, -15, 1.1, 0.36], [4, -17.5, 1.3, 0.42], [-6, -12, 1.0, 0.32], [8, -16, 1.4, 0.45], [-8, -18, 1.2, 0.38]];
+let leaves = null;
+if (qs.get("leaves") !== "0") import("../viewer/leaves/labLeaves.js").then((m) => { leaves = m.createLabLeaves({ renderer, scene, height: (x, z) => W.height(x, z), piles: SPOT_PILES }); window.__bike.leaves = leaves; }).catch((e) => console.warn("leaves:", e));
+const leafPrev = { x: 0, z: 0 };
+/** the bike's wheels and the kid's feet -> the leaves' disturbance field */
+function leafMovers(onFoot, dt) {
+  const mv = [], k = dt > 0 ? 1 / dt : 0;
+  if (!onFoot) {
+    const sh = Math.sin(s.heading), ch = Math.cos(s.heading);
+    // (the bike's speed from its positions: the state's own velocity is the physics' internal one)
+    const vx = (s.x - leafPrev.x) * k, vz = (s.z - leafPrev.z) * k, ok = Math.hypot(vx, vz) < 30;
+    for (const [f, w] of [[0.5, 0], [-0.5, 1]]) {
+      const x = s.x + sh * f, z = s.z + ch * f, gy = W.height(x, z);
+      mv.push({ x, y: s.contact?.[w] ? gy : gy + 1, z, r: 0.6, vx: ok ? vx : 0, vz: ok ? vz : 0, strength: 1, ground: gy, dent: 0.85, lift: ok ? Math.min(1.6, Math.hypot(vx, vz) * 0.1) : 0 });
+    }
+    leafPrev.x = s.x; leafPrev.z = s.z;
+  } else if (K.tp) {
+    const x = K.tp.x, z = K.tp.z, gy = W.height(x, z);
+    mv.push({ x, y: K.tp.y ?? gy, z, r: 0.45, vx: (x - leafPrev.x) * k, vz: (z - leafPrev.z) * k, strength: 0.95, ground: gy, dent: 0.75 });
+    leafPrev.x = x; leafPrev.z = z;
+  }
+  return mv;
+}
+
 // ---------------------------------------------------------------- loop
 const pose = {};
 // (both brakes: the bike held still - S alone at a stop would walk it back, bikePhysics backMode)
@@ -328,6 +354,7 @@ renderer.setAnimationLoop(() => {
   }
   if (K.on) K.kid.autoLod(camera.position.distanceTo(K.tp.body.root.position));
   const fx = onFoot ? K.tp.x : pose.x, fy = onFoot ? K.tp.y : pose.y, fz = onFoot ? K.tp.z : pose.z;
+  if (leaves) leaves.update(camera, fdt, leafMovers(onFoot, fdt), { x: fx, z: fz });
   FOCUS.set(fx, fy, fz); look.update(dt, FOCUS, s); look.render();
   if (GPUTIME) renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then((ms) => { if (ms > 0) { const g = (window.__gpuTime ||= { n: 0, sum: 0, list: [] }); g.n++; g.sum += ms; g.list.push(ms); if (g.list.length > 3000) g.list.shift(); } });
   if (bannerT > 0 && (bannerT -= dt) <= 0) bannerEl.style.opacity = 0;

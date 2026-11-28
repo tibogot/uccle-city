@@ -35,7 +35,8 @@ const ART = [[-2240, 376], [-651, -280], [-503, -440], [1376, -1320], [1824, -90
 const MARGIN = 100;                                 // a model straddling the radius counts as inside (its half-size: Heros ~100 m)
 // the optional systems: the switch that turns each off in quick mode and its value
 const SYSTEMS = { traffic: ["traffic", "0"], birds: ["birds", "0"], weather: ["weather", "old"], night: ["night", "0"],
-  trams: ["trams", "0"], falcons: ["falcons", "0"], map: ["map", "0"], panel: ["panel", "0"], game: ["game", "0"] };
+  trams: ["trams", "0"], falcons: ["falcons", "0"], map: ["map", "0"], panel: ["panel", "0"], game: ["game", "0"],
+  leaves: ["leaves", "0"] };       // (claude/leaves: the autumn leaves; &with=leaves brings the weather they lie on)
 // (trains: the SNCB trains' vehicles, main.js QUICK.with("trains"); the rail bridges stay, by the radius)
 const TILE = 500, COLS = "ABCDEFGHIJKLMNO";
 const tileName = (x, z) => `${COLS[Math.floor(x / TILE) + 6] ?? "?"}${Math.floor(z / TILE) + 5}`;   // data/tiles/manifest.json grid
@@ -59,6 +60,7 @@ function setup() {
   const radius = Math.max(50, +(P.get("radius") ?? 250) || 250);
   const withSet = new Set((P.get("with") || "").split(",").map((s) => s.trim()).filter(Boolean));
   if (P.get("wx")) withSet.add("weather");                                 // a weather asked for brings its system
+  if (withSet.has("leaves") || P.get("leaves") === "1") { withSet.add("leaves"); withSet.add("weather"); }   // (claude/leaves: on the weather's overhead map)
   if (["night", "twilight"].includes(P.get("time")) || P.get("hour")) withSet.add("night");   // night lights at night
   // weather WITHOUT the night system is not a combination the city runs (night is on by default): ?night=0&wx=snow_cover
   // gives the façade kit's LOD1 material 17 sampled textures (> the 16 WebGPU limit), a validation error, measured
