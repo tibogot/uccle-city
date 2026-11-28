@@ -20,7 +20,7 @@ import { Grass } from "../viewer/grass/grass.js";
 import { STREET, setTreeRenderer, setTreeLighting } from "../viewer/treesStylized.js";
 import { lodEye } from "../viewer/lodFade.js";
 import { wind } from "../viewer/foliage/wind.js";
-import { SPOT, terrainH, spotPaint, solidAt, spotHeight } from "../viewer/bike/bikeSpot.js";
+import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth } from "../viewer/bike/bikeSpot.js";
 import { buildSpotMeshes } from "../viewer/bike/bikeSpotMeshes.js";
 
 const P = positionWorld;
@@ -133,34 +133,63 @@ function concreteMat({ joints = true, tint = 0xc2beb5 } = {}) {
   m.roughnessNode = mix(float(0.9), float(0.6), wear.mul(normalWorld.y.max(0)));
   return m;
 }
+/** THE PIECE (owner 2026-11-28: "K51"): 90s bubble letters - a spray cloud behind, a deep 3-D block, a fat black
+ *  outline, a two-tone fade fill, white shines, sparkles; drawn at the canvas' 0.5 x squeeze so it reads true */
+function paintPiece(g, pc) {
+  const cap = pc.cap, w = pieceWidth(pc);
+  g.save(); g.translate(pc.cx, pc.cy); g.rotate(-0.05); g.scale(0.5, 1);
+  const W2 = w * 2;                                       // (the box's width in the squeezed space)
+  // the cloud: overlapping puffs (outline first, then the fill), a soft mist round it
+  const puffs = [];
+  for (let k = 0; k <= 9; k++) { const t = k / 9; puffs.push([(t - 0.5) * W2 * 1.02, (k % 2 ? -0.42 : 0.38) * cap + Math.sin(k * 2.3) * 18, cap * (0.36 + 0.08 * Math.sin(k * 1.7))]); }
+  puffs.push([0, 0, cap * 0.62], [-W2 * 0.3, 0, cap * 0.55], [W2 * 0.3, 0, cap * 0.55]);
+  g.fillStyle = "rgba(95,208,255,0.35)"; for (const [x, y, r] of puffs) { g.beginPath(); g.arc(x, y, r + 26, 0, 7); g.fill(); }
+  g.fillStyle = pc.line; for (const [x, y, r] of puffs) { g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.fill(); }
+  g.fillStyle = pc.cloud; for (const [x, y, r] of puffs) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  g.font = `900 ${cap}px "Arial Black", Impact, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  const tx = 0, ty = cap * 0.04;
+  // the 3-D block (down-right), outlined
+  g.lineWidth = cap * 0.2; g.strokeStyle = pc.line;
+  for (let k = 22; k >= 1; k -= 3) g.strokeText(pc.text, tx + k * 1.6, ty + k * 1.1);
+  g.fillStyle = pc.block; for (let k = 22; k >= 1; k--) g.fillText(pc.text, tx + k * 1.6, ty + k * 1.1);
+  // the face: the fat outline, the fade, a 2nd thin colour line inside
+  g.lineWidth = cap * 0.16; g.strokeStyle = pc.line; g.strokeText(pc.text, tx, ty);
+  const grad = g.createLinearGradient(0, ty - cap * 0.45, 0, ty + cap * 0.45);
+  grad.addColorStop(0, pc.fill[0]); grad.addColorStop(0.55, pc.fill[0]); grad.addColorStop(0.62, pc.fill[1]); grad.addColorStop(1, pc.fill[1]);
+  g.fillStyle = grad; g.fillText(pc.text, tx, ty);
+  g.lineWidth = cap * 0.025; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(pc.text, tx - cap * 0.015, ty - cap * 0.02);
+  // the shines: short white strokes on the letters' top-left, sparkles round the piece
+  g.strokeStyle = "#ffffff"; g.lineCap = "round"; g.lineWidth = cap * 0.035;
+  const n = pc.text.length, lw = W2 * 0.86 / n;
+  for (let k = 0; k < n; k++) { const x = (k - (n - 1) / 2) * lw - lw * 0.22, y = ty - cap * 0.28; g.beginPath(); g.moveTo(x, y + cap * 0.1); g.lineTo(x + cap * 0.02, y); g.lineTo(x + cap * 0.1, y - cap * 0.02); g.stroke(); }
+  const star = (x, y, r) => { g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x, y, x + r, y); g.quadraticCurveTo(x, y, x, y + r); g.quadraticCurveTo(x, y, x - r, y); g.quadraticCurveTo(x, y, x, y - r); g.fill(); };
+  g.fillStyle = "#ffffff"; star(-W2 * 0.52, -cap * 0.44, 34); star(W2 * 0.5, cap * 0.4, 26); star(W2 * 0.36, -cap * 0.52, 18);
+  g.fillStyle = pc.glow; star(-W2 * 0.44, cap * 0.5, 20);
+  // a little crew line under it, in marker
+  g.fillStyle = pc.line; g.font = `italic 700 ${Math.round(cap * 0.13)}px "Comic Sans MS", cursive`; g.fillText("crew  BXL 92", W2 * 0.28, cap * 0.66);
+  g.restore();
+}
 /** the graffiti wall: concrete + the tags (a canvas: the +z face the top half, the -z face the bottom half) */
 function graffitiMat(x0, x1, h) {
   const m = concreteMat({ joints: false, tint: 0xb9b5ab });
   const cv = document.createElement("canvas"); cv.width = 2048; cv.height = 1024;
   const g = cv.getContext("2d");
   g.clearRect(0, 0, cv.width, cv.height);
-  const R = (k) => { const x = Math.sin(k * 91.7 + 3.1) * 43758.5; return x - Math.floor(x); };
-  const tags = [["ZOOT", "#e8452c", "#1d1d1d"], ["KRAZ", "#2e7dd6", "#f2f2f2"], ["UCL 92", "#f2c12e", "#2a2a2a"], ["SKRT", "#3aa65a", "#111"], ["RAD", "#d63ad0", "#fff"], ["BONK", "#ff8a1e", "#222"], ["DIEWEG", "#f4f1ea", "#c8302c"], ["MOLO", "#21b3b3", "#111"]];
-  const paint = (yBase, seed) => {
-    let x = 30;
-    for (let i = 0; i < 5; i++) {
-      const [t, fill, line] = tags[(i * 3 + seed) % tags.length];
-      const size = 130 + R(i + seed) * 90, rot = (R(i * 7 + seed) - 0.5) * 0.18;
-      // (the canvas maps 2048 px to the wall's 18 m and 512 px to its 2.3 m: letters squeezed 0.5 across to read true)
-      g.save(); g.translate(x + size * 0.2, yBase + 300 + (R(i + 11 + seed) - 0.5) * 80); g.rotate(rot); g.scale(0.5, 1);
-      g.font = `900 ${size}px "Arial Black", Impact, sans-serif`; g.lineJoin = "round";
-      g.lineWidth = size * 0.16; g.strokeStyle = line; g.strokeText(t, 0, 0);
-      g.fillStyle = fill; g.fillText(t, 0, 0);
-      g.lineWidth = size * 0.03; g.strokeStyle = "rgba(255,255,255,.65)"; g.strokeText(t, size * 0.02, -size * 0.03);
-      g.restore();
-      x += size * t.length * 0.62 * 0.5 + 90 + R(i + 5 + seed) * 120;
-      if (x > 1900) break;
-    }
-    // drips and a few marker tags
-    g.fillStyle = "rgba(20,20,20,.85)"; g.font = `italic 700 48px "Comic Sans MS", cursive`;
-    g.save(); g.scale(0.5, 1); g.fillText("jo + mel", (1700 - seed * 90) * 2, yBase + 470); g.fillText("BXL", (180 + seed * 260) * 2, yBase + 110); g.restore();
-  };
-  paint(0, 0); paint(512, 3);
+  // (claude/bikegrind) the layout is pure JS (viewer/bike/bikeSpot.js graffitiLayout: spotTest checks it), the tags keep
+  // the K51 piece's box free on the face the riders see
+  for (const t of graffitiLayout()) {
+    // (the canvas maps 2048 px to the wall's 16 m and 512 px to its 2.3 m: letters squeezed 0.5 across to read true)
+    g.save(); g.translate(t.x, t.y); g.rotate(t.rot); g.scale(0.5, 1);
+    g.font = `900 ${t.size}px "Arial Black", Impact, sans-serif`; g.lineJoin = "round";
+    g.lineWidth = t.size * 0.16; g.strokeStyle = t.line; g.strokeText(t.text, 0, 0);
+    g.fillStyle = t.fill; g.fillText(t.text, 0, 0);
+    g.lineWidth = t.size * 0.03; g.strokeStyle = "rgba(255,255,255,.65)"; g.strokeText(t.text, t.size * 0.02, -t.size * 0.03);
+    g.restore();
+  }
+  // drips and a few marker tags
+  g.fillStyle = "rgba(20,20,20,.85)"; g.font = `italic 700 48px "Comic Sans MS", cursive`;
+  for (const [yBase, seed] of [[0, 0], [512, 3]]) { g.save(); g.scale(0.5, 1); g.fillText("jo + mel", (1700 - seed * 90) * 2, yBase + 470); g.fillText("BXL", (180 + seed * 260) * 2, yBase + 110); g.restore(); }
+  paintPiece(g, GRAFFITI.piece);
   const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; tex.needsUpdate = true;
   const u = P.x.sub(x0).div(x1 - x0), v = P.y.div(h).clamp(0, 1);
   // (checked on screen: each face reads its tags left to right, upright)
@@ -261,6 +290,15 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
     stone: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 }); m.colorNode = color(0xd6d0c2).mul(mix(float(0.82), one, n3(3, 7))); return m; })(),
     zinc: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.45 }); m.colorNode = color(0x7d858c).mul(mix(float(0.85), one, n3(2, 5))); return m; })(),
     glass: new THREE.MeshStandardNodeMaterial({ color: 0x27313b, roughness: 0.12, metalness: 0.2 }),
+    // (claude/bikegrind) the street corner: Belgian bluestone (petit granit: blue-grey, fine fossil grain, honed), the
+    // Brussels red brick (the CC0 scan, world-mapped by the face's axis), planter soil, a clipped box shrub, cast iron,
+    // the shelter's lit advert
+    bluestone: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.62 }); m.colorNode = mix(color(0x4f565d), color(0x6b737a), n3(1.2, 3).mul(0.6).add(n3(14, 8).mul(0.4))).mul(mix(float(0.86), one, smoothstep(0.65, 0.9, n3(30, 11)))); m.roughnessNode = mix(float(0.7), float(0.45), normalWorld.y.max(0)); return m; })(),
+    brick: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.88 }); const sz = SCANS.brick_red_brussels?.meta?.size_m || 1.6; const ax = abs(normalWorld.x).greaterThan(0.5); m.colorNode = texture(SCANS.brick_red_brussels.albedo, select(ax, vec2(P.z, P.y), vec2(P.x, P.y)).div(sz)).rgb.mul(0.95); return m; })(),
+    soil: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); m.colorNode = mix(color(0x2e2117), color(0x4a3726), n3(8, 2)); return m; })(),
+    shrub: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.8 }); m.colorNode = mix(color(0x23401d), color(0x3f6a2c), n3(12, 6)).mul(mix(float(0.7), one, smoothstep(0.2, 0.6, n3(40, 3)))); return m; })(),
+    bollard: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.48, metalness: 0.5 }); m.colorNode = mix(color(0x2a2c2e), color(0x8a2a22), smoothstep(0.37, 0.375, aux.x).mul(smoothstep(0.44, 0.435, aux.x))); return m; })(),
+    advert: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3 }); m.colorNode = color(0xdfe6ea); m.emissiveNode = mix(color(0x2c5f8f), color(0xf2c12e), smoothstep(0.4, 0.6, fract(P.y.mul(0.45).add(P.z.mul(0.2))))).mul(0.35); return m; })(),
   };
   const gm = groundMat(G);
   const fine = new THREE.Mesh(M.ground.fine.geo, gm), far = new THREE.Mesh(M.ground.far.geo, gm);

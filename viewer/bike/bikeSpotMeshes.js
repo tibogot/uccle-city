@@ -15,6 +15,7 @@ import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeom
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH } from "./bikeSpot.js";
 import { BENCH } from "./bikeEdges.js";
+import { CORNER, kinkRailPts } from "./bikeCorner.js";
 
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const rnd = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -234,6 +235,51 @@ export function houseDetails(hs, g) {
   }
   return out;
 }
+/** the street corner's pieces (claude/bikegrind) */
+function cornerParts(add) {
+  const C = CORNER;
+  // the flat rail: a 48 mm steel tube on two posts
+  { const R = C.flatRail, posts = [R.x0 + 0.3, R.x1 - 0.3].map((x) => add("steel", "flat rail post", tube([x, -0.06, R.z], [x, R.top, R.z], 0.022, 10)));
+    add("steel", "flat rail", tube([R.x0 - 0.08, R.top, R.z], [R.x1 + 0.08, R.top, R.z], R.r, 12), posts); }
+  // the low wall: brick, a bluestone coping (sunk 5 mm into the brick: no shared face)
+  { const W = C.lowWall, len = W.x1 - W.x0, xc = (W.x0 + W.x1) / 2, base = -0.08;
+    const wall = add("brick", "low wall", rbox(len, W.h - base, W.t, xc, (W.h + base) / 2, W.z, 0, 0.012));
+    add("bluestone", "wall coping", rbox(len + 0.04, W.cap + 0.005, W.capT, xc, W.h + (W.cap - 0.005) / 2, W.z, 0, 0.01), [wall]); }
+  // the kerb run: one bluestone block row (a raised kerb round a bed)
+  { const K = C.kerb, len = K.x1 - K.x0, base = -0.08;
+    add("bluestone", "kerb run", rbox(len, K.h - base, K.w, (K.x0 + K.x1) / 2, (K.h + base) / 2, K.z, 0, 0.018)); }
+  // the planters: four concrete rim walls (the long pair full, the short pair between: butted, never overlapping on a
+  // face), the soil, a clipped shrub
+  for (const p of C.planters) {
+    const s2 = C.planter.s, h = C.planter.h, r = C.planter.rim, base = -0.08, H = h - base, yc = (h + base) / 2;
+    for (const sz of [-1, 1]) add("concrete", "planter rim", rbox(s2, H, r, p.x, yc, p.z + sz * (s2 - r) / 2, 0, 0.012));
+    for (const sx of [-1, 1]) add("concrete", "planter rim", rbox(r, H, s2 - 2 * r, p.x + sx * (s2 - r) / 2, yc, p.z, 0, 0.012));
+    const soil = add("soil", "planter soil", rbox(s2 - 2 * r + 0.01, h - 0.06 - base, s2 - 2 * r + 0.01, p.x, (h - 0.06 + base) / 2, p.z, 0, 0.005));
+    add("shrub", "planter shrub", lathe([[0, -0.02], [0.34, -0.02], [0.44, 0.12], [0.46, 0.3], [0.38, 0.5], [0.2, 0.62], [0, 0.65]], p.x, h - 0.06, p.z, 16), [soil]);
+  }
+  // the bollards: low cast-iron posts (a collar, a domed cap)
+  for (const [x, z] of C.bollards) {
+    const r = C.bollard.r, hh = C.bollard.h;
+    add("bollard", "bollard", lathe([[0, -0.08], [r, -0.08], [r, hh - 0.12], [r + 0.014, hh - 0.1], [r + 0.014, hh - 0.07], [r - 0.01, hh - 0.05], [r * 0.55, hh - 0.01], [0, hh]], x, spotHeight(x, z), z, 18));
+  }
+  for (const [x, z] of C.bins) add("bin", "bin", lathe([[0, -0.06], [0.27, -0.06], [0.28, 0.02], [0.3, 0.86], [0.31, 0.9], [0.24, 0.98], [0.0, 1.0]], x, spotHeight(x, z), z, 22));
+  // the bus shelter (STIB style): four steel posts, a flat roof, a glass back, an advert box at the east end
+  { const S = C.shelter, posts = [];
+    for (const x of [S.x0 + 0.06, S.x1 - 0.06]) for (const z of [S.zb + 0.06, S.zf]) posts.push(add("steel", "shelter post", rbox(0.08, S.h + 0.08, 0.08, x, (S.h - 0.08) / 2, z, 0, 0.01)));
+    add("zinc", "shelter roof", rbox(S.x1 - S.x0 + 0.24, 0.09, S.zf - S.zb + 0.34, (S.x0 + S.x1) / 2, S.h + 0.04, (S.zb + S.zf) / 2 + 0.06, 0, 0.02), posts);
+    add("glass", "shelter glass", rbox(S.x1 - S.x0 - 0.1, S.h - 0.3, 0.02, (S.x0 + S.x1) / 2, 0.15 + (S.h - 0.3) / 2, S.zb + 0.06, 0, 0.005), posts);
+    add("advert", "shelter advert", rbox(0.1, S.h - 0.45, S.zf - S.zb - 0.12, S.x1 - 0.06, 0.25 + (S.h - 0.45) / 2, (S.zb + S.zf) / 2, 0, 0.01), posts); }
+  // the kinked rail beside the stair set: a tube per leg, a ball at each kink (the legs end inside it: welded), posts
+  { const kp = kinkRailPts(), r = 0.024, posts = [];
+    for (const t of [0, 1, 2, 3]) { const [x, y, z] = kp[t], zz = t === 0 ? z + 0.15 : t === 3 ? z - 0.15 : z; posts.push(add("steel", "kinked rail post", tube([x, -0.06, zz], [x, y - 0.01 + (t === 0 || t === 3 ? 0 : 0), zz], 0.022, 10))); }
+    const ext = (a, b, e) => { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d); return [a[0] - d[0] / L * e, a[1] - d[1] / L * e, a[2] - d[2] / L * e]; };
+    for (let i = 1; i < kp.length; i++) {
+      const a = i === 1 ? ext(kp[0], kp[1], 0.08) : kp[i - 1], b = i === kp.length - 1 ? ext(kp[i], kp[i - 1], 0.08) : kp[i];
+      add("steel", "kinked rail", tube(a, b, r, 12), posts);
+    }
+    for (const k of [1, 2]) { const [x, y, z] = kp[k]; add("steel", "kinked rail joint", prep(new THREE.SphereGeometry(r * 1.06, 14, 10), [0, 0, 0, 0], new THREE.Matrix4().makeTranslation(x, y, z)), posts); }
+  }
+}
 function flipWinding(g) {
   const p = g.attributes.position.array, s = g.attributes.position.itemSize;
   for (const att of Object.values(g.attributes)) {
@@ -330,12 +376,16 @@ export function buildSpotMeshes({ keepPieces = true } = {}) {
     for (const u of [-d.hx + 0.15, d.hx - 0.15]) {
       const [xf, zf] = at(u, d.hz - 0.08), [xb, zb] = at(u, -d.hz + 0.06);
       legs.push(add("darksteel", "bench leg", rbox(0.05, d.seat - 0.04 + 0.06, 0.05, xf, (d.seat - 0.04 - 0.06) / 2, zf, b.yaw, 0.008)));
-      legs.push(add("darksteel", "bench leg", rbox(0.05, 0.8 + 0.06, 0.05, xb, (0.8 - 0.06) / 2, zb, b.yaw, 0.008)));
+      const backH = b.piece === "bench_backless" ? d.seat - 0.04 : 0.8;
+      legs.push(add("darksteel", "bench leg", rbox(0.05, backH + 0.06, 0.05, xb, (backH - 0.06) / 2, zb, b.yaw, 0.008)));
     }
     const rails = [-d.hx + 0.15, d.hx - 0.15].map((u) => { const [xs, zs] = at(u, 0); return add("darksteel", "bench rail", rbox(0.045, 0.04, 2 * d.hz - 0.06, xs, d.seat - 0.06, zs, b.yaw, 0.008), legs); });
     for (let i = 0; i < 4; i++) { const v = -d.hz + 0.06 + i * ((2 * d.hz - 0.12) / 3), [x, z] = at(0, v); add("benchwood", "bench slat", rbox(2 * d.hx, 0.04, 0.1, x, d.seat - 0.02, z, b.yaw, 0.01), rails); }
-    for (let i = 0; i < 2; i++) { const [x, z] = at(0, -d.hz + 0.03); add("benchwood", "bench back", rbox(2 * d.hx, 0.11, 0.035, x, 0.6 + i * 0.15, z, b.yaw, 0.01), legs); }
+    if (b.piece !== "bench_backless") for (let i = 0; i < 2; i++) { const [x, z] = at(0, -d.hz + 0.03); add("benchwood", "bench back", rbox(2 * d.hx, 0.11, 0.035, x, 0.6 + i * 0.15, z, b.yaw, 0.01), legs); }
   }
+  // ---- (claude/bikegrind) THE STREET CORNER (viewer/bike/bikeCorner.js): Brussels street furniture, every piece a
+  // closed solid standing on the ground or touching what carries it; joints sunk 5 mm (never two faces coplanar)
+  cornerParts(add);
   // ---- bins (the city's dark green bins: a drum, a domed lid), cones (orange, a white band, a square foot)
   for (const [x, z] of BINS) {
     const gy = spotHeight(x, z);

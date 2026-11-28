@@ -10175,10 +10175,13 @@ function taperSteps(surf) {
 }
 var CURVE_ERR_EDGE = 0.03;
 var CURVE_ERR = 0.015;
+var CUTFRAME_OLD = typeof location !== "undefined" && /[?&]cutframe=old(&|$)/.test(location.search);
+var SUBCURVE_OLD = !(typeof location !== "undefined" && /[?&]subcurve=1(&|$)/.test(location.search));
 function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
   const key = (p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
   const ins = /* @__PURE__ */ new Map();
+  const segs = [];
   let added = 0, maxTurnBefore = 0;
   const turnAt = (a, b, c) => {
     const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1];
@@ -10223,6 +10226,7 @@ function smoothCurves(surf) {
       if (!ins.has(kab) && !ins.has(`${key(b)}|${key(a)}`)) {
         ins.set(kab, pts);
         added += pts.length;
+        segs.push([a, b, pts]);
       }
     }
   }
@@ -10243,13 +10247,105 @@ function smoothCurves(surf) {
     }
     return out;
   };
+  let subMoved = 0, subPts = 0;
+  if (segs.length && !SUBCURVE_OLD) {
+    const SC = 4, sg = /* @__PURE__ */ new Map();
+    segs.forEach((S3, i) => {
+      const [a, b] = S3;
+      S3.poly = [a, ...S3[2], b];
+      let L2 = 0;
+      S3.cum = S3.poly.map((p, k) => k ? L2 += D(S3.poly[k - 1], p) : 0);
+      for (let x = Math.floor(Math.min(a[0], b[0]) / SC); x <= Math.floor(Math.max(a[0], b[0]) / SC); x++) for (let z = Math.floor(Math.min(a[1], b[1]) / SC); z <= Math.floor(Math.max(a[1], b[1]) / SC); z++) {
+        const k = x * 100003 + z;
+        let c = sg.get(k);
+        if (!c) sg.set(k, c = []);
+        c.push(i);
+      }
+    });
+    const ends = /* @__PURE__ */ new Set();
+    for (const S3 of segs) {
+      ends.add(key(S3[0]));
+      ends.add(key(S3[1]));
+    }
+    const TOL = 0.012;
+    const onSeg = (p) => {
+      const out = [];
+      for (const i of sg.get(Math.floor(p[0] / SC) * 100003 + Math.floor(p[1] / SC)) || []) {
+        const [a, b] = segs[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+        if (l2 < 1e-8) continue;
+        const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+        if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+        if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) <= TOL) out.push([i, t]);
+      }
+      return out;
+    };
+    const place = (i, p) => {
+      const P = segs[i].poly;
+      let best = null;
+      for (let k = 0; k + 1 < P.length; k++) {
+        const A = P[k], B = P[k + 1], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1e-12, u = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dz) / l2)), q = [A[0] + dx * u, A[1] + dz * u], d = D(p, q);
+        if (!best || d < best.d) best = { d, k, u, at: q, s: segs[i].cum[k] + D(A, q) };
+      }
+      return best;
+    };
+    const moved = /* @__PURE__ */ new Map();
+    const visit = (r) => {
+      for (const p of r) {
+        const kp = key(p);
+        if (ends.has(kp) || moved.has(kp)) continue;
+        const on = onSeg(p);
+        if (on.length === 1) moved.set(kp, [on[0][0], place(on[0][0], p)]);
+      }
+    };
+    const mine = (q) => q.drive || q.cut;
+    for (const q of surf.surfaces) if (mine(q)) q.rings.forEach(visit);
+    if (moved.size) {
+      const segOf = (p) => {
+        const kp = key(p);
+        if (moved.has(kp)) return moved.get(kp);
+        return null;
+      };
+      const endOn = (i, p) => {
+        const S3 = segs[i], kp = key(p);
+        return kp === key(S3[0]) ? { s: 0, at: S3[0] } : kp === key(S3[1]) ? { s: S3.cum[S3.cum.length - 1], at: S3[1] } : null;
+      };
+      const sub = (r, closed) => {
+        const out = [], N2 = r.length;
+        for (let n = 0; n < N2; n++) {
+          const p = r[n], mp = segOf(p);
+          out.push(mp ? [mp[1].at[0], mp[1].at[1]] : p);
+          if (!closed && n === N2 - 1) break;
+          const q = r[(n + 1) % N2], mq = segOf(q);
+          if (!mp && !mq) continue;
+          const i = mp ? mp[0] : mq[0];
+          if (mp && mq && mp[0] !== mq[0]) continue;
+          const sp = mp ? mp[1].s : endOn(i, p)?.s, sq = mq ? mq[1].s : endOn(i, q)?.s;
+          if (sp == null || sq == null) continue;
+          const S3 = segs[i];
+          if (sq > sp) {
+            for (let k = 1; k < S3.poly.length - 1; k++) if (S3.cum[k] > sp + 1e-4 && S3.cum[k] < sq - 1e-4) {
+              out.push([S3.poly[k][0], S3.poly[k][1]]);
+              subPts++;
+            }
+          } else for (let k = S3.poly.length - 2; k >= 1; k--) if (S3.cum[k] < sp - 1e-4 && S3.cum[k] > sq + 1e-4) {
+            out.push([S3.poly[k][0], S3.poly[k][1]]);
+            subPts++;
+          }
+        }
+        return out;
+      };
+      subMoved = moved.size;
+      for (const q of surf.surfaces) if (mine(q)) q.rings = q.rings.map((r) => sub(r, true));
+      if (surf.flanks) surf.flanks = surf.flanks.map((l) => sub(l, false));
+    }
+  }
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
     if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
     for (const e of surf.edges || []) e.line = refine(e.line, false);
     if (surf.flanks) surf.flanks = surf.flanks.map((l) => refine(l, false));
   }
-  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore) };
+  surf._curved = { edges: ins.size, points: added, maxTurnBefore: Math.round(maxTurnBefore), subMoved, subPts };
   return surf._curved;
 }
 function rampKerbPoints(surf) {
@@ -10278,7 +10374,7 @@ function rampKerbPoints(surf) {
     }
     return false;
   };
-  const ins = /* @__PURE__ */ new Map();
+  const ins = /* @__PURE__ */ new Map(), insK = /* @__PURE__ */ new Map(), insAll = ins;
   let n = 0;
   for (const q of surf.surfaces) {
     if (q.c !== 8) continue;
@@ -10299,14 +10395,16 @@ function rampKerbPoints(surf) {
         if (target > acc + 0.05 && target < acc + l - 0.05) {
           const t = (target - acc) / l, p = [Math.round((a[0] + (b[0] - a[0]) * t) * 100) / 100, Math.round((a[1] + (b[1] - a[1]) * t) * 100) / 100];
           const k1 = `${key(a)}|${key(b)}`, k2 = `${key(b)}|${key(a)}`;
-          if (ins.has(k2)) {
-            ins.get(k2).push(p);
-            ins.get(k2).sort((u, v) => D(b, u) - D(b, v));
-          } else {
-            const lst = ins.get(k1) || [];
-            lst.push(p);
-            lst.sort((u, v) => D(a, u) - D(a, v));
-            ins.set(k1, lst);
+          for (const M2 of q.drive && !SUBCURVE_OLD ? [ins] : [ins, insK]) {
+            if (M2.has(k2)) {
+              M2.get(k2).push(p);
+              M2.get(k2).sort((u, v) => D(b, u) - D(b, v));
+            } else {
+              const lst = M2.get(k1) || [];
+              lst.push(p);
+              lst.sort((u, v) => D(a, u) - D(a, v));
+              M2.set(k1, lst);
+            }
           }
           n++;
           break;
@@ -10315,25 +10413,25 @@ function rampKerbPoints(surf) {
       }
     }
   }
-  const refine = (r, closed) => {
+  const refine = (r, closed, ins2 = insAll) => {
     const out = [];
     for (let i = 0; i < r.length; i++) {
       out.push(r[i]);
       if (!closed && i === r.length - 1) break;
       const a = r[i], b = r[(i + 1) % r.length];
-      const f = ins.get(`${key(a)}|${key(b)}`);
+      const f = ins2.get(`${key(a)}|${key(b)}`);
       if (f) {
         for (const p of f) out.push([p[0], p[1]]);
         continue;
       }
-      const g = ins.get(`${key(b)}|${key(a)}`);
+      const g = ins2.get(`${key(b)}|${key(a)}`);
       if (g) for (let j = g.length - 1; j >= 0; j--) out.push([g[j][0], g[j][1]]);
     }
     return out;
   };
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
-    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
+    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false, insK));
   }
   surf._rampPts = { points: n };
   return surf._rampPts;
@@ -11128,6 +11226,21 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
       for (let j = Math.floor(Math.min(az, bz) / 8); j <= Math.floor(Math.max(az, bz) / 8); j++) push(kseg, cellKey(i, j), [ax, az, bx, bz]);
   }
   const LINE_OK = (c) => c === SURF_CLASS.roadway || c === SURF_CLASS.tramRoad || c === SURF_CLASS.parking;
+  const UNDER_RAISED = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
+  let underRaisedDropped = 0;
+  const allUnder = (q) => {
+    let cx = 0, cz = 0;
+    for (const p of q) {
+      cx += p[0];
+      cz += p[1];
+    }
+    cx /= q.length;
+    cz /= q.length;
+    return q.every((p) => {
+      const c = prep.classAt(p[0] + (cx - p[0]) * 0.1, p[1] + (cz - p[1]) * 0.1);
+      return c < 0 || UNDER_RAISED(c);
+    });
+  };
   let linesClipped = 0;
   const splitByKerbs = (parts2, T4) => {
     if (!opts.lineClip) return parts2;
@@ -11173,7 +11286,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
       pcs.forEach((q, k) => {
         const off = !LINE_OK(cls[k]);
         if (off) linesClipped++;
-        out2.push({ poly: q, inside: off });
+        out2.push({ poly: q, inside: off, under: UNDER_RAISED(cls[k]) && allUnder(q) });
       });
     }
     return out2;
@@ -11283,6 +11396,10 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
     if (cutParts.length > 1 || cutParts[0].inside) {
       const hv = P2.map((q) => H(q[0], q[1]));
       for (const cp of cutParts) {
+        if (cp.under) {
+          underRaisedDropped++;
+          continue;
+        }
         zeroLines = cp.inside;
         const xs2 = cp.poly.map((q) => q[0]), zs2 = cp.poly.map((q) => q[1]), pcs = [];
         for (let i = Math.floor(Math.min(...xs2) / CELL3); i <= Math.floor(Math.max(...xs2) / CELL3); i++)
@@ -11358,9 +11475,13 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
   const paved = (c) => c === SURF_CLASS.sidewalk || c === SURF_CLASS.ramp;
   const cen = /* @__PURE__ */ new Map();
   const hostOf = (si2) => prep.host?.get(si2) ?? si2;
+  const frameOf = (si2) => {
+    const s = surf.surfaces[si2];
+    return s?.cut && !CUTFRAME_OLD ? `cut${s.cut}` : si2;
+  };
   for (const b of base) {
     if (!paved(b.cls)) continue;
-    const fsi = hostOf(b.si);
+    const fsi = frameOf(hostOf(b.si));
     const A2 = Math.abs(area22(b.a, b.b, b.c)), c0 = cen.get(fsi) || [0, 0, 0];
     c0[0] += A2 * (b.a[0] + b.b[0] + b.c[0]) / 3;
     c0[1] += A2 * (b.a[1] + b.b[1] + b.c[1]) / 3;
@@ -11423,7 +11544,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
     let uvs = pts.map((p) => [p[0], p[1]]), frame3 = -1, uv2 = uvs, fw = [0, 0, 0];
     if (paved(cls)) {
       const ok = (ks2) => ks2 && ks2.every(Boolean) && Math.max(...ks2.map((k) => k.s)) - Math.min(...ks2.map((k) => k.s)) < 3 * CELL3;
-      let li = sidewalkKerb.get(hostOf(b.si)) ?? -1;
+      let li = sidewalkKerb.get(frameOf(hostOf(b.si))) ?? -1;
       let ks = li >= 0 ? pts.map((p) => prep.nearKerbUV(p[0], p[1], li)) : null;
       if (!ok(ks)) {
         const k0 = prep.nearKerbUV((b.a[0] + b.b[0] + b.c[0]) / 3, (b.a[1] + b.b[1] + b.c[1]) / 3);
@@ -11433,7 +11554,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
       if (ok(ks)) {
         uvs = ks.map((k) => [k.s, k.d]);
         frame3 = li;
-        const [tx, tz] = straight.get(hostOf(b.si)) || [1, 0];
+        const [tx, tz] = straight.get(frameOf(hostOf(b.si))) || [1, 0];
         uv2 = pts.map((p) => [p[0] * tx + p[1] * tz, -p[0] * tz + p[1] * tx]);
         const bend = ks.some((k) => Math.abs(k.kap) > 1 / 30 && Math.abs(k.d) < 6) || ks.some((k) => Math.abs(k.d) > 5);
         fw = bend ? [1, 1, 1] : [0, 0, 0];
@@ -11734,6 +11855,7 @@ function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => fa
     skirtTris,
     sidewalkFill: fill2,
     foldDropped,
+    underRaisedDropped,
     linesCutAtCrossings: linesCut,
     baseHiddenUnderLayer: baseHidden,
     skirtsInWalls,
@@ -16919,7 +17041,7 @@ function buildRoadData(o) {
       triangles += part.index.length / 3;
     }
     surfaceStats = { ...S3.stats, widthFit, recentre, lineFit };
-    surfaceData = { grid: S3.grid, kerbs: S3.kerbs, bollards: S3.bollards };
+    surfaceData = { grid: S3.grid, kerbs: S3.kerbs, bollards: S3.bollards, driveRamps: (prep.surf?.surfaces || []).filter((q) => q.c === 8 && q.drive).map((q) => q.rings[0]) };
   }
   for (const name of surf ? [] : ["asphalt", "concrete", "grass"]) {
     const part = built[name];
@@ -21354,6 +21476,8 @@ var hash = (a, b) => {
 var SERVICE_CLEAR = 3;
 var PARK_HALF_W = 0.925;
 var SERVICE_OLD = typeof location !== "undefined" && /[?&]parkservice=old(&|$)/.test(location.search);
+var DRIVEPARK_OLD = typeof location !== "undefined" && /[?&]drivepark=old(&|$)/.test(location.search);
+var DRIVESLOTS = typeof location !== "undefined" && /[?&]driveslots=1(&|$)/.test(location.search);
 var SLOT = 5.6;
 var BOTH = 8;
 var ONE = 5.6;
@@ -21380,8 +21504,11 @@ function widthParking(roads, feats, bounds, fit, opts = {}) {
     for (let d = 0.25; d < 20; d += 0.25) if (!carr2(x + sx * d, z + sz * d)) return d;
     return null;
   };
-  const driveway = (x, z, tx, tz, ox, oz) => {
-    for (let a = -1.8; a <= 1.8; a += 0.9) for (const b of [0.6, 1.2]) if (fit.classAt(x + tx * a + ox * b, z + tz * a + oz * b) === 8) return true;
+  const driveway = (x, z, tx, tz, ox, oz, urbisOnly = false) => {
+    for (let a = -1.8; a <= 1.8; a += 0.9) for (const b of [0.6, 1.2]) {
+      const px = x + tx * a + ox * b, pz = z + tz * a + oz * b;
+      if (fit.classAt(px, pz) === 8 && !(urbisOnly && fit.gardenRamp?.(px, pz))) return true;
+    }
     return false;
   };
   const ways = /* @__PURE__ */ new Map();
@@ -21436,8 +21563,9 @@ function widthParking(roads, feats, bounds, fit, opts = {}) {
       for (const [k2, sg, d] of [[0, 1, dl], [1, -1, dr]]) {
         const kx = x + lx * sg * d, kz = z + lz * sg * d;
         if (driveway(kx, kz, tx, tz, lx * sg, lz * sg)) {
-          W2.obst[k2]++;
-          q[`drive${k2}`] = true;
+          const u = driveway(kx, kz, tx, tz, lx * sg, lz * sg, true);
+          if (u || DRIVESLOTS) q[`drive${k2}`] = true;
+          if (u || DRIVEPARK_OLD) W2.obst[k2]++;
         }
       }
       W2.samples.push(q);
@@ -21468,7 +21596,7 @@ function widthParking(roads, feats, bounds, fit, opts = {}) {
         let sh = 0;
         if (q[`drive${side}`]) {
           sh = null;
-          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg)) {
+          for (const t of [1.4, -1.4]) if (!driveway(q.x + q.lx * sg * d + q.tx * t, q.z + q.lz * sg * d + q.tz * t, q.tx, q.tz, q.lx * sg, q.lz * sg, !DRIVESLOTS)) {
             sh = t;
             break;
           }
@@ -21558,6 +21686,8 @@ function serviceClear(cand, fit, stats) {
 
 // viewer/streets/fitCore.js
 var CARRIAGE7 = /* @__PURE__ */ new Set([SURF_CLASS.roadway, SURF_CLASS.tramRoad, SURF_CLASS.parking]);
+var LAMP_RAMP_OLD = typeof location !== "undefined" && /[?&]lampramp=old(&|$)/.test(location.search);
+var DRIVERAMP_OLD = typeof location !== "undefined" && /[?&]driveramp=old(&|$)/.test(location.search);
 function streetFit(data) {
   const g = data.grid;
   const classAt = (x, z) => {
@@ -21595,9 +21725,16 @@ function streetFit(data) {
   const placeLamp = (s) => {
     const k = nearKerb(s.x, s.z, 10);
     if (!k) return null;
+    const ok = (c) => RAISE[c] > 0 && (LAMP_RAMP_OLD || c !== SURF_CLASS.ramp);
     for (const back of [0.5, 0.35, 0.7]) {
       const x = k.x + k.lx * back, z = k.z + k.lz * back;
-      if (RAISE[classAt(x, z)] > 0) return { ...s, x, z, yaw: Math.atan2(k.lx, k.lz) };
+      if (ok(classAt(x, z))) return { ...s, x, z, yaw: Math.atan2(k.lx, k.lz) };
+    }
+    if (RAISE[classAt(k.x + k.lx * 0.5, k.z + k.lz * 0.5)] > 0) for (const t of [1, -1, 2, -2, 3, -3]) {
+      const k2 = nearKerb(k.x + k.tx * t, k.z + k.tz * t, 1.5);
+      if (!k2) continue;
+      const x = k2.x + k2.lx * 0.5, z = k2.z + k2.lz * 0.5;
+      if (ok(classAt(x, z))) return { ...s, x, z, yaw: Math.atan2(k2.lx, k2.lz) };
     }
     return null;
   };
@@ -21616,7 +21753,38 @@ function streetFit(data) {
     }
     return { x, z, yaw: Math.atan2(-fz, fx) };
   };
-  return { classAt, lift, nearKerb, placeLamp, placeCar };
+  const DR_TOL = 0.25;
+  const DR = (data.driveRamps || []).map((r) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of r) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z);
+      z1 = Math.max(z1, z);
+    }
+    return { r, x0: x0 - DR_TOL, x1: x1 + DR_TOL, z0: z0 - DR_TOL, z1: z1 + DR_TOL };
+  });
+  const inRamp = (d, x, z) => {
+    if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) return false;
+    let c = false, m = Infinity;
+    const r = d.r;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, zi] = r[i], [xj, zj] = r[j];
+      if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+      const dx = xj - xi, dz = zj - zi, t = Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / (dx * dx + dz * dz || 1e-12)));
+      m = Math.min(m, (x - xi - dx * t) ** 2 + (z - zi - dz * t) ** 2);
+    }
+    return c || !DRIVERAMP_OLD && m <= DR_TOL * DR_TOL;
+  };
+  const gardenRamp = (x, z) => {
+    if (!DR.length) return false;
+    if (!DRIVERAMP_OLD && g) {
+      x = g.x0 + (Math.floor((x - g.x0) / g.step) + 0.5) * g.step;
+      z = g.z0 + (Math.floor((z - g.z0) / g.step) + 0.5) * g.step;
+    }
+    return DR.some((d) => inRamp(d, x, z));
+  };
+  return { classAt, lift, nearKerb, placeLamp, placeCar, gardenRamp };
 }
 
 // viewer/streets/roadTrees.js
@@ -25133,4 +25301,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "e6aa0e48fc6c574f";
+self.__TILE_CODE_HASH = "f06b45624e91c6e4";

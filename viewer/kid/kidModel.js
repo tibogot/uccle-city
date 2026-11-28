@@ -47,7 +47,7 @@ export const KIDA_ROUGH = { skin: 0.62, eyes: 0.28, hair: 0.78, brows: 0.85, las
   jacket: 0.5, socks: 0.95, cap: 0.85, brim_f: 0.75, brim_b: 0.75 };
 const TRANSCODER = "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/basis/";
 export function kidAtlasMaterial(slots, url, renderer) {
-  const ph = new THREE.DataTexture(new Uint8Array([214, 170, 140, 255]), 1, 1); ph.colorSpace = THREE.SRGBColorSpace; ph.needsUpdate = true;
+  const ph = new THREE.DataTexture(new Uint8Array([214, 170, 140, 255]), 1, 1); ph.colorSpace = THREE.SRGBColorSpace; linearPlaceholder(ph); ph.needsUpdate = true;
   const tex = texture(ph, uv());
   const uRough = uniformArray(slots.map((n) => KIDA_ROUGH[n] ?? 0.8), "float");
   const uHide = uniformArray(slots.map((n) => (n === "brim_b" ? 1 : 0)), "float");
@@ -149,8 +149,14 @@ class KidLookNodeMaterial extends THREE.MeshPhysicalNodeMaterial {
   copy(src) { super.copy(src); this.kidLook = src.kidLook; return this; }      // (the camera fade clones it)
 }
 
+// (claude/bikegrind, rule texture-placeholder-filterable) a placeholder takes the LINEAR filters of the texture that
+// replaces it: a DataTexture defaults to Nearest = "unfilterable" in three r187 (a textureLoad, no sampler: one binding),
+// the KTX2 that arrives is filterable (a sampler + the texture: two). The swap shifted every binding after it; the camera
+// fade's twin (a clone sharing these nodes, never told needsUpdate) built its shader on one list and its layout on the
+// other: "Entry point's stage (Vertex) is not in the binding visibility ... @group(1) @binding(7..19)" at load.
+const linearPlaceholder = (t) => { t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t; };
 function dataTex(rgba) {
-  const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1); t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t;
+  const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1); t.colorSpace = THREE.NoColorSpace; linearPlaceholder(t); t.needsUpdate = true; return t;
 }
 /** derivative bump: the view normal tilted by the screen-space slope of a height (metres) */
 const bumpFromHeight = Fn(([hgt]) => {
@@ -164,7 +170,7 @@ const bumpFromHeight = Fn(([hgt]) => {
 export function kidLookMaterial(slots, urls = {}, renderer = null, round = 2) {
   const L = KIDLOOK, per = (o, d) => slots.map((n) => o[n] ?? d);
   const R = round === 1 ? L.r1 : L.r2;
-  const ph = new THREE.DataTexture(new Uint8Array([214, 170, 140, 255]), 1, 1); ph.colorSpace = THREE.SRGBColorSpace; ph.needsUpdate = true;
+  const ph = new THREE.DataTexture(new Uint8Array([214, 170, 140, 255]), 1, 1); ph.colorSpace = THREE.SRGBColorSpace; linearPlaceholder(ph); ph.needsUpdate = true;
   const tex = texture(ph, uv());
   const det = texture(dataTex([128, 128, 255, 128]), uv());
   const fabT = dataTex([128, 128, 128, 128]);

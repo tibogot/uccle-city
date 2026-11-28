@@ -209,7 +209,9 @@ export function buildRoadData(o) {
       triangles += part.index.length / 3;
     }
     surfaceStats = { ...S.stats, widthFit, recentre, lineFit };
-    surfaceData = { grid: S.grid, kerbs: S.kerbs, bollards: S.bollards };
+    // (claude/kerbs, rule drive-drops-kerb: the dropped kerbs build_surfaces.py --drives-only cut for the garden drives,
+    // `drive: 1`; viewer/streets/parkPlace.js keeps the side choice on the UrbIS ones)
+    surfaceData = { grid: S.grid, kerbs: S.kerbs, bollards: S.bollards, driveRamps: (prep.surf?.surfaces || []).filter((q) => q.c === 8 && q.drive).map((q) => q.rings[0]) };
   }
   for (const name of surf ? [] : ["asphalt", "concrete", "grass"]) {
     const part = built[name];
