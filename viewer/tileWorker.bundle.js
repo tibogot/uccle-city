@@ -10175,7 +10175,7 @@ function taperSteps(surf) {
 }
 var CURVE_ERR_EDGE = 0.03;
 var CURVE_ERR = 0.015;
-var SUBCURVE_OLD = typeof location !== "undefined" && /[?&]subcurve=old(&|$)/.test(location.search);
+var SUBCURVE_OLD = !(typeof location !== "undefined" && /[?&]subcurve=1(&|$)/.test(location.search));
 function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
   const key = (p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
@@ -25296,4 +25296,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "b8f5015439eb3587";
+self.__TILE_CODE_HASH = "60156219fc756e04";

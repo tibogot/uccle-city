@@ -497,7 +497,11 @@ export function taperSteps(surf) {
  */
 const CURVE_ERR_EDGE = 0.03;       // m: the same for the outer edges (fronts of gardens, walls: seen from afar)
 const CURVE_ERR = 0.015;           // m: chord error allowed on a refined curve (round 3: by error, not by angle)
-const SUBCURVE_OLD = typeof location !== "undefined" && /[?&]subcurve=old(&|$)/.test(location.search);
+// (claude/kerbs round 8: OPT-IN ?subcurve=1. On the ramps from claude/facades5's gardens (963 on 86 tiles) the sub-edge pass
+// moved twice what it fixed: parked cars differ from the foundation in 35 tiles (+509 / -482) with it, 17 (+281 / -277)
+// without; raster none -> sidewalk 1,491 vs 323 cells, sidewalk -> roadway 1,260 vs 54. On the round-5 ramps it had fixed D6
+// Rue Engeland, which the new drives no longer reach)
+const SUBCURVE_OLD = !(typeof location !== "undefined" && /[?&]subcurve=1(&|$)/.test(location.search));
 export function smoothCurves(surf) {
   if (surf._curved) return surf._curved;
   const key = (p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;

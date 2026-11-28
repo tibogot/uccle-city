@@ -96,3 +96,12 @@ Residuals at round 7 (to re-measure on the gardens of claude/facades5, which dro
 6 stale (C8 Rue Molensteen 4 turns 23 m: only with the round-6 sub-edges, 85 vs 79 parked cars there; E9 / C3 / H7 /
 I6 / H10 / I3 / K9 1-5.5 m shifts), roads slalomM 4,571 (E8 Cueillette +14 / Arbrisseau +9, G6 +9, C3 +6, H7 +3,
 I3 -7, G7 -3).
+
+Round 8 (claude/kerbs, 2026-11-28): the ramps rebuilt from claude/facades5's gardens (rule garage-needs-drive: 2,937 ->
+1,872 drives): `--drives-only` on the committed foundation surfaces cut 963 ramps on 86 tiles (969 drives); garagedrive K
+5 (ceiling 6 -> 5). The round-6 sub-edges are OPT-IN now (`?subcurve=1`): on these ramps they changed the parked cars of
+35 tiles (+509 / -482) against 17 (+281 / -277) without, and brought the C8 Rue Molensteen turns. Left, registered with
+their points in the rows: streetlanes carriage 105 / kerb 369 m (5 new, 6 stale: H10, C3 x2, H7, I3; H7 / C3 / G5 shrank
+or went), streetslivers N 2,580 (fewer ramps, fewer buried pieces dropped), moverground parked 129 (a D5 slot beside a
+garden drive's ramp). The cause of every one: parkPlace.js re-draws a tile's parked cars when one slot changes (the
+occupancy hash's running count `k`); a position-only hash is the follow-up (it re-draws every parked car once).
