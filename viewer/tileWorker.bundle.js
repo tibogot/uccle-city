@@ -10253,7 +10253,7 @@ function rampKerbPoints(surf) {
     }
     return false;
   };
-  const ins = /* @__PURE__ */ new Map();
+  const ins = /* @__PURE__ */ new Map(), insK = /* @__PURE__ */ new Map(), insAll = ins;
   let n = 0;
   for (const q of surf.surfaces) {
     if (q.c !== 8) continue;
@@ -10274,14 +10274,16 @@ function rampKerbPoints(surf) {
         if (target > acc + 0.05 && target < acc + l - 0.05) {
           const t = (target - acc) / l, p = [Math.round((a[0] + (b[0] - a[0]) * t) * 100) / 100, Math.round((a[1] + (b[1] - a[1]) * t) * 100) / 100];
           const k1 = `${key(a)}|${key(b)}`, k2 = `${key(b)}|${key(a)}`;
-          if (ins.has(k2)) {
-            ins.get(k2).push(p);
-            ins.get(k2).sort((u, v) => D(b, u) - D(b, v));
-          } else {
-            const lst = ins.get(k1) || [];
-            lst.push(p);
-            lst.sort((u, v) => D(a, u) - D(a, v));
-            ins.set(k1, lst);
+          for (const M2 of q.drive && !SUBCURVE_OLD ? [ins] : [ins, insK]) {
+            if (M2.has(k2)) {
+              M2.get(k2).push(p);
+              M2.get(k2).sort((u, v) => D(b, u) - D(b, v));
+            } else {
+              const lst = M2.get(k1) || [];
+              lst.push(p);
+              lst.sort((u, v) => D(a, u) - D(a, v));
+              M2.set(k1, lst);
+            }
           }
           n++;
           break;
@@ -10290,25 +10292,25 @@ function rampKerbPoints(surf) {
       }
     }
   }
-  const refine = (r, closed) => {
+  const refine = (r, closed, ins2 = insAll) => {
     const out = [];
     for (let i = 0; i < r.length; i++) {
       out.push(r[i]);
       if (!closed && i === r.length - 1) break;
       const a = r[i], b = r[(i + 1) % r.length];
-      const f = ins.get(`${key(a)}|${key(b)}`);
+      const f = ins2.get(`${key(a)}|${key(b)}`);
       if (f) {
         for (const p of f) out.push([p[0], p[1]]);
         continue;
       }
-      const g = ins.get(`${key(b)}|${key(a)}`);
+      const g = ins2.get(`${key(b)}|${key(a)}`);
       if (g) for (let j = g.length - 1; j >= 0; j--) out.push([g[j][0], g[j][1]]);
     }
     return out;
   };
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
-    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
+    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false, insK));
   }
   surf._rampPts = { points: n };
   return surf._rampPts;
@@ -25172,4 +25174,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "b74716f107d73241";
+self.__TILE_CODE_HASH = "bfe62152cae2d4e3";

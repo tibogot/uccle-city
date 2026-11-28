@@ -82,3 +82,17 @@ as do E4 / J4 / K8 / B4. NOT fixed by it: the holes where a narrow sidewalk is c
 there the back edge's spline bows up to 1.16 m over a 25 m chord into a piece 0.5 m wide whose other side is a straight
 chord, so the piece's ring crosses itself and draws nothing; inside the uncut sidewalk the same bow folded within one
 large ring and the half-cell clip still covered it.
+
+Round 7 (claude/kerbs, 2026-11-28). The "holes" are not holes: of the 381 cells HEAD paints sidewalk and the drives
+data paints nothing (B4 256, F9 56, C3 69), 374 lie outside EVERY prepared sidewalk / ramp ring in HEAD too (a census of
+each cell's centre against the refined rings). HEAD painted them through the half-cell clip of a large concave ring
+(viewer/surfaces.js prepareSurfaces: clipHalfCell + earcut "keep what earcut made" spills over concave corners); the
+smaller cut pieces spill less. The B4 Rue Jean d'Osta strip is a fold HEAD already had (the back edge's spline bows
+1.16 m over a 0.5 m strip) that the spill masked. A "narrow remnant goes to the ramp" rule does not reach them (the B4
+strip is 50 m from its 1 m2 ramp) and was not added; a fallback to the surveyed ring for a refined ring that crosses
+itself was tried and withdrawn (B4 256 -> 403 cells, the bows lost along the whole ring). Also: a garden drive's ramp no
+longer puts its wing points into the kerb LINES (rampKerbPoints insK: UrbIS ramps only), as before round 6.
+Residuals at round 7 (to re-measure on the gardens of claude/facades5, which drop ~1,000 drives): streetlanes 12 new /
+6 stale (C8 Rue Molensteen 4 turns 23 m: only with the round-6 sub-edges, 85 vs 79 parked cars there; E9 / C3 / H7 /
+I6 / H10 / I3 / K9 1-5.5 m shifts), roads slalomM 4,571 (E8 Cueillette +14 / Arbrisseau +9, G6 +9, C3 +6, H7 +3,
+I3 -7, G7 -3).

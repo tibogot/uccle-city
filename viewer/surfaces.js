@@ -651,7 +651,7 @@ export function rampKerbPoints(surf) {
       }
   }
   const onKerb = (p) => { const c = kcell.get(Math.floor(p[0] / KB) * 100003 + Math.floor(p[1] / KB)); if (c) for (let k = 0; k < c.length; k += 2) if (segD2(p, c[k], c[k + 1]) < 0.05) return true; return false; };
-  const ins = new Map();
+  const ins = new Map(), insK = new Map(), insAll = ins;   // (insK: the wing points the kerb LINES take: UrbIS ramps only)
   let n = 0;
   for (const q of surf.surfaces) {
     if (q.c !== 8) continue;
@@ -670,8 +670,10 @@ export function rampKerbPoints(surf) {
         if (target > acc + 0.05 && target < acc + l - 0.05) {
           const t = (target - acc) / l, p = [Math.round((a[0] + (b[0] - a[0]) * t) * 100) / 100, Math.round((a[1] + (b[1] - a[1]) * t) * 100) / 100];
           const k1 = `${key(a)}|${key(b)}`, k2 = `${key(b)}|${key(a)}`;
-          if (ins.has(k2)) { ins.get(k2).push(p); ins.get(k2).sort((u, v) => D(b, u) - D(b, v)); }
-          else { const lst = ins.get(k1) || []; lst.push(p); lst.sort((u, v) => D(a, u) - D(a, v)); ins.set(k1, lst); }
+          for (const M of q.drive && !SUBCURVE_OLD ? [ins] : [ins, insK]) {
+            if (M.has(k2)) { M.get(k2).push(p); M.get(k2).sort((u, v) => D(b, u) - D(b, v)); }
+            else { const lst = M.get(k1) || []; lst.push(p); lst.sort((u, v) => D(a, u) - D(a, v)); M.set(k1, lst); }
+          }
           n++;
           break;
         }
@@ -679,7 +681,7 @@ export function rampKerbPoints(surf) {
       }
     }
   }
-  const refine = (r, closed) => {
+  const refine = (r, closed, ins = insAll) => {
     const out = [];
     for (let i = 0; i < r.length; i++) {
       out.push(r[i]);
@@ -694,7 +696,11 @@ export function rampKerbPoints(surf) {
   };
   if (ins.size) {
     for (const q of surf.surfaces) q.rings = q.rings.map((r) => refine(r, true));
-    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false));
+    // (claude/kerbs round 7: a garden drive's wing points go into the rings only, not into the kerb lines. With its kerb
+    // edge on the refined curve (smoothCurves sub-edges) its 1 cm-rounded wing points matched the kerb's own pieces and
+    // put 5 mm kinks into the kerb lines: C8 Rue Molensteen's junction turns, judged against them, read 23 m outside
+    // (row streetlanes); before round 6 they never reached a kerb line (the chord matched none). The UrbIS ramps: as before)
+    if (surf.kerbs) surf.kerbs = surf.kerbs.map((l) => refine(l, false, insK));
   }
   surf._rampPts = { points: n };
   return surf._rampPts;
