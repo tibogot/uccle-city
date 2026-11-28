@@ -666,3 +666,54 @@ Cycles checker + grazing-light renders).
 - The fold detail is procedural (scripted shapes + baked relief), not a cloth sim. A real sim bake (high -> low normal
   map) is the next step, then the shirt's live sim (the hem band is its own loop for it).
 - The shorts' cuff is still low-poly in a close-up (the shorts mesh is MPFB's, decimated); the tongue got 9 x 13 vertices.
+
+## Phase 8: the back (2026-11-28, branch claude/kidposture)
+The owner, kid A next to the BMX: "his back is not so good, he looks like he has a bump on his back, something that
+makes him stand weird and not natural" (the bump at the upper back). `?kidback=old` (features.js) brings it back.
+
+### Root cause (measured, rule kid-back-natural)
+tools/kid/kidBack.mjs `backProfile` measures the CPU-skinned LOD0 in the trunk's own frame (up = pelvis -> neck_01) along
+the back's middle line: **hump** = the bulge behind the line from spine_01's height to neck_01's, **headFwd** = the back of
+the head in front of the upper back's rearmost point.
+
+| | hump | headFwd |
+|---|---|---|
+| kid A bind shape | 3.4 cm | 2.1 cm |
+| kid A Idle / Walk / Sit / Push, before | 5.0 / 4.9 / 5.2 / 5.0 | 6.0 / 5.9 / 5.6 / 2.4 |
+| the old kid, Idle | 1.2 | 3.2 |
+| UAL mannequin, Idle (x 0.82 to his size) | 2.5 | 4.4 |
+| kid A after | 3.8 / 3.8 / 4.0 / 4.2 | 2.2 / 2.1 / 1.8 / -1.2 |
+
+- **The pose (the cause).** Every UAL clip flexes spine_02 and spine_03 ~10-11 deg each and drops the head 11-16 deg (the
+  mannequin's relaxed slouch). Putting spine_02 + spine_03 back at rest in the Idle takes the hump to 3.7 and the head
+  to 0. Kid A's rest matches the mannequin bone by bone (phase 4), so the slouch came across whole; phase 4's posture
+  row compared him with the mannequin, so it passed it. His MPFB back bulges about twice the mannequin's per degree
+  (+0.8 vs +0.4 cm per 10 deg at spine_03, scaled).
+- **Not the jacket**: round 2, round 1 and the old look (`?kidlook=r1` / `old`) give the same back profile within 2 mm.
+- **Not the weights**: the upper back is ~90 % spine_03 from the shoulder blades to the collar (the mannequin blends
+  spine_02 / spine_03 / neck_01 / Head over ~25 cm); a re-blend like the mannequin's changed the hump by < 1 mm. Tried
+  and dropped.
+
+### The fix
+viewer/kid/kidBack.js `BACK_POSE` = { spine_02: 6, spine_03: 8, Head: -3 } deg: an extension about the body's lateral
+axis in each bone's own frame, post-multiplied on every clip frame, once at load (`applyKidBack`, from
+characterModel.js loadLoco for kid A and its r1 mesh). The clips' motion is kept. The gaze: 11 -> 1 deg down in the Idle,
+16 -> 5 in the walk. No mesh, texture, tri or draw change; nothing per frame.
+The rider (riderIK: bind pose + its own bend) is unchanged: seated 2.0 cm, standing 2.0, air 2.0; crouched over the bars
+(grind 4.8, wobble 5.0, manual 3.9) the back rounds as in photos of riders. A wider bend spread (more at spine_01) took the
+grind to 4.1 but the seated back to 3.1 and the sprint's torso out of the photo range: not taken.
+
+### Checks (gate row `kida`, 48 checks)
+- "the back (standing, walking, sitting, pushing)": hump <= 4.4 cm, head <= 4 cm in front, over Idle x2, IdleFoldArms,
+  IdleTalk, Walk x2, StairsUp, Sit, Push. Before: FAIL (5.2 cm, 6.6 cm; `KIDBACK=old`).
+- "the back on the BMX": seated / standing / air <= 3 cm, every mode <= 5.2 cm.
+- The poke-through, closed-shell, posture, deformation and rider rows all pass unchanged.
+
+Shots (outside git): `C:\Users\tibog\Downloads\uccle-jobs\kidposture_shots\`: `cmp_side_idle.png` and
+`cmp_q34back_idle.png` (the bike lab, old | new), `mesh_side_before_after.png` / `mesh_q34b_before_after.png` (the
+CPU-skinned mesh, Idle / Walk / Sit / Push), `ride_sheet_new.png` (seated, standing, grind side and 3/4 back).
+
+### Also: the grind HUD hint (rule hud-keys-from-menu)
+The hint read "Z feeble · X smith" on an AZERTY while the controls menu read W: its first text was a QWERTY string, replaced
+once at the first grind. It is now debug/bikeControls.js `grindHelpText()` (the menu's lookup), set at load and re-set on
+`onKeyCaps` (the layout map arriving, a remap, a reset). Row `bikespot` checks it with an AZERTY map and a remap.
