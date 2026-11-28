@@ -105,6 +105,7 @@ const near = (x, z, list, d) => list.some((q) => Math.hypot((q.x ?? q[0]) - x, (
 const inside = (x, z, m) => { const t = tileAt(x, z); return t ? t.driven.inside(x, z, m) : true; };
 const ground = (x, z) => tileAt(x, z)?.hm.ground(x, z) ?? NaN;
 const liftAt = (x, z) => tileAt(x, z)?.fit?.lift(x, z) ?? 0;
+const classAtXZ = (x, z) => tileAt(x, z)?.fit?.classAt(x, z) ?? -1;
 const onTrack = (x, z, r = 1.5) => TRAM_LINES.some((l) => dLine(x, z, l) < r);
 const wallD = (x, z, r = 3) => { let d = Infinity; for (const ring of BLD) { if (Math.abs(ring[0][0] - x) > 80 || Math.abs(ring[0][1] - z) > 80) continue; d = Math.min(d, dRing(x, z, ring)); if (d <= 0) return 0; } return d; };
 const pathD = (x, z) => { let d = Infinity; for (const l of PATHS) { if (Math.abs(l[0][0] - x) > 200 && Math.abs(l[l.length - 1][0] - x) > 200) continue; d = Math.min(d, dLine(x, z, l)); } return d; };
@@ -114,6 +115,8 @@ export function poleBlocked(x, z, taken = []) {
   if (!tileAt(x, z)) return "outside the tiles";
   if (inside(x, z, P.poleRoad)) return "carriageway / parking";
   if (!(liftAt(x, z) > 0)) return "not on a measured sidewalk";
+  // (claude/kerbs, rule drive-drops-kerb: a dropped kerb is a drive's or a crossing's way in: no pole on it)
+  if (classAtXZ(x, z) === 8) return "a dropped kerb (a drive / crossing ramp)";
   if (pathD(x, z) < P.carBody) return "a traffic lane / turn";
   if (onTrack(x, z, P.tram)) return "a tram track";
   if (CROSS.some((r) => dRing(x, z, r) < P.crossing)) return "a zebra crossing";

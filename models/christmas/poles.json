@@ -153,12 +153,12 @@
    },
    "b": {
     "kind": "pole",
-    "x": 1278.064,
-    "z": 586.083,
+    "x": 1277.89,
+    "z": 586.443,
     "h": 6.6
    },
-   "width": 21.37,
-   "sag": 0.73,
+   "width": 21.77,
+   "sag": 0.74,
    "motif": true,
    "tram": false,
    "clear": 5.87
@@ -189,8 +189,8 @@
    "street": "Place de Saint-Job",
    "a": {
     "kind": "pole",
-    "x": 1233.019,
-    "z": 530.59,
+    "x": 1233.327,
+    "z": 530.335,
     "h": 5.5
    },
    "b": {
@@ -199,11 +199,11 @@
     "z": 533.449,
     "h": 5.5
    },
-   "width": 10.13,
-   "sag": 0.5,
+   "width": 10.5,
+   "sag": 0.51,
    "motif": false,
    "tram": false,
-   "clear": 5.01
+   "clear": 5.03
   },
   {
    "id": "pg7",
@@ -341,8 +341,9 @@
   },
   "rejected": {
    "a wall garland there": 16,
-   "no pole spot (a traffic lane / turn)": 10,
+   "no pole spot (a traffic lane / turn)": 9,
    "no pole spot (a bollard)": 1,
+   "no pole spot (a dropped kerb (a drive / crossing ramp))": 1,
    "a lamp hook over a tram line": 1,
    "width": 1,
    "no kerb within 16 m": 3,
