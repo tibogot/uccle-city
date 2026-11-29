@@ -36,6 +36,7 @@ const t0 = M.indexOf("const teleport = async (o) => {"), t1 = M.indexOf("const t
 const TP = t0 >= 0 && t1 > t0 ? M.slice(t0, t1) : "";
 const iArea = TP.indexOf("r.ready = await areaReady("), iCol = TP.indexOf("await third.collidersNear(P.x, P.z, 150);"), iSettle = TP.indexOf("await settleThird(P.x, P.z, third.tp.ctl.yaw);"), iClose = TP.indexOf("finally { await playLoader.close(); }");
 ok(iArea > 0 && iCol > iArea && iSettle > iCol && iClose > iSettle, "teleport: area hold -> collidersNear -> stand the character again -> the loader closes (no pop after the cover lifts)");
+ok(/const P = SPAWNBOOT && r\.mode === "third" && third \? \{ \.\.\.getPlayer\(\), x: third\.tp\.ctl\.pos\[0\], z: third\.tp\.ctl\.pos\[2\]/.test(TP) && iArea > TP.indexOf("x: third.tp.ctl.pos[0]"), "teleport: the hold's point for a third-person arrival is the controller's position (a character booted lazily this moment has drawn no frame: tp.x / z read 0, 0 and the hold waited round the map's origin)");
 ok(/if \(SPAWNBOOT && r\.mode === "third" && third\?\.collidersNear\)/.test(TP), "teleport: the colliders wait applies to every third-person arrival under the loader (?spawnboot=old: as before)");
 ok(!/DynamicDrawUsage/.test(H), "no DynamicDrawUsage in cityHook.js");
 ok(!/new THREE\.\w*Light\(/.test(H), "cityHook.js creates no light");

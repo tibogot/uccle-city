@@ -2662,7 +2662,10 @@ async function main() {
       const r = await teleportNow(o);
       (globalThis.__gameTimes ||= []).push(["teleportNow", Math.round(performance.now() - tq), r.tileMs]);   // (claude/nightload debug)
       await o.after?.(r);                                  // (the dev panel's Go to: its camera, set before the area check)
-      const P = getPlayer();
+      // (claude/policespawn) a character booted lazily this very moment has drawn no frame yet: getPlayer's third.tp.x / z
+      // (the interpolated sample, set in its update) still read 0, 0, and the hold waited for the ring round the map's
+      // origin instead of the spawn (and collidersNear there, to its limit): take the controller's own position
+      const P = SPAWNBOOT && r.mode === "third" && third ? { ...getPlayer(), x: third.tp.ctl.pos[0], z: third.tp.ctl.pos[2], mode: "third" } : getPlayer();
       // (an orbit / aerial view sees past the street: the ring's full tiles within 550 m, not 300)
       r.ready = await areaReady({ x: P.x, z: P.z, label, near: P.mode === "orbit" || P.mode === "fly" ? 550 : 300 });
       // (claude/policespawn) third person: the character's colliders round the spawn are in before the loader lifts

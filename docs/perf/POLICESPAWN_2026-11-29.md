@@ -73,3 +73,18 @@ cache hits, little main-thread work, yet 8-25 s each wall clock. Find what each 
 `+ tile` (the per-tile fetches started in loadTile: street life worker, gardens, plants, ivy, stops, furniture, street
 kit, fuel, two-wheelers, the ortho; the hold's 3-at-a-time limit; the throttled main loop) with a per-step timeline of
 one slow ring tile.
+
+## Correction (functional check, 2026-11-29 later)
+
+A get-out / walk / get-in check found a bug in the NEW path as timed above: the character is booted lazily and
+teleported in the same moment, so it has drawn no frame and `getPlayer()` reads its interpolated sample (`tp.x / z`)
+as 0, 0. The teleport's area hold therefore waited for the ring round the map's origin (G3-G5 appear in the NEW runs'
+tile lists), and collidersNear(0, 0) sat at its 30 s limit (the two "hero wait" runs: that was this, not the
+landmarks). Fixed: the hold's point for a third-person arrival is the controller's own position (main.js teleport,
+gate line in spawnBootCheck.mjs). So the NEW area-hold / spawn-total / cover-to-play numbers above are NOT valid; only
+the boot times (0.07-1.3 s vs 10.9-13.8 s) are. A re-timed A/B is still to do.
+
+Functional check after the fix (one load each, same scripted walk, machine very loaded: play at 107-116 s): out of the
+car at once after play (4 spawn tiles built, the rest building), 35 m across the yard, a strafe, 46 m back until stopped
+at the same wall / corner as ?spawnboot=old (-493.6, -375.7), no fall-through, no airborne glitch, steps of <= 0.5 m per
+0.25 s on the kerbs / slopes, back in the car with E: NEW and ?spawnboot=old behave the same.
