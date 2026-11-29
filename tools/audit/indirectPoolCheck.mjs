@@ -155,7 +155,8 @@ function invariants(P, tag) {
 
 // ------------------------------------------------------------------ 4. text
 {
-  const EXC = ["viewer/foliage/grass.js", "viewer/grass/grass.js", "viewer/foliage/plants.js", "viewer/birds/skyFlocks.js"];   // GPU-written args (compute atomics)
+  // GPU-written args (compute atomics); claude/leaves: the autumn leaves' one draw, its count appended by the leaves' compute passes
+  const EXC = ["viewer/foliage/grass.js", "viewer/grass/grass.js", "viewer/foliage/plants.js", "viewer/birds/skyFlocks.js", "viewer/leaves/leafSystem.js"];
   const OLD = ["viewer/multiDraw.js", "viewer/cellCull.js"];                                                                // ?indpool=old branches only
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); } else if (/\.m?js$/.test(e.name) && !/bundle\.js$/.test(e.name)) files.push(p); } };

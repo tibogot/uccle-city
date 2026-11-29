@@ -1,0 +1,70 @@
+# Autumn leaves with physics (claude/leaves, round 1, 2026-11-29)
+
+The owner's request (2026-11-17, again 2026-11-24; plan 8j in docs/TODO.md): leaves falling from the real trees near
+the camera, leaves lying where real leaves gather, and leaf piles the walker, the cars, the BMX and the falcon kick up.
+Rules: `autumn-leaves`, `leaves-agree-trees`; gate row `leaves` (tools/audit/leavesCheck.mjs).
+
+## Switches
+
+| URL | what |
+|---|---|
+| (none) | by date: on 1 October - 31 December, Brussels calendar (`viewer/leaves/leafSeason.js`) |
+| `?leaves=1` / `?leaves=0` | always on / off (outside the season `?leaves=1` lives on 1 November unless `?day=`) |
+| `?day=<1-365>` | the calendar day (colour, fall, litter, age; December = bare crowns: nothing falls) |
+| quick mode | `&with=leaves` (brings the weather: the leaves lie on its overhead map) |
+| bike lab | `debug/bikeLab.html` (the BMX spot) and `?lab=old` both have piles; `?leaves=0` none |
+
+## How it works
+
+- **One system, one draw** (`viewer/leaves/leafSystem.js`). Three pools in ONE storage buffer of leaf states (4 vec4 a
+  leaf): the ground (a toroidal world grid of 0.5 m cells, +-28 m round the camera, 8 candidates a cell: 100,352 slots),
+  16 piles x 384 leaves, 3,072 falling leaves. One compute pass a pool appends every leaf that shows (distance fade,
+  frustum) to a draw list and counts it with an atomic into ONE indirect draw (4 triangles a leaf, cap 40,000 leaves).
+  No CPU per leaf: the CPU writes the camera, <= 12 movers, <= 48 crowns and <= 16 piles as uniforms.
+- **The leaf field** (`leafFieldCore.js`, in `leafFieldWorker.js` after each bake of the weather's overhead map): ground
+  = cells at the terrain's level (roofs, car tops, copings and indoors never get leaves); more at a step's foot (the
+  gutter, along kerbs, walls, trunks: exact distance, blurred, read bilinear: no stair-steps), more under crowns, few on
+  the carriageway (swept), fewer far from trees, none on banks steeper than ~30 deg; patches by a world-anchored noise.
+  Piles: one candidate a 7 m world cell at the best gutter / under-crown spot (stable: world hashes), + scripted spots
+  (`data/leaves/piles.json`, empty in round 1). The weather bakes its map for the leaves in clear weather too (every 30 s
+  when only the leaves need it; the weather's own 12 s otherwise).
+- **Species** (`leafSpecies.js`): plane, maple, horse chestnut, oak, beech (+ hornbeam), lime (+ the small-leaved street
+  trees), copper beech. `data/leaves/leaf_species.json` (`node tools/leaves/buildLeafSpecies.mjs`): 1,588 live trees of
+  the Bruxelles Mobilite street-tree inventory (CC0) + 216 OSM trees with a genus (ODbL); a LiDAR crown takes the labelled
+  tree within 4.5 m, else Uccle's mix by a stable hash. Ground leaves take the nearest crown's species (20 % mixed).
+- **The atlas** (`textures/leaves/leaf_atlas.png`, `node tools/leaves/makeLeafAtlas.mjs [--preview out.png]`): eight leaf
+  shapes drawn by script (lobes, teeth, notches, midribs, secondary veins, areoles), data channels: R detail, G the
+  browning order (margins, tip, leaf-miner blotches first), B veins, A shape. Colour in the shader: the species' green ->
+  its two autumn colours (per leaf) by the date, browning from the atlas order with the litter's age.
+- **Physics.** The disturbance field (`leafPush.js`: 48 m, 0.5 m cells, toroidal, a kick that fades in ~0.12 s and a dent
+  that settles in ~40 s) is stamped by the movers (`cityLeaves.js feedMovers`): the player's car / two-wheeler (two axles
+  + a wake behind it), the walker, the third-person character, the 25 m nearest traffic cars, the player's falcon below
+  3.5 m (an outward + upward downwash). A kicked leaf flies with the push's velocity + a lift, drags toward the wind, falls
+  at its species' terminal speed, flutters (a swing across its heading, glide pauses), tumbles with the kick's energy,
+  lands, lies where it fell, and after ~1 minute shrinks back home (the pile re-forms while its dent settles).
+- **Motion vectors**: each drawn leaf carries last frame's pose (`setMotionDelta`, docs/UPSCALE.md "Moving objects").
+- **Far** (past the cards, 19-27 m): the ground families' weather layer has a texture-free litter splat
+  (`cityWeatherize.js litterOn`) behind its own uniform (`leaves/leafLook.js`), faint near the camera.
+- **Snow / Christmas**: in December the crowns are bare (season mode) and nothing falls; the ground keeps old brown
+  litter; on the snow days the snow cover hides the ground leaves, piles and splat.
+
+## Costs (structural; no timing taken: the owner was present, the laptop GPU runs hot)
+
+- Draws: 1 in the main pass, 0 in the shadow pass (castShadow off), 0 new lights.
+- Triangles: 4 a leaf; 6-15 k leaves drawn at street views (24-60 k triangles), cap 40 k leaves (160 k triangles).
+- Compute: 5-6 dispatches a frame (push field 9,216 cells, ground 100,352, piles 6,144, falling 3,072, reset / clamp).
+  Nothing runs with the camera > 45 m over its ground (the overview, the falcon high up).
+- Memory: states 7.0 MB (109,568 slots), draw list 3.2 MB, push field 0.3 MB, field texture 256 KB, atlas 2.8 MB with mips.
+- CPU: the field worker ~150-300 ms off the main thread a bake (every 30 s, or when the camera has moved ~14 m); the
+  main thread samples the terrain under the window (65 x 65) and the crowns twice a second.
+
+## Round 2 (left)
+
+- Falling-leaf crowns: the trees themselves stay summer-green in October / November (the city's season mode has only
+  July and winter): an autumn-tinted crown look (the trees' own uniforms) would match the falling colours.
+- Fast-spinning kicked leaves still smear a little under the TAAU at 0.75 render scale (crisp at native).
+- Scripted piles at Wolvendael / park edges (`data/leaves/piles.json` is ready, empty); falling leaves in the bike spot
+  from its own trees; leaves on parked cars / roofs (the falling ones do land there).
+- A wind gust that lifts the litter on its own (the push field from the wind); the leaf rustle sound (hook only, never
+  unmuted in tests).
+- A timing run with tools/perf/gpuWatch.mjs when the owner is away.

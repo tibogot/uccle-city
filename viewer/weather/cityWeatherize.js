@@ -19,12 +19,13 @@
 //     the normal needs (puddles, snow, glass beads).
 import * as THREE from "three/webgpu";
 import { Fn, If, float, vec2, vec3, vec4, mix, smoothstep, clamp, max, min, floor, fract, abs, sqrt, dot, length, normalize, select,
-  positionWorld, positionView, normalWorldGeometry, normalViewGeometry, materialNormal, cameraViewMatrix, fwidth } from "three/tsl";
+  positionWorld, positionView, normalWorldGeometry, normalViewGeometry, materialNormal, cameraViewMatrix, fwidth, cameraPosition } from "three/tsl";
 import { wx } from "./weatherState.js";
 import { season } from "../seasons/season.js";
 import { hash2D, noise2D } from "../tslkit.js";
 import { rippleSlope, glint, snowMask, snowMaskFast, SNOW_ALBEDO, wxLook } from "./surfaceWeather.js";
 import { snowNoise, SNOW_FAST as FAST } from "./snowNoise.js";
+import { leafLook, LEAVES_ON } from "../leaves/leafLook.js";      // claude/leaves: the far leaf splat on the ground families
 const LIN_OLD = /[?&]snowlin=old(&|$)/.test(location.search);    // (snowfast without the filtered exposure fetch: A/B)
 const SHARE_OLD = /[?&]snowshare=old(&|$)/.test(location.search);   // (snowfast without the colour -> normal share: A/B)
 // (claude/xmaslive, rule snow-exposure-per-cell, ?snowexp=old = before) the exposure under eaves / overhangs / facade
@@ -344,6 +345,24 @@ function graph(I, o, wantNormal) {
 
 const asNode = (v, d) => (v == null ? float(d) : v.isNode ? v : float(v));
 
+/** (claude/leaves, docs/LEAVES.md, rule autumn-leaves) the ground's leaf splat: patches of the leaves' mean colour on
+ *  the flat ground (fewer on a carriageway), faint near the camera (the leaf cards lie there), full past ~24 m where
+ *  the cards have dithered out. ALU only (value noise), behind its own uniform branch: no texture, no cost outside
+ *  the season (uLitter = 0) */
+function litterOn(c, P, Nw, road) {
+  const horiz = smoothstep(0.78, 0.95, Nw.y);
+  const fw = fwidth(P.x).add(fwidth(P.z)).mul(0.5).add(0.0002);
+  const n1 = noise2D(P.xz.mul(0.37)), n2 = noise2D(P.xz.mul(1.3).add(3.1)), n3 = noise2D(P.xz.mul(5.7).add(7.3));
+  const fine = float(1).sub(smoothstep(0.02, 0.08, fw));            // the leaf-sized octave only where it is over a pixel
+  const dens = leafLook.uLitter.mul(road ? 0.32 : 1).mul(n1.mul(0.8).add(0.25));
+  const edge = fw.mul(6).add(0.06);
+  const cover = smoothstep(float(0.62).sub(edge), float(0.62).add(edge), dens.mul(0.85).add(n2.mul(0.3)).add(n3.sub(0.5).mul(0.25).mul(fine))).mul(horiz);
+  const near = smoothstep(14, 30, length(P.sub(cameraPosition))).mul(0.65).add(0.3);
+  const fresh = mix(vec3(0.36, 0.2, 0.055), vec3(0.3, 0.12, 0.04), n2);
+  const leafC = mix(fresh, vec3(0.2, 0.12, 0.06), leafLook.uAge.mul(0.8)).mul(n3.mul(0.35).mul(fine).add(0.85));
+  return mix(c, leafC, cover.mul(near).mul(0.8));
+}
+
 /**
  * Weatherize a city material (gated). opts: porosity (number | node), puddles, puddleBias (node), streaks,
  * streakMask (node), glass, glassMask (node), beads, slush, road, edge (node), frost, snow (false = none), snowMask
@@ -385,6 +404,8 @@ export function wxMat(m, o = {}) {
       const tc = vec3(g.col).toVar(), tr = float(g.rough).toVar(), tm = float(g.metal).toVar();
       c.assign(tc); rV.assign(tr); mV.assign(tm);
     });
+    // (claude/leaves) the far leaf splat on the ground families (o.map), under the snow (uLitter is 0 on a snow day)
+    if (o.map && LEAVES_ON && o.litter !== false) If(leafLook.uLitter.greaterThan(0.002), () => { const lc = vec3(litterOn(c, I.P, I.Nw, !!o.road)).toVar(); c.assign(lc); });
     return hasAlpha ? vec4(c, c4.w) : c;
   })();
   m.roughnessNode = rV;

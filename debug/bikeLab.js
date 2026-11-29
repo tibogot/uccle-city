@@ -554,6 +554,30 @@ let hi = 0;
 
 window.__bike = { get state() { return s; }, ORB, orbitToggle, orbitPreset, get look() { return look; }, BIKE, BIKE_PARK, SURFACES, env, chase, place, P, K, mount, RIDE, MOUNT, PARK, PARK_SPOTS, keys: null };
 
+// ---------------------------------------------------------------- autumn leaves (claude/leaves, docs/LEAVES.md): leaf piles to
+// ride / walk through (viewer/leaves/labLeaves.js: the city's leaf system on the lab's ground); ?leaves=0: none
+let leaves = null;
+if (qs.get("leaves") !== "0") import("../viewer/leaves/labLeaves.js").then((m) => { leaves = m.createLabLeaves({ renderer, scene, height: (x, z) => W.height(x, z) }); window.__bike.leaves = leaves; }).catch((e) => console.warn("leaves:", e));
+const leafPrev = { x: 0, z: 0 };
+/** the bike's wheels and the kid's feet -> the leaves' disturbance field */
+function leafMovers(onFoot, dt) {
+  const mv = [];
+  if (!onFoot) {
+    const sh = Math.sin(s.heading), ch = Math.cos(s.heading), k = dt > 0 ? 1 / dt : 0;
+    const vx = (s.x - leafPrev.x) * k, vz = (s.z - leafPrev.z) * k, ok = Math.hypot(vx, vz) < 30;
+    for (const [f, w] of [[0.5, 0], [-0.5, 1]]) {
+      const x = s.x + sh * f, z = s.z + ch * f, gy = W.height(x, z);
+      mv.push({ x, y: s.contact?.[w] ? gy : gy + 1, z, r: 0.6, vx: ok ? vx : 0, vz: ok ? vz : 0, strength: 1, ground: gy, dent: 0.85, lift: ok ? Math.min(1.6, Math.hypot(vx, vz) * 0.1) : 0 });
+    }
+    leafPrev.x = s.x; leafPrev.z = s.z;
+  } else if (K.tp) {
+    const x = K.tp.x, z = K.tp.z, gy = W.height(x, z), k = dt > 0 ? 1 / dt : 0;
+    mv.push({ x, y: K.tp.y ?? gy, z, r: 0.45, vx: (x - leafPrev.x) * k, vz: (z - leafPrev.z) * k, strength: 0.95, ground: gy, dent: 0.75 });
+    leafPrev.x = x; leafPrev.z = z;
+  }
+  return mv;
+}
+
 // ---------------------------------------------------------------- loop
 const pose = {};
 // (both brakes: the bike held still - S alone at a stop would walk it back, bikePhysics backMode)
@@ -629,6 +653,7 @@ renderer.setAnimationLoop(() => {
   if (KCs.api?.active) KCs.api.update(dt, camera);
   if (K.on) K.kid.autoLod(camera.position.distanceTo(K.tp.body.root.position));
   const fx = onFoot ? K.tp.x : pose.x, fy = onFoot ? K.tp.y : pose.y, fz = onFoot ? K.tp.z : pose.z;
+  if (leaves) leaves.update(camera, fdt, leafMovers(onFoot, fdt), { x: fx, z: fz });
   if (look) { FOCUS.set(fx, fy, fz); look.update(dt, FOCUS, s); look.render(); }
   else { sun.position.set(fx + 10, fy + 24, fz + 6); sun.target.position.set(fx, fy, fz); renderer.render(scene, camera); }
   if (bannerT > 0 && (bannerT -= dt) <= 0) bannerEl.style.opacity = 0;
