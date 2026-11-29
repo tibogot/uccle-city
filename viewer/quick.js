@@ -10,9 +10,10 @@
 //                                                       at look (h default: 1.5 at street level, else 0); look absent:
 //                                                       30 m north of the camera
 //   &radius=<m>  &with=a,b  &view=walk|third|drive|fly (a mode started at the spot instead of the orbit camera)
-//   &fov=<deg>   &ready=<ms> (the ready check's time limit, default 90000)
+//   &fov=<deg>   &ready=<ms> (the ready check's base limit, default 90000)  &readycap=<ms> (its hard cap, default 240000:
+//                past the base limit the wait goes on only while the build still progresses, viewer/readyWait.js)
 //
-// HOW: this module is main.js's FIRST import (no imports of its own but the places table), so its body runs before any
+// HOW: this module is main.js's FIRST import (no imports of its own but the places table; readyWait.js is loaded later, inside quickReady), so its body runs before any
 // other module of the viewer reads location.search: it rewrites the URL's switches (history.replaceState) into the
 // existing ones (tile, at, cam, view, ring, far, game=0, boothold=old, traffic=0, <landmark>=0, ...). A switch already in
 // the URL is never overwritten (an explicit &traffic=1 wins). main.js then only adds the radius filter to the
@@ -136,7 +137,11 @@ export function quickCamera({ camera, controls, world }) {
  *  camera, controls, fader, loading, jobsLeft, frames, log, lighting } */
 export async function quickReady(host) {
   const { world, manifest, scene, fader, jobsLeft, log } = host;
-  const t0 = performance.now(), maxMs = +(P.get("ready") ?? 90000) || 90000;
+  // (a dynamic import: quick.js's static imports stay the places table only, rule in row snowsched)
+  const { readyWait } = await import("./readyWait.js");
+  const t0 = performance.now();
+  // (rule ready-wait-adaptive) the base limit, then on only while tiles / compiles / fades still progress, up to the cap
+  const wait = readyWait({ baseMs: +(P.get("ready") ?? 90000) || 90000, capMs: +P.get("readycap") || undefined, stallMs: +P.get("readystall") || undefined });
   const built = manifest.tiles.filter((t) => t.status !== "missing");
   const expect = () => {
     const want = built.filter((t) => QUICK.wants(t)).map((t) => t.name);
@@ -150,9 +155,9 @@ export async function quickReady(host) {
     return { want, roots, bridges };
   };
   await host.loading?.catch?.(() => {});
-  let q = 0, placed = false, st = {};
+  let q = 0, placed = false, st = {}, verdict = "wait";
   const found = new Set();
-  while (performance.now() - t0 < maxMs) {
+  for (;;) {
     await new Promise((r) => requestAnimationFrame(() => r()));
     const { want, roots, bridges: wantBridges } = expect();
     const tilesIn = want.filter((n) => world.tiles.some((t) => t.name === n));
@@ -165,15 +170,22 @@ export async function quickReady(host) {
     const ok = tilesIn.length === want.length && !st.fading && !st.jobs && !st.pipes && !missing.length;
     q = ok ? q + 1 : 0;
     if (q >= 10) break;
+    verdict = wait.step(performance.now() - t0, st);
+    if (verdict !== "wait") break;
   }
+  const waitMs = Math.round(performance.now() - t0);
+  // slow: built, but past the base limit (a loaded machine); stuck: why it gave up (no progress for stallMs = a stuck
+  // part of the build; cap = still progressing at the hard cap)
+  const slow = q >= 10 && waitMs > wait.opt.baseMs;
+  if (q < 10) st = { ...st, why: verdict, idleMs: Math.round(wait.idle(performance.now() - t0)) };
   const mem = performance.memory;
   const r = {
-    ms: Math.round(performance.now()), ok: q >= 10, coverMs: Math.round(window.__coverAt ?? 0), waitMs: Math.round(performance.now() - t0),
+    ms: Math.round(performance.now()), ok: q >= 10, slow, coverMs: Math.round(window.__coverAt ?? 0), waitMs, limits: { ...wait.opt },
     tiles: world.tiles.map((t) => t.name), heapMB: mem ? Math.round(mem.usedJSHeapSize / 1048576) : null,
     landmarks: QUICK.landmarks, bridges: st.bridges, with: QUICK.withList, place: QUICK.place, radius: QUICK.radius,
     frames: host.frames(), errors: window.__quickErrors?.length ?? 0, ...(q >= 10 ? {} : { stuck: st }),
   };
   window.__quickReady = r;
-  log(`quick ready: ${r.ms} ms after navigation (cover ${r.coverMs} ms), tiles ${r.tiles.join(" ")}, heap ${r.heapMB} MB${r.ok ? "" : ` (TIME LIMIT: ${JSON.stringify(st)})`}`);
+  log(`quick ready: ${r.ms} ms after navigation (cover ${r.coverMs} ms), tiles ${r.tiles.join(" ")}, heap ${r.heapMB} MB${r.ok ? (slow ? ` (SLOW but progressing: ${waitMs} ms > ${wait.opt.baseMs})` : "") : ` (${verdict === "stuck" ? `STUCK: no progress for ${st.idleMs} ms` : `CAP: still progressing at ${wait.opt.capMs} ms`}: ${JSON.stringify(st)})`}`);
   return r;
 }

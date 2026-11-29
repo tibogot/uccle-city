@@ -20,7 +20,7 @@
   "exposureTol": 0.004,
   "tslTime": 12.5
  },
- "readyLimitMs": 150000,
+ "readyLimitMs": 330000,
  "thresholds": {
   "pixel": 24,
   "pixels": 0.5,

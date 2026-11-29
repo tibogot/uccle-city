@@ -35,6 +35,7 @@ const RISER = 0.17, TREAD = 0.3;   // m: a gate's steps (round 5), from the side
 const STEPS_MIN = 0.12;            // m: a gate opening with a jump over this gets steps (one step from 12 cm; the census flags > 0.3 on the drawn
                                    // ground; the DTM read here runs a little lower: margin)
 const fr = (x) => x - Math.floor(x);
+const WALL_LOOK_OLD = typeof location !== "undefined" && /[?&]walllook=old(&|$)/.test(location.search ?? "");
 // (a grid of segments, each in every 4 m cell its box touches: near(x, z, r) holds every segment within r of the point,
 // and a few more; the wall tests below ran over every edge of the tile: cost)
 function segGrid(C = 4) {
@@ -261,11 +262,7 @@ export function retainingWalls(edges, ground, gardenNear, { slope = 0.6, inTile 
     while (st.length) { const k = st.pop(); for (const id of [wall[k][8], wall[k][9]]) for (const j of adj.get(id)) if (runE[j] < 0) { runE[j] = runs; st.push(j); } }
     runs++;
   }
-  const look = [];
-  for (let r = 0; r < runs; r++) {
-    const e = wall[runE.indexOf(r)], h = fr(Math.sin(e[0] * 12.9898 + e[2] * 78.233) * 43758.5453), h2 = fr(Math.sin(e[0] * 39.346 + e[2] * 11.135) * 24634.6345);
-    look.push(h < STONE_SHARE ? { kind: 5, tone: 0 } : { kind: 4, tone: Math.min(3, Math.floor(h2 * 4)) });
-  }
+  const look = runLooks(wall, runE, runs);
   // 4. geometry: { pos, nrm, uv, idx, kind, tone } for the stone (concrete part) and the lawn (grass part)
   const stone = { pos: [], nrm: [], uv: [], idx: [], kind: [], tone: [], step: [] }, lawn = { pos: [], nrm: [], uv: [], idx: [] };
   // hold: not drawn, for viewer/heightmap.js clampUnder only: the terrain behind the face held at the sidewalk's height
@@ -430,6 +427,25 @@ export function retainingWalls(edges, ground, gardenNear, { slope = 0.6, inTile 
 }
 
 /** append { pos, nrm, uv, idx } to a finished part (viewer/surfaces.js Part.finish layout); extra attributes get `ex` or 0 */
+/** (rule wall-look-stable-key) each run's wall look from a key that does not depend on the order or the splitting of
+ *  its edges: the run's lowest end point (x, then z; the key rounded to the cm). Before (?walllook=old), the run's FIRST edge in
+ *  the list gave the key, so a change anywhere in the sidewalk cut (claude/kerbs' garden-drive cuts) re-ordered the
+ *  edges and re-coloured a wall 100 m away: the Lycee Francais's wall flipped red-brown <-> sand between branches and
+ *  read as tour noise ("lit / dark", docs/TOUR.md lycee-front). */
+export function runLooks(wall, runE, runs, old = WALL_LOOK_OLD) {
+  const key = new Array(runs).fill(null);
+  for (let i = 0; i < wall.length; i++) {
+    const r = runE[i], e = wall[i];
+    if (old) { if (!key[r]) key[r] = [e[0], e[2]]; continue; }
+    for (const [x, z] of [[e[0], e[2]], [e[3], e[5]]]) { const k = key[r]; if (!k || x < k[0] || (x === k[0] && z < k[1])) key[r] = [x, z]; }
+  }
+  return key.map(([x0, z0]) => {
+    const x = old ? x0 : Math.round(x0 * 100) / 100, z = old ? z0 : Math.round(z0 * 100) / 100;
+    const h = fr(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453), h2 = fr(Math.sin(x * 39.346 + z * 11.135) * 24634.6345);
+    return h < STONE_SHARE ? { kind: 5, tone: 0 } : { kind: 4, tone: Math.min(3, Math.floor(h2 * 4)) };
+  });
+}
+
 export function appendToPart(part, G, ex = {}) {
   if (!G.idx.length) return part;
   const n0 = part.position.length / 3, n = G.pos.length / 3;

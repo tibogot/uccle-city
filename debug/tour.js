@@ -138,11 +138,11 @@ async function main() {
     frame.src = url;
     say(`${view.id}: booting`);
     try {
-      const rd = await waitReady(frame, cfg.readyLimitMs ?? 150000);
+      const rd = await waitReady(frame, cfg.readyLimitMs ?? 330000);   // (> boot to the cover + quick.js's 240 s cap)
       const w = frame.contentWindow;
       r.why = rd.why;
       r.bootMs = Math.round(performance.now() - tv);
-      r.quick = rd.ready ? { ok: rd.ready.ok, ms: rd.ready.ms, tiles: rd.ready.tiles, landmarks: rd.ready.landmarks, heapMB: rd.ready.heapMB, stuck: rd.ready.stuck } : null;
+      r.quick = rd.ready ? { ok: rd.ready.ok, slow: rd.ready.slow, ms: rd.ready.ms, waitMs: rd.ready.waitMs, limits: rd.ready.limits, tiles: rd.ready.tiles, landmarks: rd.ready.landmarks, heapMB: rd.ready.heapMB, stuck: rd.ready.stuck } : null;
       r.errors = clone((w?.__quickErrors ?? []).map((e) => `${e.kind} @${e.t}: ${e.msg}`).slice(0, 20));
       if (rd.why !== "ready" || !w?.viewer) throw new Error(`not ready: ${rd.why}`);
       Object.assign(r, await settle(w, cfg.settle ?? {}));
@@ -152,7 +152,12 @@ async function main() {
       await post(`${view.id}.png`, shot.blob, "image/png");
       r.ok = rd.ready.ok !== false;
       r.ms = Math.round(performance.now() - tv);
-      say(`${view.id}: ${r.ok ? "ok" : "captured, NOT fully built (time limit)"} ${(r.ms / 1000).toFixed(1)} s (boot ${(r.bootMs / 1000).toFixed(1)}, settle ${(r.settleMs / 1000).toFixed(1)})${r.errors.length ? `, ${r.errors.length} console errors` : ""}`);
+      // (rule ready-wait-adaptive) slow but progressing = ok, said so; stuck (no progress) / cap (still progressing at
+      // the hard cap) = not fully built, flagged by compare.mjs with the reason
+      const how = r.ok ? (rd.ready.slow ? `ok (SLOW: built in ${(rd.ready.waitMs / 1000).toFixed(0)} s, past the ${(rd.ready.limits?.baseMs / 1000).toFixed(0)} s base limit while still progressing: a loaded machine?)` : "ok")
+        : rd.ready.stuck?.why === "cap" ? `captured, NOT fully built (still progressing at the ${(rd.ready.limits?.capMs / 1000).toFixed(0)} s cap: machine overloaded)`
+        : `captured, NOT fully built (STUCK: no progress for ${((rd.ready.stuck?.idleMs ?? 0) / 1000).toFixed(0)} s: ${JSON.stringify(rd.ready.stuck ?? {})})`;
+      say(`${view.id}: ${how} ${(r.ms / 1000).toFixed(1)} s (boot ${(r.bootMs / 1000).toFixed(1)}, settle ${(r.settleMs / 1000).toFixed(1)})${r.errors.length ? `, ${r.errors.length} console errors` : ""}`);
     } catch (e) {
       r.fail = e.message;
       r.ms = Math.round(performance.now() - tv);

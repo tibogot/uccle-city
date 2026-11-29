@@ -9,6 +9,15 @@ Files (in git): `tools/tour/views.json` (the views + thresholds), `debug/tour.ht
 runs the tour in ONE page load), `tools/tour/serve.mjs` (static server + saves the images), `tools/tour/compare.mjs`
 (+ `png.mjs`). Images go to `.tour/<run>/` (git-ignored), never into git.
 
+## When the tour runs (owner, 2026-11-28)
+
+- **Per branch, before its merge**, only for a change that touches the city: city data or the pipeline, roads,
+  buildings, the ground, lighting, weather, shared shaders or the renderer, the tile worker (anything
+  `viewer/tileWorker.js` imports).
+- **Lab, character and HUD-only changes skip it.** They get ONE batched tour on main afterwards (a full tour of
+  `claude/foundation` with them merged, against the latest baseline), not one each.
+- When in doubt (a shared module both sides import), run it.
+
 ## The views (`tools/tour/views.json`)
 
 Each view is a quick boot (docs/QUICKTEST.md: `?quick=1&place=..` or `&at=x,z,h&look=x,z,h&radius=..`) with the common
@@ -57,6 +66,15 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   others). Normal play (no `still=1`) is unchanged. Check: gate row `tourdet` (tools/tour/tourDeterminism.mjs).
 - The tour holds three's TSL clock (`renderer._nodes.nodeFrame.time`) at a fixed value before settling: tree wind,
   water, flags give the same frame whatever the boot length.
+- Build wait (rule ready-wait-adaptive, viewer/readyWait.js): each view waits for the quick boot's ready signal.
+  Its base limit is 90 s after the cover; past it the wait goes on ONLY while the build still progresses (a tile
+  landed, a compile job / fade / async pipeline / missing landmark finished within the last 20 s), up to a 240 s cap.
+  The view then reads "ok", "ok (SLOW: built in N s ...)" (a loaded machine: not a flag, compare.mjs notes it), or
+  "NOT fully built" with the reason: **STUCK** (no progress for 20 s: a real fault, flagged, and failing at the base
+  limit as before) or **cap** (still progressing at 240 s: the machine is overloaded, re-run the view when it is quiet).
+  The tour's own outer limit (`readyLimitMs` 330 s) is over the cap. Why: far-300m came back "not fully built" twice
+  on 2026-11-28 while a merge gate ran in parallel (boot 117 s, 66 s on a quiet machine, every tile still landing).
+  Check: gate row `readywait`.
 - Settle: at least `minFrames` frames and `minMs`, until the eye adaptation is converged (exposure within 0.4 % of its
   target for 10 frames), at most `maxMs`. Then `renderFrame()` + `drawImage` in one task (as debug/quick.js `shot()`),
   scaled to views.json `size` (1280 x 720) whatever the devicePixelRatio.
@@ -96,8 +114,15 @@ Browser rules: ONE Chrome tab (reuse it), nothing else heavy on the GPU. Server 
 | ssim | mean SSIM of luma over 8 x 8 blocks | < 0.985 |
 
 Per-view: traffic-alsemberg pixels 6 %, cell 40 %, ssim 0.93 (moving cars; measured noise was low, the view rarely
-has a car moving at the capture); lycee-front cell 30 % (a surface behind the gate railing is lit in one run and dark in
-the next: 16-20 % of ONE cell, source not found). The global thresholds are ~3x the measured noise (below).
+has a car moving at the capture). The global thresholds are ~3x the measured noise (below).
+
+lycee-front is strict again (claude/tourfix, 2026-11-28; it had cell 30 %, "source not found"). Its "lit / dark"
+surface was the low brick retaining wall under the railing near (-300, 1150): not lighting, its brick TONE (red-brown
+vs sand). The wall's look was hashed from its run's first edge in the list, and a sidewalk change elsewhere in the tile
+(claude/kerbs' garden-drive cuts) re-ordered the edges. On one build it never changed (21 foundation runs, the same
+colour, worst cell under 3.5 %); it flipped between branches. Now keyed by the run's lowest end point (rule
+wall-look-stable-key, row `wallkey`, `?walllook=old` in offline builds). The fix re-keys every retaining wall in the
+city once: many walls change tone at that merge (an intended, one-time change; baseline taken after it).
 
 ## Updating the baseline after an intended change
 

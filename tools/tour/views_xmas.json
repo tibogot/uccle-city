@@ -20,7 +20,7 @@
   "exposureTol": 0.004,
   "tslTime": 12.5
  },
- "readyLimitMs": 150000,
+ "readyLimitMs": 330000,
  "thresholds": {
   "pixel": 24,
   "pixels": 0.5,
@@ -165,10 +165,6 @@
    "q": {
     "at": "-291,1120,1.7",
     "look": "-306,1160,5"
-   },
-   "tol": {
-    "cell": 30.0,
-    "why": "a surface behind the gate railing is lit in one run, dark in the next (17-20 % of one cell, source not found)"
    }
   },
   {
