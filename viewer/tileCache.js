@@ -100,7 +100,9 @@ export async function cacheGet(entry, lite, base) {
   } catch (e) { say(entry, lite, "miss (error " + (e?.message || e) + ")"); return null; }
 }
 const DEBUG = false;          // true: log why a tile missed the cache (worker console)
-function say(entry, lite, msg, key = "") { if (DEBUG) console.log(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: ${msg} ${key}`); }
+/** (claude/tilespeed) why the last read of a tile missed (the worker hands it back with the answer: viewer/tileTrace.js) */
+export const missWhy = new Map();
+function say(entry, lite, msg, key = "") { missWhy.set(`${entry.name}|${lite ? 1 : 0}`, msg); if (DEBUG) console.log(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: ${msg} ${key}`); }
 
 // polish1 (2026-11-15): an IndexedDB that never answers (seen after a Chrome crash: the open / get fired no event at
 // all) held the start tile forever, the boot stuck on "Compiling shaders" (stage "tiles"). Every cache step now has a
@@ -121,7 +123,7 @@ const deadline = (p, ms, what) => Promise.race([p, new Promise((res) => setTimeo
 import { packTile, unpackTile } from "./tilePack.js";
 if (typeof caches !== "undefined") caches.delete("tilecache-v1").catch(() => {});   // (v1: the packer without shared references)
 const CNAME = "tilecache-v2", CAP_BYTES = 800 * 1048576;   // (~16 full tiles + the far ring)
-let warnedNull = false;
+let warnedNull = false, warnedBad = false;
 const urlOf = (key, what) => `${self.location.origin}/__tilecache/${key}/${what}`;
 const tagMemo = new Map();          // url -> Promise<tag> (one HEAD per url per worker session)
 const tagNow = (url) => { if (!tagMemo.has(url)) tagMemo.set(url, realFetch(url, { method: "HEAD", cache: "no-cache" }).then((r) => tagOf(r)).catch(() => null)); return tagMemo.get(url); };
@@ -133,10 +135,18 @@ async function capiGet(entry, lite, base) {
   if (!metaR) { say(entry, lite, "miss (not cached)", key); return null; }
   const meta = await metaR.json();
   const tags = await Promise.all(meta.deps.map(([u]) => tagNow(u)));
-  if (meta.deps.some(([, t], i) => tags[i] !== t)) { say(entry, lite, "miss (a dependency changed)"); c.delete(urlOf(key, "meta")); c.delete(urlOf(key, "tile")); return null; }
+  if (meta.deps.some(([, t], i) => tags[i] !== t)) { say(entry, lite, `miss (a dependency changed: ${meta.deps.filter(([, t], i) => tags[i] !== t).slice(0, 2).map(([u, t], i) => `${u.split("/").slice(-2).join("/")} ${t} -> ${tags[meta.deps.findIndex((d) => d[0] === u)]}`).join("; ")})`); c.delete(urlOf(key, "meta")); c.delete(urlOf(key, "tile")); return null; }
   const res = await c.match(urlOf(key, "tile"));
-  if (!res) return null;
-  const r = unpackTile(await res.arrayBuffer());
+  if (!res) { say(entry, lite, "miss (meta without its tile)"); return null; }
+  // (claude/tilespeed, rule tile-cache-roundtrip) a blob that does not read back is said (once a session) and dropped:
+  // the silent miss rebuilt the same tiles on every visit and stored them broken again
+  let r;
+  try { r = unpackTile(await res.arrayBuffer()); }
+  catch (e) {
+    say(entry, lite, `miss (unreadable: ${e?.message || e})`);
+    if (!warnedBad) { warnedBad = true; console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: the stored tile does not read back (${e?.message || e}): dropped, rebuilt`); }
+    c.delete(urlOf(key, "meta")); c.delete(urlOf(key, "tile")); return null;
+  }
   c.put(urlOf(key, "meta"), new Response(JSON.stringify({ ...meta, at: Date.now() }), { headers: { "content-type": "application/json" } })).catch(() => {});   // (recently used)
   return r;
 }
@@ -147,7 +157,7 @@ function capiPut(entry, lite, base, r, deps) {
     return;
   }
   let blob;
-  try { blob = packTile(r); } catch (e) { say(entry, lite, "not stored: " + e.message); return; }   // (packed now: the caller transfers r's buffers)
+  try { blob = packTile(r, { old: entry.packOld === true }); } catch (e) { say(entry, lite, "not stored: " + e.message); return; }   // (packed now: the caller transfers r's buffers)
   (async () => {
     const code = await codeHash(); if (!code) return;
     const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME);
@@ -176,7 +186,7 @@ export async function cached(entry, lite, base, build) {
     // (round 4: no "cache off" on a slow read any more: the read's wall time includes OTHER tiles' builds on this worker
     // (a build runs for seconds without yielding; this worker holds several requests), which is what fired the 2.5-8 s
     // deadlines on 2026-11-16, with an empty cache too. A read past 30 s is a miss for that tile only)
-    const hit = await Promise.race([capiGet(entry, lite, base).catch(() => null), new Promise((res) => setTimeout(() => res(null), 30000))]);
+    const hit = await Promise.race([capiGet(entry, lite, base).catch((e) => { say(entry, lite, `miss (read error: ${e?.message || e})`); return null; }), new Promise((res) => setTimeout(() => res(null), 30000))]);
     if (hit) { hit.times = { ...(hit.times || {}), cache: true }; return hit; }
     const deps = new Map();
     recording.add(deps);

@@ -5,7 +5,8 @@
 // Everything is built on the main thread at load (about 1 s for G4).
 
 import { QUICK, quickCamera, quickReady } from "./quick.js";   // FIRST of all: ?quick=1 rewrites the URL's switches before any module reads them (docs/QUICKTEST.md)
-import { soundGate } from "./audio/soundGate.js";   // FIRST: every AudioContext after it is gated (all sound off by default; ?sound=1)
+import { soundGate } from "./audio/soundGate.js";
+import { traceReq, traceAnswer, traceLoad, traceMark } from "./tileTrace.js";   // claude/tilespeed: the per-tile timeline (window.__tileTimeline)   // FIRST: every AudioContext after it is gated (all sound off by default; ?sound=1)
 import { laneHits } from "./traffic/borderPark.js";   // trafpark: parked cars under a neighbour tile's lanes
 import { createCarProbe, CARPROBE_OFF } from "./carProbe.js";   // claude/cars1: the cars' reflection probe
 import * as THREE from "three/webgpu";
@@ -712,6 +713,7 @@ function onWorkerMessage(w) {
     w.busy--; const p = pendingReq.get(e.data.id); pendingReq.delete(e.data.id);
     if (!p) return;
     clearTimeout(p.watch);
+    traceAnswer(p.trace, e.data.tt);
     if (e.data.error) { bootProblem(`tile ${p.name}: ${e.data.error.split("\n")[0]}`); console.error(e.data.error); p.reject(new Error(e.data.error)); }
     else p.resolve(e.data.r);
   };
@@ -721,7 +723,7 @@ if (params.get("worker") !== "0") {
   for (let i = 0; i < n; i++) {
     try {
       const w = new Worker(new URL("./tileWorker.bundle.js", import.meta.url), { type: "module" });
-      w.busy = 0;
+      w.busy = 0; w.tag = `full${i}`;
       w.onmessage = onWorkerMessage(w);
       w.onerror = (e) => {
         log(`tile worker failed (${e.message || "error"})`);
@@ -740,7 +742,7 @@ let liteWorker = null;
 if (workers.length && params.get("liteworker") !== "0") {
   try {
     const w = new Worker(new URL("./tileWorker.bundle.js", import.meta.url), { type: "module" });
-    w.busy = 0;
+    w.busy = 0; w.tag = "far";
     w.onmessage = onWorkerMessage(w);
     w.onerror = (e) => { log(`far-tile worker failed (${e.message || "error"})`); liteWorker = null; for (const [id, p] of pendingReq) if (p.w === w) { pendingReq.delete(id); p.retry(); } };
     liteWorker = w;
@@ -756,7 +758,7 @@ let bootWorker = null, bootWorkerOpen = true;
 if (workers.length === 1 && params.get("bootworker") === "1" && (navigator.hardwareConcurrency || 4) >= 6) {
   try {
     const w = new Worker(new URL("./tileWorker.bundle.js", import.meta.url), { type: "module" });
-    w.busy = 0;
+    w.busy = 0; w.tag = "boot";
     w.onmessage = onWorkerMessage(w);
     w.onerror = (e) => { log(`boot tile worker failed (${e.message || "error"})`); bootWorker = null; for (const [id, p] of pendingReq) if (p.w === w) { pendingReq.delete(id); p.retry(); } };
     bootWorker = w;
@@ -782,7 +784,7 @@ function openHoldWorkers(n = 2) {
   while (holdWorkers.length < n) {
     try {
       const w = new Worker(new URL("./tileWorker.bundle.js", import.meta.url), { type: "module" });
-      w.busy = 0; w.onmessage = onWorkerMessage(w);
+      w.busy = 0; w.tag = `hold${holdWorkers.length + 1}`; w.onmessage = onWorkerMessage(w);
       w.onerror = (e) => { log(`hold tile worker failed (${e.message || "error"})`); const i = workers.indexOf(w); if (i >= 0) workers.splice(i, 1); holdWorkers.splice(holdWorkers.indexOf(w), 1); for (const [id, p] of pendingReq) if (p.w === w) { pendingReq.delete(id); p.retry(); } };
       workers.push(w); holdWorkers.push(w);
     } catch { break; }
@@ -841,7 +843,7 @@ async function groundTreesClear(trees) {
  *  other blocks, the lane's herringbone pavers and painted name, the railing / gate as colliders; ?cortenbosch2=old: round 1 */
 const CORTENBOSCH2 = CORTENBOSCH && params.get("cortenbosch2") !== "old";
 /** CPU data for a tile: from the worker, or on the main thread (?worker=0, or if the worker fails). */
-function tileData(entry, lite = false, viaBoot = false, viaHold = false) {
+function tileData(entry, lite = false, viaBoot = false, viaHold = false, why = "load") {
   entry = { ...entry, hide: [...new Set(HIDE_BU_IDS)].sort(), ponds: PONDS,   // (sorted: the landmarks push in any order now, and ?tilecache=1 keys on it)
     surface: ROAD_SURFACES, pits: params.get("pits") !== "0",   // ?pits=0: no tree pits (A/B)
     heros: HEROS ? HEROS_TILE : null,                                                                // Square des Heros: the park cut out of the UrbIS square surface, its steps' carves (viewer/heros/herosSurface.js)
@@ -894,27 +896,45 @@ function tileData(entry, lite = false, viaBoot = false, viaHold = false) {
     roadsR: ROADS_R,                                                                                 // claude/roads (rule 38): smooth lane offsets, the band only off measured streets, restricted service roads out of the traffic (docs/ROADS_R.md), ?roads=old = before
     tramFit: params.get("tramfit") !== "old",                                                       // claude/tramfit (rule 32): the tram tracks fitted to the measured street (data/tramfit, viewer/track.js tramTracks), ?tramfit=old = the OSM ways as they are (rails under the kerb / on the sidewalk)
     cache: params.get("tilecache") !== "0",
+    packOld: params.get("tilepack") === "old",                                                       // claude/tilespeed (rule tile-cache-roundtrip): ?tilepack=old = the cache blob layout before (6 of 9 police ring tiles never read back)
     cacheStore: params.get("tilecache") === "idb" ? "idb" : "capi" };                               // perfgame round 4: the Cache API store (viewer/tileCache.js), ?tilecache=idb = IndexedDB as before                                                        // built tiles kept in IndexedDB (viewer/tileCache.js); boot2: ON by default (return visits: cover 30-31 s -> 20-25 s, docs/BOOT.md), ?tilecache=0 off
   const key = `${entry.name}|${lite ? 1 : 0}`;
   const pre = tilePrefetch.get(key);
-  if (pre) { tilePrefetch.delete(key); pumpBoot(); return pre; }
+  if (pre) { tilePrefetch.delete(key); const f = inFlight.get(key); if (f?.p === pre) f.taken = true; pumpBoot(); return pre; }
+  // (claude/tilespeed, rule tile-request-once) a build of this tile already running that nobody has taken (a prefetch
+  // stream() dropped, a boot / hold prefetch): this request takes it instead of a second build beside it
+  const fl = TILE_ONCE ? inFlight.get(key) : null;
+  if (fl && !fl.taken) { if (why !== "prefetch") fl.taken = true; traceMark(`request ${key} joined the running build`); return fl.p; }
   const local = () => import("./tileData.js").then((m) => (lite ? m.buildLiteData : m.buildTileData)(entry, DATA.href));
   if (!workers.length) return local();
   const w = lite && liteWorker ? liteWorker : viaBoot && bootWorker ? bootWorker : viaHold && holdWorkers.length ? holdWorkers.reduce((a, b) => (b.busy < a.busy ? b : a)) : workers.reduce((a, b) => (b.busy < a.busy ? b : a));   // (boot3: the boot worker; perfgame: the hold workers, the start tile's worker left alone)
-  return new Promise((resolve, reject) => {
+  const p = new Promise((resolve, reject) => {
     const id = ++reqId;
     w.busy++;
+    const trace = traceReq(entry.name, lite, w, lite ? "far" : viaBoot ? "boot" : viaHold ? "holdpre" : why);
     const watch = TILE_WATCHDOG_S > 0 ? setTimeout(() => { if (pendingReq.has(id)) bootProblem(`tile ${entry.name}${lite ? " (far)" : ""}: no answer from the tile worker in ${TILE_WATCHDOG_S} s (try ?tilecache=0; the worker's own console may say more)`); }, TILE_WATCHDOG_S * 1000) : null;
-    pendingReq.set(id, { resolve, reject, w, name: entry.name, watch, retry: () => { clearTimeout(watch); local().then(resolve, reject); } });
+    pendingReq.set(id, { resolve, reject, w, name: entry.name, watch, trace, retry: () => { clearTimeout(watch); local().then(resolve, reject); } });
     w.postMessage({ id, entry, base: DATA.href, lite });
   });
+  const rec = { p, taken: why !== "prefetch" };
+  inFlight.set(key, rec);
+  const out = () => { if (inFlight.get(key) === rec) inFlight.delete(key); };
+  p.then(out, out);
+  return p;
 }
+/** (claude/tilespeed, rule tile-request-once; ?tileonce=old: as before) the worker requests running, by "name|lite":
+ *  { p, taken } (taken: a loadTile has it; else a prefetch nobody has asked for yet) */
+const inFlight = new Map();
+const TILE_ONCE = params.get("tileonce") !== "old";
+/** (tile-request-once) a full tile that is loaded or loading (set in main(): the world's tiles + the stream's pending) */
+let tileTaken = () => false;
 /** start the worker builds of these manifest tiles now (their loadTile takes the result) */
 function prefetchTiles(entries, lite = false, viaBoot = false, viaHold = false) {
   for (const e of entries) {
     const key = `${e.name}|${lite ? 1 : 0}`;
     if (tilePrefetch.has(key)) continue;
-    const p = tileData(e, lite, viaBoot, viaHold);
+    if (TILE_ONCE && (inFlight.has(key) || (!lite && tileTaken(e.name)))) continue;   // (tile-request-once: building, loaded or loading already)
+    const p = tileData(e, lite, viaBoot, viaHold, "prefetch");
     p.catch(() => tilePrefetch.delete(key));
     tilePrefetch.set(key, p);
   }
@@ -1045,7 +1065,7 @@ async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe:
 }
 
 /** Load and build one tile into the shared layer groups. Returns what the viewer needs from it. */
-async function loadTile(entry, { layers, contourOn, verbose }) {
+async function loadTile(entry, { layers, contourOn, verbose, why = "stream" }) {
   const F = entry.files;
   const [x0, x1] = entry.bounds.x, [z0, z1] = entry.bounds.z;
   const bounds = { x0, x1, z0, z1 };
@@ -1059,16 +1079,17 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   // fading copies (needed only when it leaves) and shadow pass compile in the background afterwards
   const holdFast = HOLD_FAST && playLoader.active && !verbose;
   const fadeIn = TILE_FADE && !verbose && !holdFast;
+  const TR = traceLoad(entry.name, verbose ? "boot" : holdFast ? why : `${why} (no hold)`);   // (claude/tilespeed: window.__tileTimeline)
   if (fadeIn) for (const g of Object.values(own)) g.visible = false;
   const ups = [];
   const t0 = performance.now();
   // the street-life layer (viewer/streetlife/cityStreetLife.js) builds in its own worker meanwhile, into the features group
-  const streetLifeP = cityStreetLife.tile(entry.name, own.features);
-  const fuelP = cityFuel.fetchTile(entry.name);         // the petrol stations (viewer/fuel/cityFuel.js), ?fuel=old off
-  const stopsP = cityStops.fetchTile(entry.name);       // the STIB stops and ad panels (viewer/stops/cityStops.js), ?stops=old off
-  const furnP = cityFurniture.fetchTile(entry.name);    // benches, bike hoops / boxes, bins, glass banks (viewer/furniture2/), ?furniture=old off
-  const skP = cityStreetKit.fetchTile(entry.name);      // road signs, plate posts, Villo stations (viewer/streetkit/), ?streetkit=old off
-  const twP = cityTwoWheelers.fetchTile(entry.name);    // (motorbike round 2: the shops the parked two-wheelers gather near)
+  const streetLifeP = TR.got("streetlife", cityStreetLife.tile(entry.name, own.features));
+  const fuelP = TR.got("fuel", cityFuel.fetchTile(entry.name));         // the petrol stations (viewer/fuel/cityFuel.js), ?fuel=old off
+  const stopsP = TR.got("stops", cityStops.fetchTile(entry.name));       // the STIB stops and ad panels (viewer/stops/cityStops.js), ?stops=old off
+  const furnP = TR.got("furniture", cityFurniture.fetchTile(entry.name));    // benches, bike hoops / boxes, bins, glass banks (viewer/furniture2/), ?furniture=old off
+  const skP = TR.got("streetkit", cityStreetKit.fetchTile(entry.name));      // road signs, plate posts, Villo stations (viewer/streetkit/), ?streetkit=old off
+  const twP = TR.got("twowheel", cityTwoWheelers.fetchTile(entry.name));    // (motorbike round 2: the shops the parked two-wheelers gather near)
   if (VILLA_GARDEN_V3) cityGardens.extraHedges = { H9: VILLA_HEDGE_RUNS };   // (villa3 job 5: the villa's hedges are the city's modules)
   // (claude/reality2, rule lamp-extras) the street life's shopfront faces: wall lanterns, baskets, green tram poles
   // (rule kerb-furniture) and its school faces: the hairpin barriers along their kerb
@@ -1076,25 +1097,29 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   const faceOf = ({ face: f }) => ({ x: f.x, z: f.z, y: f.y, nx: f.nx, nz: f.nz, w: f.w, eaves: f.eaves });
   const frontsP = slDocP.then((d) => (d?.pois || []).filter((p) => p.face && !["atm", "school", "civic"].includes(p.kind)).map(faceOf));
   const schoolsP = slDocP.then((d) => (d?.pois || []).filter((p) => p.face && p.kind === "school").map(faceOf));
-  const gardensP = cityGardens.fetchTile(entry.name);   // front-garden walls, railings, gates, hedges (viewer/gardens/), on by default, ?gardens=0 off
-  const ivyP = cityIvy.fetchTile(entry.name);           // ivy on walls, climbers on railings (viewer/plants/cityIvy.js), ?ivy=0 off
-  const plantsP = cityPlants.fetchTile(entry.name);     // shrubs, bed plants, beds, window boxes (viewer/plants/), on by default, ?plants=0 off
+  const gardensP = TR.got("gardens", cityGardens.fetchTile(entry.name));   // front-garden walls, railings, gates, hedges (viewer/gardens/), on by default, ?gardens=0 off
+  const ivyP = TR.got("ivy", cityIvy.fetchTile(entry.name));           // ivy on walls, climbers on railings (viewer/plants/cityIvy.js), ?ivy=0 off
+  const plantsP = TR.got("plants", cityPlants.fetchTile(entry.name));     // shrubs, bed plants, beds, window boxes (viewer/plants/), on by default, ?plants=0 off
   // the orthophoto for the textured ground's far blend (docs/materials/GROUND.md), fetched alongside the tile data
   const orthoP = groundLook() && F.ortho ? texLoader.loadAsync(new URL(F.ortho, DATA).href).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }).catch(() => null) : null;
+  if (TR.on) TR.got("slDoc", slDocP), TR.got("ortho", orthoP);
   let d = await tileData(entry);                    // (heap: let go at the end, docs/HEAP.md: only what the tile keeps stays)
+  if (TR.on) TR.rec.got.data = Math.round(performance.now() - TR.rec.t0);
   const decks = d.bridgeDecks, footRefs = (d.footbridges || []).map((fb) => ({ id: `foot:${fb.id}` }));
   let busy = 0, longest = 0, mark = performance.now(), worst = "";
   const slices = [];
   const frame = (label = "") => { const dt = performance.now() - mark; busy += dt; if (dt > 4) slices.push(`${label} ${dt.toFixed(0)}`); if (dt > longest) { longest = dt; worst = label; }
+    TR.step(label, dt);
     if (verbose || fader.hold || (holdFast && HOLD_SLICES && playLoader.active)) { mark = performance.now(); return Promise.resolve(); }   // under the boot cover (perf8: or the play loader, ?holdslices=old): no frame to keep smooth
-    return new Promise((r) => requestAnimationFrame(() => { mark = performance.now(); r(); })); };   // spread GPU-side work over frames
+    const tw = performance.now();
+    return new Promise((r) => requestAnimationFrame(() => { mark = performance.now(); TR.wait("frame", mark - tw); r(); })); };   // spread GPU-side work over frames
   const { roads, feats } = d;
   // (falconstutter, ?slicesplit=old: one slice) the "tram" step also placed the stops, furniture, street kit, fuel, gardens and
   // plants: 25-90 ms in one frame for every streamed tile (measured while flying): a frame between them
   const split = (label) => (SPLIT_SLICES ? frame(label) : null);
   // (claude/perf5 round 2) a wait for one of the tile's other files inside a slice is not main-thread work: it is left out
   // of the slice (the falcon boot's "grass field" 1.4-3.6 s and "show" 3.6 s slices were the plants / street-life fetches)
-  const waitFor = async (p) => { const t = performance.now(); const v = await p; mark += performance.now() - t; return v; };
+  const waitFor = async (p, label = "?") => { const t = performance.now(); const v = await p; const w = performance.now() - t; mark += w; TR.wait(label, w); return v; };
 
   const hm = Heightmap.from(d.hdr, d.y, d.orig);
   addBridgeDecks(d.bridgeDecks, hm);
@@ -1121,11 +1146,11 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   }
   if (deckMeshes.length) own.roads.add(...deckMeshes);
   await frame("roads");
-  const terr = terrainMesh(d.terrain, contourOn, feats, bounds, d.cover, await waitFor(orthoP));
+  const terr = terrainMesh(d.terrain, contourOn, feats, bounds, d.cover, await waitFor(orthoP, "ortho"));
   own.terrain.add(terr);
   if (d.rail && railP) {       // ?trains=1: carved + built in the tile worker (viewer/rail/railData.js), wrapped here
     await frame("terrain mesh");
-    const rail = await waitFor(railP);
+    const rail = await waitFor(railP, "rail");
     const rt = rail.m.railTileMeshes(d.rail);
     if (rt.group.children.length) own.features.add(rt.group);
     const st = rt.stats;
@@ -1144,7 +1169,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   // shows no jump there, the drawn street does) is not drawn: no car gets in, no pavers draped down the steps)
   const driveFlat = (d) => { const r = d.ring, m0x = (r[0][0] + r[1][0]) / 2, m0z = (r[0][1] + r[1][1]) / 2, m1x = (r[2][0] + r[3][0]) / 2, m1z = (r[2][1] + r[3][1]) / 2, L = Math.hypot(m1x - m0x, m1z - m0z) || 1, nx = (m1x - m0x) / L, nz = (m1z - m0z) / L;
     return Math.abs(hm.surface(m1x + nx * 0.4, m1z + nz * 0.4) - hm.surface(m1x - nx * 0.8, m1z - nz * 0.8)) <= 0.3; };
-  const garageDrives = params.get("garagedrive") === "old" ? [] : ((await waitFor(gardensP))?.drives || []).filter(driveFlat).map((d, i) => ({ id: `drive-${entry.name}-${i}`, surface: "pavers", courseDeg: 0, ring: d.ring, edge: 0.6, lift: 0.06 }));
+  const garageDrives = params.get("garagedrive") === "old" ? [] : ((await waitFor(gardensP, "gardens"))?.drives || []).filter(driveFlat).map((d, i) => ({ id: `drive-${entry.name}-${i}`, surface: "pavers", courseDeg: 0, ring: d.ring, edge: 0.6, lift: 0.06 }));
   const grounds = buildGrounds([...((await loadOverrides(DATA)).grounds || []).filter(groundOn), ...garageDrives], bounds, (x, z) => hm.surface(x, z));
   if (grounds.mesh) { own.roads.add(grounds.mesh); say(`grounds: ${grounds.tris} triangles (data/overrides.json grounds)`); }
   R.textures.push(...terr.userData.textures);
@@ -1153,7 +1178,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   say(`façades: ${B.stats.faces} wall faces, ${B.stats.party} party walls, ${B.stats.street} facing a street; details: ${B.stats.cornices} cornices, ${B.stats.buttresses} buttresses, ${B.stats.ridges} ridge/hip caps, ${B.stats.chimneys} chimneys, ${B.stats.eaves || 0} eaves, ${B.stats.shops} shopfronts (OSM shops)`);
   own.buildings.add(...B.meshes);
   // ?grass=1: our grass (viewer/grass/) reads this tile's terrain, street surfaces and buildings (docs/GRASS.md)
-  let plantDoc = await waitFor(plantsP);
+  let plantDoc = await waitFor(plantsP, "plants");
   if (cityGrass.on) { await cityGrass.addTile(entry, DATA, { terrain: terr, roads: [...R.meshes, ...deckMeshes], buildings: B.meshes, feats, bounds, cover: terr.userData.textures[0], types: d.grassTypes, extraSolids: [cityPlants.bedSolid(plantDoc, (x, z) => hm.surface(x, z)), grounds.mesh, villaGrassSolid(THREE, (x, z) => hm.surface(x, z), bounds)].filter(Boolean) }); await frame("grass field"); }   // (no grass in the plants' mulch beds)
   await frame("buildings");
   // rails 1.2 cm above the road; with ?roads=surface 2 cm above H (the engine's markings layer sits up to 1.8 cm above it)
@@ -1171,7 +1196,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   if (fo.userData.update) ups.push(fo.userData.update);
   await frame("trees");
   // ?roads=surface: lamps, parked cars, the walker and the bollards on the measured street (viewer/streetFit.js)
-  const stopsDoc = await waitFor(stopsP), furnDoc = await waitFor(furnP), skDoc = await waitFor(skP);
+  const stopsDoc = await waitFor(stopsP, "stops"), furnDoc = await waitFor(furnP, "furniture"), skDoc = await waitFor(skP, "streetkit");
   // claude/tramfit: a STIB pole on a tram platform moves with the platform (viewer/streets/tramPlatforms.js: the
   // platforms beside their fitted tracks); ?tramfit=old: no platform moved, nothing to follow
   if (stopsDoc?.stops) { const n = platformFollow(stopsDoc.stops.map((s) => (s.pole?.platform ? s.pole : null)), feats); if (n) say(`tram platforms: ${n} stop pole(s) moved with their platform`); }
@@ -1210,7 +1235,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   // station stop on the Carsoel deck, citydefects 2026-11-16; ?bridgeplan=old as before)
   const deckAt = (x, z) => { for (const e of bridgeDeckRefs.values()) { const y = e.fn(x, z); if (y != null) return y; } return null; };
   const tramSurface = BRIDGE_PLAN ? (x, z) => deckAt(x, z) ?? hm.surface(x, z) + CARVE : (x, z) => hm.surface(x, z) + CARVE;
-  const lampFronts = LAMP_EXTRAS ? await frontsP : [];
+  const lampFronts = LAMP_EXTRAS ? await waitFor(frontsP, "slDoc") : [];
   const tram = buildTram(feats, tramSurface, bounds, trackProf, onRoadDeck, { shelterSites: cityStops.on, fit, driven: drivenAt, keepOut: PARKFENCE ? await parkFence.keepOutTest() : null, ...(LAMP_EXTRAS && lampFronts.length ? { decoPoles: (poles) => lampExtraSites(lampFronts, [], poles).poles, decoMat: lampMaterials().iron } : {}) });   // (parkfence: no tram pole in a park entrance's approach)
   await split("tram");
   own.features.add(tram.group);
@@ -1232,7 +1257,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   const tracksAt = STREET_PROPS && lanesAt ? trackIndex((feats.lines || []).filter((l) => l.kind === "tram").map((l) => l.line)) : null;
   // (CLASS T, rule 39; ?rail=old: none) no prop on a track bed (moved off it as off a tram track); a point the data put
   // inside a hero ROAD bridge's footprint: its model draws the deck's furniture (dropped), signs / poles go up on its deck
-  const railBedT = railBedP ? await waitFor(railBedP) : null;
+  const railBedT = railBedP ? await waitFor(railBedP, "railBed") : null;
   const bed = railBedT ? railBedT.rd.railBed(railBedT.doc, bounds, railBedT.heroes) : null;
   const heroDeckY = railBedT?.decks.length ? (x, z) => { for (const f of railBedT.decks) { const y = f(x, z); if (y != null) return y; } return null; } : null;
   const propOpt = STREET_PROPS ? { osm: true, far: PROP_REACH, tram: tracksAt, ground: (x, z) => hm.ground(x, z), ...(bed ? { rail: bed } : {}) } : {};
@@ -1257,7 +1282,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   await split("stops, furniture, street kit");
   if (snapMoved) say(`street furniture: ${snapMoved} data-layer points moved out of a driven lane onto the sidewalk (?furnsnap=old)`);
   if (skCounts) say(`streetkit: ${Object.entries(skCounts).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(", ")} (data/streetkit, viewer/streetkit)`);
-  const fuelCounts = cityFuel.addTile(entry.name, await waitFor(fuelP), own.features);
+  const fuelCounts = cityFuel.addTile(entry.name, await waitFor(fuelP, "fuel"), own.features);
   if (fuelCounts) say(`fuel: ${fuelCounts.stations} petrol station(s) (data/fuel, viewer/fuel)`);
   // (citydefects) no generated plant in a yard / gate mouth (data/overrides.json plantsClear; ?plantsclear=old)
   const clearRings = params.get("plantsclear") === "old" ? [] : Object.entries((await loadOverrides(DATA)).plantsClear || {}).filter(([k, v]) => !k.startsWith("_") && !(v?.set === "montjoie" && params.get("montjoie") === "old")).map(([, v]) => v.ring).concat(grounds.rings, CORTENBOSCH ? lyceeFront.clearRings() : [], villaClearRings());   // (+ the grounds' yards, viewer/grounds.js; the Lycée's railing strip)
@@ -1279,7 +1304,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   };
   // (claude/places2) the restyles by switch: the Cortenbosch pass's (no set) with ?cortenbosch, set "places2" with ?places2
   const restyleFor = (rs) => rs && Object.fromEntries(Object.entries(rs).filter(([k, v]) => k.startsWith("_") || (v?.set === "places2" ? params.get("places2") !== "old" : CORTENBOSCH)));
-  const gardenCounts = await (GARDEN_SLICE ? cityGardens.addTileSliced : cityGardens.addTile).call(cityGardens, entry.name, await waitFor(gardensP), own.features, gardenGround, (x, z) => onRoadDeck(x, z) || drivenAt.inside(x, z, 0.3) || inClear(x, z), restyleFor((await loadOverrides(DATA)).gardenRestyle));   // (cortenbosch: the lane's beech hedges, gardenRestyle; claude/places2: the Papenkasteel's hedge, set places2)
+  const gardenCounts = await (GARDEN_SLICE ? cityGardens.addTileSliced : cityGardens.addTile).call(cityGardens, entry.name, await waitFor(gardensP, "gardens"), own.features, gardenGround, (x, z) => onRoadDeck(x, z) || drivenAt.inside(x, z, 0.3) || inClear(x, z), restyleFor((await loadOverrides(DATA)).gardenRestyle));   // (cortenbosch: the lane's beech hedges, gardenRestyle; claude/places2: the Papenkasteel's hedge, set places2)
   await split("gardens");
   // (cortenbosch) the Lycée Français's front: railing, gate, flag poles, lettering (viewer/lyceeFront.js; tile F7)
   const lycee = CORTENBOSCH ? lyceeFront.tile(entry.name, own.features, (x, z) => hm.surface(x, z)) : null;
@@ -1315,7 +1340,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   // (claude/ground, rule mover-ground) parked cars / two-wheelers on the mover ground (this tile's drive grid + the decks), the top
   // layer; ?movground=old: the terrain + CARVE (the decks over it)
   const parkGround = MOVGROUND && d.drive?.ground ? tileMoverGround(worldRef?.decks ?? [], hm, d.drive) : onDeck((x, z) => hm.surface(x, z) + CARVE);
-  const cars = buildCars(carRoads, feats, parkGround, bounds, { place: cityStreetKit.keepCarsClear(cityFurniture.keepCarsClear(fit?.placeCar, furnDoc), skDoc), twoWheel: cityTwoWheelers.picker(await twP),
+  const cars = buildCars(carRoads, feats, parkGround, bounds, { place: cityStreetKit.keepCarsClear(cityFurniture.keepCarsClear(fit?.placeCar, furnDoc), skDoc), twoWheel: cityTwoWheelers.picker(await waitFor(twP, "twowheel")),
     // citydefects: the slots by the measured width, built in the worker with the traffic lanes kept clear of them
     // (d.parked: viewer/streets/parkPlace.js widthParking; ?parkclear=old: the old slots above), still kept off the
     // furniture kits' pieces
@@ -1342,7 +1367,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
   say(`buildings: ${d.buildingCount} (${B.triangles} triangles), roads: ${d.road.triangles} triangles in tile, terrain cells carved: ${d.road.carvedCells}; tile ready in ${(performance.now() - t0).toFixed(0)} ms`);
 
   await frame("bollards");
-  const sl = await waitFor(streetLifeP);
+  const sl = await waitFor(streetLifeP, "streetlife");
   cityNight?.addShops(entry.name, cityStreetLife.layer?.tiles.get(entry.name)?.night?.lights);   // ?night=1: its shop windows + signs join the night pool (fading in)
   if (sl) say(`street life: ${sl.boxes} boxes, ${sl.windows} windows, ${Object.values(sl.props).reduce((a, b) => a + b, 0)} props, ${sl.labels} labels (${sl.labelPages} atlas page(s)); worker ${sl.worker.total} ms, main thread ${sl.mainMs} ms`);
   if (fadeIn) { const tc = performance.now(); await preCompile(Object.values(own), true); mark += performance.now() - tc; }   // shaders + fading copies built before it shows (not counted as a slice)
@@ -1426,6 +1451,7 @@ async function loadTile(entry, { layers, contourOn, verbose }) {
     const pt = { packed: d.peds, extra: { col: drive?.col ?? null, grid: d.road?.surfaceData?.grid ?? null, benches: (furnSnap?.benches || []).map((b) => ({ x: b.x, z: b.z, yaw: b.yaw })) } };
     pedTiles.set(entry.name, pt); cityPeds?.addTile(entry.name, pt.packed, pt.extra);
   }
+  TR.done({ busy: Math.round(busy) });
   log(`tile ${entry.name}: main-thread work ${busy.toFixed(0)} ms, longest slice ${longest.toFixed(0)} ms (${worst}); slices over 4 ms: ${slices.join(", ") || "none"}; ${tileWorker ? "CPU build in the worker" : "CPU build ALSO on the main thread"}`);
   // roof heights (m TAW, 0 = none) for fly-mode collision: the max of the 2 m cells around the point, so the bird
   // keeps clear of a roof edge it is about to cross
@@ -2286,6 +2312,7 @@ async function main() {
     } catch (e) { log(`horizon: ${e.message}`); }
   }
   const pending = new Set();
+  tileTaken = (n) => pending.has(n) || world.tiles.some((t) => t.name === n);   // (claude/tilespeed, tile-request-once)
   let busy = null, firstLite = !!bootPipes, liteSide = 0;
   const BOOT_LITE_RING = params.get("bootlite") !== "0";          // ?bootlite=0: the boot's tiles as before (A/B)
   let streamJump = false;                 // a map teleport: tiles left behind go at once (no far-tile hand-over first)
@@ -2345,7 +2372,7 @@ async function main() {
     const gapP = (t) => Math.max(t.bounds.x[0] - px, 0, px - t.bounds.x[1], t.bounds.z[0] - pz, 0, pz - t.bounds.z[1]);
     const want = built.filter((t) => (QUICK ? QUICK.wants(t, qPts) : dist(t) <= ring + 0.01) && !world.tiles.some((w) => w.name === t.name)).sort((a, b) => (STREAM_ORDER ? Math.round(dist(a)) - Math.round(dist(b)) || gapP(a) - gapP(b) : dist(a) - dist(b)));
     // the worker pool builds the next wanted tiles in parallel (one per worker); builds of tiles no longer wanted go
-    for (const key of [...tilePrefetch.keys()]) if (key.endsWith("|0") && !want.some((t) => `${t.name}|0` === key)) tilePrefetch.delete(key);
+    for (const key of [...tilePrefetch.keys()]) if (key.endsWith("|0") && !want.some((t) => `${t.name}|0` === key)) { tilePrefetch.delete(key); traceMark(`prefetch dropped ${key}`); }
     if (bootRing) bootRing = bootRing.filter(([e, isLite]) => isLite || want.includes(e));   // the boot prefetch: only tiles still wanted
     if (!liteFirst && workers.length > 1) prefetchTiles(want.filter((t) => !pending.has(t.name)).slice(0, workers.length));
     // (perf audit step 10) the far ring streams ALONGSIDE the full tiles (two at a time, in the background): it used to
@@ -2482,7 +2509,7 @@ async function main() {
     } }
   $("cover").classList.add("gone");
   document.body.classList.remove("loading");
-  window.__coverAt = performance.now();             // (the boot time, for debug/preflight.js and perf runs)
+  window.__coverAt = performance.now(); traceMark("cover lifted");   // (the boot time, for debug/preflight.js and perf runs)
   coverLifted();                                    // boot2: the far landmarks / bridges start now (bootGate.js)
   // perfgame (docs/PERF_GAME.md): from here on a pipeline the precompiles missed is built async (the object shows a few
   // frames later) instead of stalling the frame on the GPU process (?asyncpipes=old: three's sync path)
@@ -2558,6 +2585,7 @@ async function main() {
   const areaReady = async ({ x, z, near = 300, liteNear = 600, nearModels = 900, quiet = 8, maxMs = 45000, label = "", settle = !bootSettled } = {}) => {
     if (settle) maxMs += 25000;
     const t0 = performance.now();
+    traceMark(`hold ${label || "?"} start`);
     openHoldWorkers(2);
     const built = manifest.tiles.filter((t) => t.status !== "missing");
     const gap = (t) => Math.max(t.bounds.x[0] - x, 0, x - t.bounds.x[1], t.bounds.z[0] - z, 0, z - t.bounds.z[1]);
@@ -2585,7 +2613,7 @@ async function main() {
         const t = built.find((e) => e.name === n);
         pending.add(n); fullHold++;
         const t0 = performance.now();
-        loadTile(t, { layers, contourOn, verbose: false }).then((tile) => {
+        loadTile(t, { layers, contourOn, verbose: false, why: "hold" }).then((tile) => {
           world.tiles.push(tile); markSunShadowDirty(tileArea(tile.bounds));
           const old = lite.get(n); lite.delete(n);
           if (old) retire([old.group], old.dispose);
@@ -2631,6 +2659,7 @@ async function main() {
       if (q >= quiet) break;
     }
     closeHoldWorkers();
+    traceMark(`hold ${label || "?"} end`);
     holdThrottle = false;
     if (q >= quiet) bootSettled = true;
     const r = { ms: Math.round(performance.now() - t0), frames, full: needFull.length, lite: needLite.length, ok: q >= quiet, ...st };

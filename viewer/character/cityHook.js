@@ -22,6 +22,7 @@ import { carFleet } from "../carFleet.js";
 import { heroBVH } from "../heroBVH.js";
 import { parkedCarRing } from "../drive/driveMode.js";
 import { PROPS_ON, cityProps } from "../props/cityProps.js";
+import { traceCol } from "../tileTrace.js";
 
 const DATA = new URL("../../data/tiles/", import.meta.url);
 // instanced props by mesh name: "mesh" = its real triangles into the BVH (open shapes), "prop" = a box for body +
@@ -212,7 +213,8 @@ async function buildCityCollision({ scene, world, log, lazy = false, manifest: m
     const sets = [bvh, buildings, props, posts];
     for (const s of sets) cw.add(s);
     built.set(t.name, { sets, tile: t });
-    (globalThis.__gameTimes ||= []).push([`col tile ${t.name}`, Math.round(performance.now() - tw), Math.round(tg - tw), Math.round(mainMs), r.ms.bvh, r.ms.prisms]);   // (wall, gather wall, gather busy, worker bvh, prisms)
+    (globalThis.__gameTimes ||= []).push([`col tile ${t.name}`, Math.round(performance.now() - tw), Math.round(tg - tw), Math.round(mainMs), r.ms.bvh, r.ms.prisms]);
+    traceCol(t.name, tw, performance.now(), { gather: Math.round(tg - tw), main: Math.round(mainMs), bvh: r.ms.bvh, prisms: r.ms.prisms, loader: !!window.__playLoader?.active });   // (claude/tilespeed)   // (wall, gather wall, gather busy, worker bvh, prisms)
     log(`third person: tile ${t.name} colliders: ${r.counts.tris} road + platform + shelter triangles, ${r.counts.buildings} footprints, ${r.counts.props} parked cars, ${r.counts.posts} posts; main thread ${mainMs.toFixed(1)} ms in slices of <= 4 ms, worker BVH ${r.ms.bvh} ms + prisms ${r.ms.prisms} ms`);
   }
   // (claude/xmasreview, rule walker-statics) colliders of layers placed after the tiles (the Christmas firs' planter +
