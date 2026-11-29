@@ -354,7 +354,7 @@ function orbitPreset(name) {
   orbit.target.copy(t); ORB_PREV.copy(t); camera.position.set(t.x + off[0], t.y + off[1], t.z + off[2]); orbit.update();
 }
 function orbitStep(p) {
-  const y = (p.y ?? 0) + 0.4;
+  const y = (p.y ?? 0) + (ORB.h ?? 0.4);      // (ORB.h: the orbit's focus height, set by scripted shots: a face close-up)
   FOCUS.set(p.x, y, p.z);
   camera.position.add(FOCUS.clone().sub(ORB_PREV)); orbit.target.copy(FOCUS); ORB_PREV.copy(FOCUS);
   orbit.update();
@@ -552,7 +552,7 @@ const graph = $("graph"), g2 = graph.getContext("2d");
 const HIST = 300, hist = { v: new Float32Array(HIST), lean: new Float32Array(HIST), slip: new Float32Array(HIST) };
 let hi = 0;
 
-window.__bike = { get state() { return s; }, ORB, orbitToggle, orbitPreset, get look() { return look; }, BIKE, BIKE_PARK, SURFACES, env, chase, place, P, K, mount, RIDE, MOUNT, PARK, PARK_SPOTS, keys: null };
+window.__bike = { get state() { return s; }, ORB, orbitToggle, orbitPreset, camera, orbit, get look() { return look; }, BIKE, BIKE_PARK, SURFACES, env, chase, place, P, K, mount, RIDE, MOUNT, PARK, PARK_SPOTS, keys: null };
 
 // ---------------------------------------------------------------- autumn leaves (claude/leaves, docs/LEAVES.md): leaf piles to
 // ride / walk through (viewer/leaves/labLeaves.js: the city's leaf system on the lab's ground); ?leaves=0: none

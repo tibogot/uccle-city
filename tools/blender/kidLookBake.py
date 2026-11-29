@@ -51,6 +51,13 @@ meta = json.load(open(os.path.join(CH, "kidA.json")))
 SLOTS = meta["kid"]["slots"]
 SI = {n: i for i, n in enumerate(SLOTS)}
 J = {k: np.array(v, np.float64) for k, v in json.load(open(os.path.join(CH, "kidA_rig.json")))["joints"].items()}   # glTF (y up, +z forward)
+# ROUND 3 (docs/KIDCHAR.md phase 9): kidGame.py writes look "r3"; the cloth-sim folds (tools/blender/kidClothFolds.py,
+# --poses DIR from tools/kid/kidPoseDump.mjs) replace most of the scripted folds, so the height range is wider
+LOOK = json.load(open(os.path.join(CH, "kidA_rig.json"))).get("look")
+R3 = LOOK == "r3"
+POSES = arg("--poses")
+if R3: HEIGHT_MM = 2.4                       # (viewer: KIDLOOK.r3.heightMM)
+PF = 0.3 if (R3 and POSES) else 1.0          # (round 3: the scripted folds kept at 30 % under the simulated ones: fine creases)
 
 # ------------------------------------------------------------------------------------------------ the mesh (glTF coords)
 me = lod0.data
@@ -171,12 +178,12 @@ for v0 in (0.015, 0.055):
 bl = jt & (cv >= 0.07) & (cv < 0.32)
 fz = (cv - 0.07) * Hm * 1000
 sag = np.sin(2 * np.pi * fz / 26.0 + 2.2 * np.sin(cu * 2 * np.pi * 3 + 0.7)) * (1 - sstep(0.07, 0.32, cv)) * (0.6 + 0.4 * np.cos(cu * 2 * np.pi * 2))
-h[bl] += (1.1 * sag)[bl]
+h[bl] += (1.1 * PF * sag)[bl]
 # the armpits: diagonal drag folds at the sides under the arms (u ~ 0.25 / 0.75, the upper chest)
 for u0, sgn in ((0.25, 1), (0.75, -1)):
     dd = (cu - u0) * circ * 1000; vz = (cv - 0.75) * Hm * 1000
     w_ = np.exp(-(dd / 45.0) ** 2) * np.exp(-(vz / 60.0) ** 2)
-    h[jt] += (0.9 * np.sin(2 * np.pi * (dd * sgn + vz) / 22.0) * w_)[jt]
+    h[jt] += (0.9 * PF * np.sin(2 * np.pi * (dd * sgn + vz) / 22.0) * w_)[jt]
 # the stand collar's turn line (v ~ 0.9) and its edge
 h[jt] -= (0.5 * ridge(dv(0.9), 1.2))[jt]; h[jt] += (0.4 * ridge(dv(0.985), 1.0))[jt]
 
@@ -189,7 +196,7 @@ dxw = AX - 0.03; dyw = Y - (pel - 0.10)
 h[wsk] += (0.8 * np.sin(2 * np.pi * (dxw * 0.8 - dyw) * 1000 / 14.0) * np.exp(-(dyw / 0.035) ** 2) * np.exp(-((dxw - 0.03) / 0.04) ** 2))[wsk]
 hemz = sh & (Y < zc + 0.07)
 up = (Y - zc) * 1000
-h[hemz] += (0.7 * np.sin(2 * np.pi * up / 18.0 + 3 * np.sin(np.arctan2(Z, AX - 0.088) * 2)) * np.exp(-(up / 45.0) ** 2))[hemz]
+h[hemz] += (0.7 * PF * np.sin(2 * np.pi * up / 18.0 + 3 * np.sin(np.arctan2(Z, AX - 0.088) * 2)) * np.exp(-(up / 45.0) ** 2))[hemz]
 h[sh] -= (0.6 * ridge(up - 18.0, 0.6) + 0.6 * ridge(up - 21.0, 0.6))[sh]                # the hem's double stitch
 cav[sh] *= (1 - 0.06 * sstep(30, 0, up))[sh]                                             # the hem's edge a bit worn
 # the waistband top (just under the jacket's hem; mostly hidden): a welt
@@ -199,7 +206,7 @@ h[sh] += (0.5 * ridge((Y - (hem + 0.006)) * 1000, 2.5))[sh]
 # (kidGame.py R2, the layout in kidA_rig.json "cells"): their folds / ribs / seams are BAKED here (round 1 computed them
 # in the material from the bind position; kidModel.js turns that off for this mesh)
 RIG = json.load(open(os.path.join(CH, "kidA_rig.json")))
-if RIG.get("look") == "r2":
+if RIG.get("look") in ("r2", "r3"):
     CL = RIG["cells"]
     def in_cell(name):
         x0_, y0_, w_, h_ = CL[name]
@@ -212,8 +219,8 @@ if RIG.get("look") == "r2":
     sl = is_("jacket") & in_cell("jk_sleeve")
     sA = np.clip((AX - 0.149) / 0.4, 0, 1)
     aArm = np.arctan2(Z - 0.034, Y - 1.117)
-    sleeveH = (0.9 * np.sin(AX * 2 * np.pi / 0.011 + 2 * np.sin(2 * aArm)) * gauss(sA, 0.5, 0.09)
-               + 0.8 * np.sin(AX * 2 * np.pi / 0.009 + 1.5 * np.sin(3 * aArm)) * gauss(sA, 0.84, 0.05)
+    sleeveH = (0.9 * PF * np.sin(AX * 2 * np.pi / 0.011 + 2 * np.sin(2 * aArm)) * gauss(sA, 0.5, 0.09)
+               + 0.8 * PF * np.sin(AX * 2 * np.pi / 0.009 + 1.5 * np.sin(3 * aArm)) * gauss(sA, 0.84, 0.05)
                + 0.5 * np.cos(aArm * 36) * sstep(0.925, 0.945, sA)
                + 0.6 * np.sin(2 * aArm + 40 * AX) * gauss(sA, 0.1, 0.08))
     h[sl] += sleeveH[sl]
@@ -279,6 +286,17 @@ if RIG.get("look") == "r2":
         h[hs] += (strands + locks)[hs]; cav[hs] *= (0.9 + 0.1 * np.clip(locks, -1, 1))[hs]
         g[hs] += 0.08
     print("round 2 cells baked: sleeves", int(sl.sum()), "socks", int(so_.sum()), "cap", int(cp.sum()), "hair shell", int(hs.sum()))
+
+# --- ROUND 3: the CLOTH-SIM folds (jacket + shorts; tools/blender/kidClothFolds.py): soft folds at the elbows, under
+# the arms, over the waist hem, behind the knees, as relief + a little occlusion in their valleys
+FOLD_STATS = {}
+if R3 and POSES:
+    exec(open(os.path.join(ROOT, "tools", "blender", "kidClothFolds.py"), encoding="utf-8").read(), globals())
+    FOLD_GAIN = float(arg("--fold-gain", "0.45"))     # (x the viewer's bump gain 2.5 ~ the folds' simulated depth)
+    for n in ("jacket", "shorts"):
+        m_ = is_(n); h[m_] += (FOLD_GAIN * FOLD)[m_]
+        cav[m_] *= (1 - 0.16 * np.clip(-FOLD / 2.5, 0, 1))[m_]
+    print("cloth folds baked:", FOLD_STATS)
 
 # --- the tee strip in the open zip: the collar rib (1.5 mm ribs, 1.6 cm deep) at the neckline
 te = is_("tee")
@@ -378,6 +396,25 @@ def save(arr, path):
     img.filepath_raw = path; img.file_format = "PNG"; img.save()
     return img
 det_img = save(D, os.path.join(CH, "kidA_detail.png"))
+# (round 3) the look's numbers for the gate (tools/kid/kidTest.mjs, rule kid-not-plastic): the FACE's base colour as
+# kidLookMaterial forms it before any light (the atlas, sRGB -> linear, x the cavity, the warm tint), its linear
+# luminance over the face's skin (the front of the head, the hairline left out), and the face vertices' AO
+lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+faceT = is_("skin") & (Y > neck0 + 0.03) & (Z > J["Head"][2] + 0.02) & (hairw < 0.05) & (np.abs(X) < 0.06)
+bc = lin(Asm[..., :3]) * cav[..., None]
+wm = np.clip(tint, 0, 1)[..., None] * 0.7
+bc = bc * (1 - wm) + bc * np.array([1.07, 0.86, 0.8]) * wm
+flum = 0.2126 * bc[..., 0] + 0.7152 * bc[..., 1] + 0.0722 * bc[..., 2]
+aoa = me.color_attributes[0] if len(me.color_attributes) else None
+fao = 1.0
+if aoa is not None and aoa.domain == "POINT":
+    ad = np.empty(len(aoa.data) * 4); aoa.data.foreach_get("color", ad); ad = ad.reshape(-1, 4)[:, 0]
+    fv = (slot_v == SI["skin"]) & (P[:, 1] > neck0 + 0.03) & (P[:, 2] > J["Head"][2] + 0.02) & (np.abs(P[:, 0]) < 0.06)
+    if fv.any(): fao = float(ad[fv].mean())
+LOOKJ = {"look": LOOK, "heightMM": HEIGHT_MM, "face": {"texels": int(faceT.sum()), "albedoLum": round(float(flum[faceT].mean()), 4) if faceT.any() else 0,
+         "ao": round(fao, 4)}, "folds": FOLD_STATS}
+json.dump(LOOKJ, open(os.path.join(CH, "kidA_look.json"), "w"), indent=1)
+print("look numbers", LOOKJ)
 print("detail", os.path.join(CH, "kidA_detail.png"), "R range", float(R[cov].min()), float(R[cov].max()))
 
 # ------------------------------------------------------------------------------------------------ the tiling fabric sheet

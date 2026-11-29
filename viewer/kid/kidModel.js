@@ -117,10 +117,18 @@ export const KIDLOOK = {
  *  occluded down to 0.8 at most (0.95 on the skin); the creases still shade through the baked cavity and the relief. */
 KIDLOOK.r2 = { aoColour: 0.97, aoSky: 0.8, aoSkin: 0.95 };
 KIDLOOK.r1 = { aoColour: 0.82, aoSky: 0, aoSkin: 0 };
+/** ROUND 3 (docs/KIDCHAR.md phase 9, 2026-11-29): the jacket's and shorts' folds come from a CLOTH SIM (tools/blender/
+ *  kidClothFolds.py: soft folds at the elbows, under the arms, over the waist hem, behind the knees, baked into the
+ *  relief + cavity of kidA_detail: the height range 2.4 mm), and the FACE back to a healthy brightness: round 2 read ~9 %
+ *  darker than the old look in the face close-up (the old one had the skin "glow" emissive: the plastic read; it sits
+ *  under the brim). Not a light (rule fixed-light-count, kid-not-plastic): the skin's ALBEDO lifted a little (skinGain),
+ *  the face's more (faceGain over the head above faceY, bind metres: kidA_rig.json neck_01 1.213), and the face's
+ *  sky AO floor a touch higher (aoSkin). Gate: kida "the face's base colour" (kidA_look.json faceAlbedoLum x these). */
+KIDLOOK.r3 = { aoColour: 0.97, aoSky: 0.8, aoSkin: 0.97, heightMM: 2.4, skinGain: 1.03, faceGain: 1.1, faceY: 1.215 };
 /** ?kidlook=old: the look before 2026-11-28 (kidAtlasMaterial, round 1's mesh); ?kidlook=r1: round 1 (kidLookMaterial on
- *  round 1's mesh, kidA_r1.*); default "r2": round 2 */
+ *  round 1's mesh, kidA_r1.*); ?kidlook=r2: round 2 (kidA_r2.*); default "r3": round 3 */
 const LOOK_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("kidlook") : null;
-export const KID_LOOK = LOOK_Q === "old" ? "old" : LOOK_Q === "r1" ? "r1" : "r2";
+export const KID_LOOK = LOOK_Q === "old" ? "old" : LOOK_Q === "r1" ? "r1" : LOOK_Q === "r2" ? "r2" : "r3";
 export const KID_LOOK_OLD = KID_LOOK === "old";
 
 class KidLookLighting extends THREE.PhysicalLightingModel {
@@ -167,9 +175,10 @@ const bumpFromHeight = Fn(([hgt]) => {
   return det.abs().mul(normalView).sub(grad).normalize();
 });
 
-export function kidLookMaterial(slots, urls = {}, renderer = null, round = 2) {
+export function kidLookMaterial(slots, urls = {}, renderer = null, round = 3) {
   const L = KIDLOOK, per = (o, d) => slots.map((n) => o[n] ?? d);
-  const R = round === 1 ? L.r1 : L.r2;
+  const R = round === 1 ? L.r1 : round === 2 ? L.r2 : L.r3;
+  const hMM = R.heightMM ?? L.heightMM;
   const ph = new THREE.DataTexture(new Uint8Array([214, 170, 140, 255]), 1, 1); ph.colorSpace = THREE.SRGBColorSpace; linearPlaceholder(ph); ph.needsUpdate = true;
   const tex = texture(ph, uv());
   const det = texture(dataTex([128, 128, 255, 128]), uv());
@@ -218,7 +227,7 @@ export function kidLookMaterial(slots, urls = {}, renderer = null, round = 2) {
   const capH = groove(seamF.add(select(pB.z.greaterThan(0.06), float(0), float(99)))).add(groove(seamB));
   const procH = sleeveH.mul(inSleeve).add(sockH.mul(isSocks)).add(capH.mul(isCap)).mul(mm);
   // (round 2: those folds are baked into the 2-D cells: off here)
-  const hgt = round === 1 ? D.r.sub(0.5).mul(2 * L.heightMM * mm).add(micro.mul(mv.y)).add(procH) : D.r.sub(0.5).mul(2 * L.heightMM * mm).add(micro.mul(mv.y));
+  const hgt = round === 1 ? D.r.sub(0.5).mul(2 * hMM * mm).add(micro.mul(mv.y)).add(procH) : D.r.sub(0.5).mul(2 * hMM * mm).add(micro.mul(mv.y));
   const uBump = uniform(L.bump);                                    // (a tuning knob: kid.material.userData.uBump.value)
   m.normalNode = bumpFromHeight(hgt.mul(uBump));
   // colour: the atlas x cavity x a little fibre mottle; the skin warmed / the scalp toward the hair colour
@@ -228,6 +237,8 @@ export function kidLookMaterial(slots, urls = {}, renderer = null, round = 2) {
   const hc = new THREE.Color(L.hair);
   base = mix(base, vec3(hc.r, hc.g, hc.b).mul(0.75), hairT.mul(0.85).mul(isSkin));
   base = base.mul(mix(float(R.aoColour), float(1), ao));            // a gentle contact darkening (the AO's job is below)
+  // (round 3: the skin's albedo a little higher, the face's more: round 2's face read ~9 % under the old look)
+  if (R.skinGain) base = base.mul(mix(float(1), mix(float(R.skinGain), float(R.faceGain), smoothstep(R.faceY, R.faceY + 0.04, pB.y)), isSkin));
   m.colorNode = base;
   // (round 2: the skin's sky AO floor higher still: the face sits under the brim, and without round 0's glow it read
   // ~20 % darker than the old look in the bike lab's face close-up)
@@ -240,7 +251,7 @@ export function kidLookMaterial(slots, urls = {}, renderer = null, round = 2) {
   const Hc = vec3(-0.35, 0.45, 1).normalize().add(positionViewDirection).normalize();
   m.emissiveNode = vec3(1, 1, 1).mul(normalView.dot(Hc).clamp().pow(500).mul(0.7)).mul(isEyes);
   m.opacityNode = tex.a.mul(float(1).sub(uHide.element(slot)));
-  m.userData.slots = slots; m.userData.uHide = uHide; m.userData.tex = tex; m.userData.look = round === 1 ? "r1" : "r2"; m.userData.uBump = uBump;
+  m.userData.slots = slots; m.userData.uHide = uHide; m.userData.tex = tex; m.userData.look = round === 1 ? "r1" : round === 2 ? "r2" : "r3"; m.userData.uBump = uBump;
   if (urls.atlas && urls.atlas !== "none" && typeof window !== "undefined") {
     import("three/addons/loaders/KTX2Loader.js").then(({ KTX2Loader }) => {
       const ktx = new KTX2Loader().setTranscoderPath(TRANSCODER);
@@ -274,7 +285,7 @@ export function prepareKid(gltf, { palette = KID_PALETTE, atlas = null, detail =
   const slots = meshes[0].geometry.userData?.slots || gltf.parser?.json?.meshes?.[0]?.extras?.slots || Object.keys(palette);
   const material = !atlas ? kidMaterial(slots, palette)
     : look === "old" ? kidAtlasMaterial(slots, atlas, renderer)
-    : kidLookMaterial(slots, { atlas, detail: detail ?? atlas.replace(/_atlas\.ktx2$/, "_detail.ktx2"), fabric: fabric ?? atlas.replace(/[^/]*_atlas\.ktx2$/, "kid_fabric.ktx2") }, renderer, look === "r1" ? 1 : 2);
+    : kidLookMaterial(slots, { atlas, detail: detail ?? atlas.replace(/_atlas\.ktx2$/, "_detail.ktx2"), fabric: fabric ?? atlas.replace(/[^/]*_atlas\.ktx2$/, "kid_fabric.ktx2") }, renderer, look === "r1" ? 1 : look === "r2" ? 2 : 3);
   for (const m of meshes) { m.material = material; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
   let lod = 0;
   const kid = {

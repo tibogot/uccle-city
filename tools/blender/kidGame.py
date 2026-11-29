@@ -32,6 +32,10 @@ CAP_MODE = arg("--cap", "fwd")            # the renders' brim (the GLB has both)
 # turn-up cuff, the socks' rib, the sneakers' sole lip / laces / tongue, a smooth brim, a hair shell with chunky locks, a
 # friendlier face. --r1 rebuilds round 1 exactly (models/characters/kidA_r1.* are that build, ?kidlook=r1 / old)
 R2 = "--r1" not in argv
+# ROUND 3 (docs/KIDCHAR.md phase 9): the shorts' turn-up cuffs smooth up close (the hem ring refined 3 x by the
+# 4-point scheme before the cuff is extruded, a rounded fold and a mid loop in the band); the folds come from a cloth
+# sim (tools/blender/kidLookBake.py --poses). --r2 rebuilds round 2 (models/characters/kidA_r2.* are that build)
+R3 = R2 and "--r2" not in argv
 
 def sel_only(o):
     bpy.ops.object.mode_set(mode="OBJECT") if bpy.context.object and bpy.context.object.mode != "OBJECT" else None
@@ -582,7 +586,9 @@ def build_outfit():
             if e.group in (gi.get("thigh_l"), gi.get("thigh_r")):
                 m = e.weight * 0.8; e.weight -= m; moved += m
         if moved > 0: pg.add([v.index], moved, "ADD")
-    for o, rep in ((parts[SHORTS], 18), (jacket, 3)): smooth_weights(o, rep)
+    # (round 3: the rebuilt shorts tore 1.01 % at the hips in the Walk - the front pocket's lip, x 0.107 y 0.71 - where
+    # round 2's build had 0.66 %: their weights relaxed longer, 28 passes)
+    for o, rep in ((parts[SHORTS], 28 if R3 else 18), (jacket, 3)): smooth_weights(o, rep)
     print(f"outfit: jacket {len(jacket.data.polygons)} f, socks {len(socks.data.polygons)} f, cap {len(cap.data.polygons)} f, tee -{len(gone_t)} v, shoes -{len(gone2)} v")
     return {"kid_jacket": jacket, "kid_socks": socks, "kid_cap": cap, "kid_brim_f": brims[0], "kid_brim_b": brims[1], **extra}
 
@@ -647,6 +653,33 @@ def shorts_r2(o, ztop, knee, spine_y):
     bm.normal_update()
     bvh = BVHTree.FromBMesh(bm)
     hem_e = [e for e in bm.edges if e.is_boundary and all(v.co.z < knee + 0.12 for v in e.verts)]
+    if R3:
+        # (round 3: the cuff was low-poly up close - the decimated MPFB hem has only 8 vertices round each leg, so the
+        # opening's outline and the cuff band were visibly polygonal. The hem ring is refined 3 x by the 4-point
+        # interpolating scheme (each new vertex on the smooth curve through its 4 neighbours, not on the chord), the
+        # faces above it split to match)
+        for _ in range(3):      # (8 -> 64 vertices round each leg: <= 6 deg apart)
+            ring = {v for e in hem_e for v in e.verts}
+            nbr = {v: [e.other_vert(v) for e in v.link_edges if e in set(hem_e)] for v in ring}
+            tgt = {}
+            for e in hem_e:
+                a, b = e.verts
+                pa = [q for q in nbr[a] if q is not b]; pb = [q for q in nbr[b] if q is not a]
+                if len(nbr[a]) == 2 and len(nbr[b]) == 2 and pa and pb:
+                    tgt[frozenset((a, b))] = (a.co * 9 + b.co * 9 - pa[0].co - pb[0].co) / 16
+                else:
+                    tgt[frozenset((a, b))] = (a.co + b.co) / 2
+            old = set(bm.verts)
+            bmesh.ops.subdivide_edges(bm, edges=list(hem_e), cuts=1, use_grid_fill=False)
+            for v in [v for v in bm.verts if v not in old]:
+                ns = [e.other_vert(v) for e in v.link_edges]
+                for k_, p_ in tgt.items():
+                    if k_ <= set(ns): v.co = p_; break
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+            bm.normal_update()
+            hem_e = [e for e in bm.edges if e.is_boundary and all(v.co.z < knee + 0.12 for v in e.verts)]
+        print(f"shorts: the hem rings refined to {len(hem_e)} edges")
+        bvh = BVHTree.FromBMesh(bm)
     src_uv = {}
     for e in hem_e:
         for v in e.verts:
@@ -671,10 +704,30 @@ def shorts_r2(o, ztop, knee, spine_y):
         org = {}
         # (one band from the hem's fold up and out, then its top edge back onto the leg: a first try with a separate
         # 3 mm bottom lip made long thin triangles that folded, kidTest's spike row)
-        nv1, ne1, nf1 = extrude(ring0, None)
-        for v in nv1:
-            v0 = min(vs0, key=lambda q: (q.co - v.co).length); org[v] = v0
-            v.co = v0.co + rad[v0] * 0.0026 + Vector((0, 0, 0.026))
+        if R3:
+            # (round 3) the fold ROUNDED (a loop under the hem, out 1.3 mm and 0.9 mm down, and one 2.5 mm up the band)
+            # and a mid loop up the band: smooth normals round the fold, no hard edge, the band's shading even
+            prof = ((0.0013, -0.0009, "fold"), (0.0024, 0.0025, "band"), (0.0027, 0.013, "band"), (0.0026, 0.026, "band"))
+            pe, pv = ring0, vs0
+            for dr, dz, kind in prof:
+                nv_, ne_, nf_ = extrude(pe, None)
+                for v in nv_:
+                    src = min(pv, key=lambda q: (q.co - v.co).length); v0 = org.get(src, src); org[v] = v0
+                    v.co = v0.co + rad[v0] * dr + Vector((0, 0, dz))
+                for f in nf_:
+                    f.normal_update()
+                    q0 = next((org[x] for x in f.verts if x in org), f.verts[0])
+                    want = (rad[q0] - Vector((0, 0, 1))).normalized() if kind == "fold" else rad[q0]
+                    if f.normal.dot(want) * sg < 0: bmesh.ops.reverse_faces(bm, faces=[f])
+                    for l in f.loops: l[uvl].uv = src_uv.get(org.get(l.vert, l.vert), Vector((0.5, 0.05)))
+                pe, pv = ne_, nv_
+            nv1, ne1 = pv, pe
+            nf1 = []
+        else:
+            nv1, ne1, nf1 = extrude(ring0, None)
+            for v in nv1:
+                v0 = min(vs0, key=lambda q: (q.co - v.co).length); org[v] = v0
+                v.co = v0.co + rad[v0] * 0.0026 + Vector((0, 0, 0.026))
         nv2, ne2, nf2 = extrude(ne1, None)
         for v in nv2:
             v1 = min(nv1, key=lambda q: (q.co - v.co).length); org[v] = org[v1]
@@ -686,7 +739,7 @@ def shorts_r2(o, ztop, knee, spine_y):
                 if f.normal.dot(want(f)) * sg < 0: bmesh.ops.reverse_faces(bm, faces=[f])
                 for l in f.loops:
                     l[uvl].uv = src_uv.get(org.get(l.vert, l.vert), Vector((0.5, 0.05)))
-        sharp += ring0            # (the fold at the bottom crisp; the cuff's top rolls soft)
+        if not R3: sharp += ring0            # (the fold at the bottom crisp; the cuff's top rolls soft; round 3: rounded)
     for e in sharp: e.smooth = False
     fill_weights(bm)
     bm.transform(mwi); bm.to_mesh(o.data); bm.free()
@@ -1350,7 +1403,7 @@ def game():
             "tris": [len(o.data.polygons) for o in lods], "slots": [m.name for m in kid.data.materials],
             "tposeWorstDeg": round(worst, 3), "atlas": "kidA_atlas.ktx2", "sole": 0.0}
     if R2:      # (kidLookBake.py bakes the 2-D garment cells from these: the round's layout)
-        rigj["look"] = "r2"; rigj["cells"] = CELLS; rigj["sockRib"] = GARM.get("rib0")
+        rigj["look"] = "r3" if R3 else "r2"; rigj["cells"] = CELLS; rigj["sockRib"] = GARM.get("rib0")
     json.dump(rigj, open(os.path.join(GOUT, "kidA_rig.json"), "w"), indent=1)
     print("GAME", json.dumps({k: rigj[k] for k in ("height", "pelvisScale", "tris", "tposeWorstDeg")}))
     return arm, lods

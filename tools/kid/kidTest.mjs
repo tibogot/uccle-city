@@ -123,8 +123,47 @@ if (IS_A) {
     const C = rig.cells || {};
     const inCell = (cell) => { const c = C[cell]; if (!c) return 0; let n = 0; for (let i = 0; i < SLa.length; i++) { const u = UVa[2 * i] * 2048, v = (1 - UVa[2 * i + 1]) * 1280; if (u >= c[0] && u < c[0] + c[2] && v >= c[1] && v < c[1] + c[3]) n++; } return n; };
     const nSleeve = inCell("jk_sleeve"), nShell = inCell("hairshell");
-    check("kid look r2: 2-D cells for the sleeves, socks, cap, brims (folds baked) + the hair shell's cell", rig.look === "r2" && !flat.length && nSleeve > 200 && nShell > 100,
+    check("kid look r2: 2-D cells for the sleeves, socks, cap, brims (folds baked) + the hair shell's cell", ["r2", "r3"].includes(rig.look) && !flat.length && nSleeve > 200 && nShell > 100,
       `${flat.length ? "flat: " + flat.join(",") : "socks / cap / brims span >= 32 texels both ways"}, sleeves ${nSleeve} and hair shell ${nShell} vertices in their cells`, "all 2-D, both cells used");
+    // ROUND 3 (docs/KIDCHAR.md phase 9, rule kid-not-plastic): round 2's mesh + maps kept for ?kidlook=r2; the shorts'
+    // cuffs smooth (the hem ring refined: the largest angle round the leg between the lowest ring's vertices); the cloth-
+    // sim folds present (kidA_look.json, tools/blender/kidLookBake.py --poses); the FACE's base colour (the atlas x the
+    // cavity x the warm tint, linear luminance over the face's skin, from kidA_look.json) x KIDLOOK.r3's face gain and
+    // colour AO in a healthy fair-skin range and brighter than round 2's (whose face read ~9 % under the old look)
+    if (rig.look === "r3") {
+      const r2p = path.join(ROOT, "models/characters/kidA_r2.glb");
+      const r2 = fs.existsSync(r2p) ? readGLB(r2p) : null;
+      const r2t = r2 ? r2.json.accessors[r2.json.meshes[0].primitives[0].indices].count / 3 : 0;
+      const r2f = ["kidA_r2.json", "kidA_r2_atlas.ktx2", "kidA_r2_detail.ktx2"].filter((f) => !fs.existsSync(path.join(ROOT, "models/characters", f)));
+      check("kid look r3: round 2's mesh + maps kept for ?kidlook=r2 (kidA_r2.*, LOD0 30,854)", r2t === 30854 && !r2f.length, r2 ? `kidA_r2.glb LOD0 ${r2t}${r2f.length ? ", missing " + r2f.join(",") : ""}` : "missing", "30854, all files");
+      const cuffGap = (g, sl) => {
+        const p = g.json.meshes[0].primitives[0], P = g.accessor(p.attributes.POSITION), S = g.accessor(p.attributes._SLOT), si = sl.indexOf("shorts");
+        let worst = 0;
+        for (const sx of [1, -1]) {
+          const ids = []; for (let i = 0; i < S.length; i++) if (Math.round(S[i]) === si && P[3 * i] * sx > 0.02) ids.push(i);
+          const ymin = Math.min(...ids.map((i) => P[3 * i + 1]));
+          const tube = ids.filter((i) => P[3 * i + 1] < ymin + 0.06);      // (the hem slants up ~3 cm at the back)
+          const cx = tube.reduce((a, i) => a + P[3 * i], 0) / tube.length, cz = tube.reduce((a, i) => a + P[3 * i + 2], 0) / tube.length;
+          const an = tube.map((i) => Math.atan2(P[3 * i + 2] - cz, P[3 * i] - cx) * 57.2958).sort((a, b) => a - b);
+          let gap = 360 - an[an.length - 1] + an[0];
+          for (let k = 1; k < an.length; k++) gap = Math.max(gap, an[k] - an[k - 1]);
+          worst = Math.max(worst, gap);
+        }
+        return worst;
+      };
+      const gNow = cuffGap(kid, slots), g2 = r2 ? cuffGap(r2, JSON.parse(fs.readFileSync(path.join(ROOT, "models/characters/kidA_r2.json"), "utf8")).kid.slots) : NaN;
+      check("kid look r3: the shorts' cuffs smooth (the widest angle round the leg between the cuff's vertices, its lowest 6 cm)", gNow <= 12, `${gNow.toFixed(1)} deg (round 2: ${g2.toFixed(1)})`, "<= 12 deg");      // (the MPFB hem had 8 vertices round each leg: ~67 deg gaps; refined x 8, uneven)
+      const lp = path.join(ROOT, "models/characters/kidA_look.json");
+      const LJ = fs.existsSync(lp) ? JSON.parse(fs.readFileSync(lp, "utf8")) : null;
+      const F = LJ?.folds || {};
+      check("kid look r3: cloth-sim folds baked on the jacket and the shorts (|fold| p95, mm)", LJ?.look === "r3" && F.jacket_p95mm >= 0.6 && F.jacket_p95mm <= 4 && F.shorts_p95mm >= 0.4 && F.shorts_p95mm <= 4 && F.jacket_texels > 5000 && F.shorts_texels > 2000,
+        LJ ? `jacket ${F.jacket_p95mm} mm on ${F.jacket_texels} texels, shorts ${F.shorts_p95mm} mm on ${F.shorts_texels}` : "no kidA_look.json", "jacket 0.6-4, shorts 0.4-4 mm");
+      const K3 = KIDLOOK.r3, K2 = KIDLOOK.r2, ao = LJ?.face?.ao ?? 1, al = LJ?.face?.albedoLum ?? 0;
+      const aoC = (k) => k.aoColour + (1 - k.aoColour) * ao;
+      const e3 = al * K3.faceGain * aoC(K3), e2 = al * aoC(K2);
+      check("kid look r3: the face's base colour healthy (linear luminance, fair skin) and brighter than round 2's", e3 >= 0.3 && e3 <= 0.5 && e3 / e2 >= 1.06 && e3 / e2 <= 1.16,
+        `${e3.toFixed(3)} (round 2 ${e2.toFixed(3)}: x ${(e3 / e2).toFixed(3)}; ${LJ?.face?.texels ?? 0} face texels, AO ${ao})`, "0.30-0.50, x 1.06-1.16 round 2");
+    }
   } else check("kid look: no triangles added (LOD0 21,518 as before the round)", tris[0] === 21518, `${tris[0]}`, "21518");
 }
 
@@ -685,8 +724,11 @@ else {
     // torso out of the photo range: not taken)
     const up = ["seated", "standing", "air"].filter((k) => R[k]), wUp = Math.max(...up.map((k) => R[k].hump)), wAll = Math.max(...Object.values(R).map((r) => r.hump));
     const worstK = Object.entries(R).sort((a, b) => b[1].hump - a[1].hump)[0][0];
-    check(`the back on the BMX (${Object.keys(R).length} modes x 2 crank angles; rule kid-back-natural): seated / standing / air no hump, crouched modes rounded at most like a rider's`, wUp <= 0.03 && wAll <= 0.052,
-      `seated / standing / air ${(wUp * 100).toFixed(1)} cm; worst ${worstK} ${(wAll * 100).toFixed(1)} cm`, "<= 3 cm, all <= 5.2 cm");
+    // (kid look round 3: crouched (Space, a grind, a wobble) the back stays an athletic rider's - the bend at the lower
+    // back, the chest up (RIDE_KIDA crouchSpread / crouchChest): <= 4 cm; round 2 rounded 4.8 in a grind, 5.0 in a wobble)
+    const cr = ["crouched", "grindL", "grindR", "wobbleL", "wobbleR"].filter((k) => R[k]), wCr = Math.max(...cr.map((k) => R[k].hump));
+    check(`the back on the BMX (${Object.keys(R).length} modes x 2 crank angles; rule kid-back-natural): seated / standing / air no hump, crouched an athletic flat back`, wUp <= 0.03 && wCr <= (IS_A ? 0.04 : 0.052) && wAll <= (IS_A ? 0.045 : 0.052),
+      `seated / standing / air ${(wUp * 100).toFixed(1)} cm; crouched / grind / wobble ${(wCr * 100).toFixed(1)} cm; worst ${worstK} ${(wAll * 100).toFixed(1)} cm`, IS_A ? "<= 3, crouched <= 4, all <= 4.5 cm" : "<= 3 cm, all <= 5.2 cm");
   }
   // pushing + the crash poses + the mount blend: finite
   let bad = 0;

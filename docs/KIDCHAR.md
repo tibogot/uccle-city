@@ -717,3 +717,72 @@ CPU-skinned mesh, Idle / Walk / Sit / Push), `sheet_walk_ride_before_after.png` 
 The hint read "Z feeble · X smith" on an AZERTY while the controls menu read W: its first text was a QWERTY string, replaced
 once at the first grind. It is now debug/bikeControls.js `grindHelpText()` (the menu's lookup), set at load and re-set on
 `onKeyCaps` (the layout map arriving, a remap, a reset). Row `bikespot` checks it with an AZERTY map and a remap.
+
+## Phase 9: the kid look, round 3: cloth-sim folds, the face, the cuffs, the crouch (2026-11-29, branch claude/kidlook3)
+The owner wants the bike lab and the kid's look finished before the bike goes into the city. Round 2 left: procedural
+folds (the jacket read as a smooth shell), the face ~9 % darker than the old look, low-poly shorts cuffs up close, and a
+4.8 cm rounded back in the grind crouch. Rule **kid-cloth-folds** (new), kid-back-natural (tightened). Round 2's files stay
+as models/characters/kidA_r2.* behind **`?kidlook=r2`** (features.js `kidlook` select); `?kidlook=r1` / `old` as before.
+
+### Build
+```
+blender -b --factory-startup -P tools/blender/kidMakeHuman.py -- --cand a2 --game        # round 3 (--r2: round 2)
+python -E tools/kid/kidAtlas.py; node tools/characters/ualBuild.mjs --kid --src kidA
+node --import ./tools/heap/register.mjs tools/kid/kidPoseDump.mjs --out <dir>             # the poses for the cloth sim
+blender -b --factory-startup -P tools/blender/kidLookBake.py -- --poses <dir> [--renders DIR]
+python -E tools/kid/kidLookPack.py
+```
+
+### Cloth-sim folds (tools/blender/kidClothFolds.py, exec'd by kidLookBake.py)
+- **The poses** (tools/kid/kidPoseDump.mjs): LOD0 CPU-skinned like the GPU, 7 eased stages from the T-pose bind to the
+  Idle (with BACK_POSE), seated pedalling and standing on the pedals (riderIK + RIDE_KIDA on the BMX, as the game), in
+  the pelvis's bind frame, with gravity in that frame.
+- **The cloth**: the garment's OUTER surface (faces whose normal points away from the nearest bone; the solidified
+  jacket's inner shell left out), subdivided once (jacket 9,648 vertices, shorts 2,893). Blender cloth: tension and
+  compression 25 (it cannot shrink, so it BUCKLES where the skinned surface shortens: the elbows, under the arms, over
+  the waist hem, behind the knees), bending 0.06, quality 10, 10 frames a stage + 16 to settle. The goal is the skinned
+  surface (absolute shape keys); pinned hard at the elastic hem, cuffs, collar, waistband and turn-ups, softly (0.25)
+  elsewhere. It collides with a copy of itself 4 mm inward (the skin under the clothes is hidden in the mesh).
+- **The fold height** = the settled cloth's offset along the goal's normal, minus a ~2.5 cm smooth of it (folds, not
+  sag), clamped to 4 mm; vertices where the sim lost the body (> 12 mm lateral drift) count as no fold. Blended Idle 0.5,
+  seated 0.25, standing 0.25, looked up per texel through the subdivided bind surface, mirrored in x (the shorts' legs and
+  the sleeves share cells). Into kidA_detail: relief x 0.45 (x the viewer's bump 2.5 ~ the simulated depth) and a little
+  valley cavity; the scripted sag / armpit / elbow / hem waves kept at 30 % as fine creases. The height range is 2.4 mm
+  (KIDLOOK.r3.heightMM).
+- First try: a 0.06 soft pin let the riding poses' arm swing drag panels up to 60 cm away (offsets clamped at 4 mm
+  everywhere); 0.25 and 10 frames a stage keep 99 % of the jacket in the Idle, 85 / 78 % seated / standing.
+
+| | jacket | shorts |
+|---|---|---|
+| kept (Idle / seated / standing) | 98.9 / 85.2 / 78.5 % | 99.2 / 93.8 / 94.6 % |
+| fold p95 per pose (mm) | 1.5 / 2.8 / 3.0 | 3.0 / 3.7 / 3.3 |
+| blended |fold| p95 on its texels | 0.9 mm (19,813 texels) | 1.8 mm (13,484) |
+
+### The face (KIDLOOK.r3, viewer/kid/kidModel.js)
+No light added (rule fixed-light-count) and no emissive: the skin's albedo x 1.03, the face's (bind y > 1.215, the neck
+joint) x 1.10, the skin's sky AO floor 0.95 -> 0.97. The face's base colour (atlas x cavity x warm tint, linear
+luminance, kidA_look.json) 0.358 -> 0.394.
+
+### The shorts' cuffs (kidGame.py shorts_r2, R3)
+The decimated MPFB hem had 8 vertices round each leg. The ring is refined 3 x by the 4-point interpolating scheme (64
+round each leg, each new vertex on the smooth curve through its neighbours), the fold is rounded (a loop under the hem
+and one 2.5 mm up the band) with a mid loop in the band, and the fold edge is no longer sharp. The widest gap round the
+leg: 66.6 -> 10.5 deg. The shorts' weights relaxed 28 passes (18): the rebuild tore 1.01 % at the hips (the pocket lip in
+the Walk; round 2's build 0.66 %); now within the 1 % row.
+
+### The crouched back (RIDE_KIDA crouchSpread / crouchChest)
+The rider spread the spine's bend 30 / 35 / 35 % over spine_01..03 in every pose. Under the crouch weight only (Space,
+a landing, a grind, a wobble) the cumulative shares move to 75 / 95 % (the bend at the lower back) and spine_03 lifts
+0.25 rad x crouch (chest up). A pelvis hinge was tried: no effect (the reach search gives the same trunk). Grind 4.8 ->
+3.2 cm, wobble 5.0 -> 3.5, crouched 3.5 -> 2.4; seated / standing / air 2.0 unchanged; the photo ranges and the
+poke-through (0 pairs in 11 modes x 4 cranks) unchanged.
+
+### Numbers
+| | round 2 | round 3 |
+|---|---|---|
+| tris LOD0 / 1 / 2 | 30,854 / 9,800 / 2,371 | 32,182 / 9,799 / 2,373 (budget 35k / 10.5k / 2.6k) |
+| draws | 1 per LOD (+ shadow) | same |
+| textures | 1.49 + 0.19 + 0.28 MB | 1.45 + 0.19 + 0.27 = 1.91 MB |
+
+Checks (gate row `kida`, 52): round 2 kept, the cuffs <= 12 deg, the folds present, the face's base colour 0.30-0.50 and
+1.06-1.16 x round 2's, the back crouched <= 4 cm / every mode <= 4.5 cm.
