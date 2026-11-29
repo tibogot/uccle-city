@@ -4561,6 +4561,7 @@ var RISER = 0.17;
 var TREAD = 0.3;
 var STEPS_MIN = 0.12;
 var fr = (x) => x - Math.floor(x);
+var WALL_LOOK_OLD = typeof location !== "undefined" && /[?&]walllook=old(&|$)/.test(location.search ?? "");
 function segGrid(C2 = 4) {
   const g = /* @__PURE__ */ new Map(), K2 = (i, j) => (i + 5e4) * 1e5 + (j + 5e4);
   return {
@@ -4827,11 +4828,7 @@ function retainingWalls(edges, ground, gardenNear, { slope = 0.6, inTile = () =>
     }
     runs++;
   }
-  const look = [];
-  for (let r = 0; r < runs; r++) {
-    const e = wall2[runE.indexOf(r)], h = fr(Math.sin(e[0] * 12.9898 + e[2] * 78.233) * 43758.5453), h2 = fr(Math.sin(e[0] * 39.346 + e[2] * 11.135) * 24634.6345);
-    look.push(h < STONE_SHARE ? { kind: 5, tone: 0 } : { kind: 4, tone: Math.min(3, Math.floor(h2 * 4)) });
-  }
+  const look = runLooks(wall2, runE, runs);
   const stone = { pos: [], nrm: [], uv: [], idx: [], kind: [], tone: [], step: [] }, lawn = { pos: [], nrm: [], uv: [], idx: [] };
   const hold = { pos: [], nrm: [], uv: [], idx: [] }, tops = { pos: [], nrm: [], uv: [], idx: [] };
   let cur = { kind: 1, tone: 0 };
@@ -5009,6 +5006,25 @@ function retainingWalls(edges, ground, gardenNear, { slope = 0.6, inTile = () =>
     return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   });
   return { stone, lawn, gateSteps: flights.length, flightCap, capBox, tops: { position: Float32Array.from(tops.pos), index: Uint32Array.from(tops.idx), wall: true }, hold: { position: Float32Array.from(hold.pos), index: Uint32Array.from(hold.idx) }, edges: wall2.length, runs, piers, metres: +len.toFixed(1) };
+}
+function runLooks(wall2, runE, runs, old = WALL_LOOK_OLD) {
+  const key = new Array(runs).fill(null);
+  for (let i = 0; i < wall2.length; i++) {
+    const r = runE[i], e = wall2[i];
+    if (old) {
+      if (!key[r]) key[r] = [e[0], e[2]];
+      continue;
+    }
+    for (const [x, z] of [[e[0], e[2]], [e[3], e[5]]]) {
+      const k = key[r];
+      if (!k || x < k[0] || x === k[0] && z < k[1]) key[r] = [x, z];
+    }
+  }
+  return key.map(([x0, z0]) => {
+    const x = old ? x0 : Math.round(x0 * 100) / 100, z = old ? z0 : Math.round(z0 * 100) / 100;
+    const h = fr(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453), h2 = fr(Math.sin(x * 39.346 + z * 11.135) * 24634.6345);
+    return h < STONE_SHARE ? { kind: 5, tone: 0 } : { kind: 4, tone: Math.min(3, Math.floor(h2 * 4)) };
+  });
 }
 function appendToPart(part, G2, ex = {}) {
   if (!G2.idx.length) return part;
@@ -25301,4 +25317,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "f06b45624e91c6e4";
+self.__TILE_CODE_HASH = "0b5444300c6da28d";
