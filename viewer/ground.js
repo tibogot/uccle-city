@@ -23,6 +23,8 @@ import { Fn, If, float, int, vec2, vec3, vec4, color, mix, smoothstep, positionW
   cameraPosition, cameraViewMatrix, length, floor, fract, dot, pow, cos, sin, select, normalize, fwidth } from "three/tsl";
 import { hash22 } from "./materials/antitile.js";
 import { SEASON } from "./seasons/seasonMode.js";
+import { CROWNS_POOL } from "./leaves/crownSeason.js";
+import { orthoAutumn } from "./leaves/crownLook.js";
 import { addLampLight } from "./lampLight.js";
 import { noise2D, bumpNormal } from "./tslkit.js";
 
@@ -358,7 +360,8 @@ function texturedGround(cover, bounds, contour, perObject = false) {
     let col = colV.mul(macro.add(1));
     col = mix(col, color(0x1c2a2c), mk.a);                    // water (the ponds' own surface draws over it)
 
-    col = mix(col, orthoTex.rgb, far);
+    // (claude/autumncrowns) the orthophoto's canopy with the crowns' autumn tint, as the far tiles' (crownLook.js)
+    col = mix(col, CROWNS_POOL ? orthoAutumn(orthoTex.rgb) : orthoTex.rgb, far);
     return col;
   });
   const mk = mkV, far = farV, nrm = nrmV, ra = raV;

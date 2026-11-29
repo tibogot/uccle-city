@@ -26,6 +26,7 @@ import {
   cameraPosition, cameraViewMatrix, positionGeometry, varying, texture, textureLoad, attribute, screenCoordinate, faceDirection, PI2,
 } from "three/tsl";
 import { SPECIES, ATLAS, lin } from "./leafSpecies.js";
+import { CROWNS, speciesTurn } from "./crownSeason.js";
 import { LeafPush } from "./leafPush.js";
 import { setMotionDelta } from "../upscale.js";
 
@@ -67,6 +68,8 @@ export class LeafSystem {
       cam: uniform(new THREE.Vector3()), vp: uniform(new THREE.Matrix4()), base: uniform(new THREE.Vector2()),
       dt: uniform(0), time: uniform(0), groundY: uniform(0),
       litter: uniform(1), fall: uniform(0.5), autumn: uniform(0.8), age: uniform(0.4), hide: uniform(0),
+      // 1: each leaf's turn from its species' timing (the autumn crowns on: crownSeason.js), 0: the one autumn uniform
+      bySpecies: uniform(CROWNS.on ? 1 : 0),
       wind: uniform(new THREE.Vector2(1.5, 0.6)), gust: uniform(0.5),
       fOrigin: uniform(new THREE.Vector2(-1e6, -1e6)), fSize: uniform(64), fieldOk: uniform(0),
       nTrees: uniform(0, "int"),
@@ -80,7 +83,9 @@ export class LeafSystem {
     for (const s of SPECIES) {
       for (const k of ["green", "turnA", "turnB", "dead"]) { const c = lin(s[k]); spRows.push(new THREE.Vector4(c[0], c[1], c[2], 1)); }
       spRows.push(new THREE.Vector4(s.size[0], s.size[1], s.fall, s.curl));
-      spRows.push(new THREE.Vector4(s.tiles[0], s.tiles[1] ?? s.tiles[0], s.tiles.length, 0));
+      // (.w, claude/autumncrowns) the species' turned share on the crowns' day (crownSeason.js speciesTurn): the leaves turn
+      // with their own species' timing, as the crowns over them do
+      spRows.push(new THREE.Vector4(s.tiles[0], s.tiles[1] ?? s.tiles[0], s.tiles.length, speciesTurn(SPECIES.indexOf(s), CROWNS.day)));
     }
     this.spU = uniformArray(spRows, "vec4").setName("leafSpecies");
     this.state = instancedArray(LEAF_SLOTS.total * 4, "vec4");
@@ -419,7 +424,7 @@ export class LeafSystem {
     const vFade = varying(fade, "v_lfF");
     mat.opacityNode = t.a.mul(select(dn.lessThan(vFade), float(1), float(0)));
     // colour: the species' green -> its autumn colours (per leaf), browning from the atlas's order with the age
-    const vSpec = varying(spec, "v_lfS"), vTurn = varying(clamp(u.autumn.mul(1.3).sub(0.3).add(turnR.sub(0.5).mul(0.55)), 0, 1), "v_lfT");
+    const vSpec = varying(spec, "v_lfS"), vTurn = varying(clamp(mix(u.autumn, this.sp(spec, 5).w, u.bySpecies).mul(1.3).sub(0.3).add(turnR.sub(0.5).mul(0.55)), 0, 1), "v_lfT");   // (crownSeason.js turnOf)
     const vMix = varying(mixR, "v_lfM"), vAge = varying(age, "v_lfA"), vAo = varying(ao, "v_lfO");
     const S = (k) => this.spU.element(int(vSpec.add(0.5)).mul(6).add(k)).xyz;
     const base = mix(S(0), mix(S(1), S(2), vMix), vTurn);

@@ -68,6 +68,8 @@ export function makeView({ lodBias = -1, gain = 1 } = {}) {
  *             whose full tile is not loaded): drawn from 0 m, no hand-over dither
  *   appear    (the city) { now: uniform (s), seconds }: ikTint.x holds the instance's appear time (s; types whose
  *             shade ignores inst.tint); a streamed-in instance dithers in over `seconds` (lodFade.js's screen IGN)
+ *   alphaScale (the city's autumn crowns, claude/autumncrowns) ({ tint, pos }) => node: the instance's coverage x this
+ *             (a thinning crown: crownLook.js crownImpostorLook .w)
  */
 export function impostorMaterials(atlas, o) {
   const F = o.fade, V = o.view;
@@ -173,6 +175,7 @@ export function impostorMaterials(atlas, o) {
   }
   const inv = float(1).div(max(alpha, 1e-4));
   const albedo = col.mul(inv), auxN = aux.mul(inv);
+  if (o.alphaScale) alpha = alpha.mul(o.alphaScale({ tint: tintV, pos: ipos }));
   // normal: the bake's view-space normal (octahedral-encoded, back-facing kept) in the card's frame (the 3 views
   // are within one grid step, ~6 degrees at 16 x 16, of the card's)
   const toCamF = normalize(cameraPosition.sub(vCentre));
@@ -207,7 +210,7 @@ export function impostorMaterials(atlas, o) {
   // ---------------------------------------------------------------------------------------- the two materials
   const colour = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.FrontSide });
   colour.positionNode = positionNode;
-  o.shade({ m: colour, albedo, nW, aux: auxN.w, far: farK, inst: { cy, sy, scl, seed, tint: tintV }, alpha });
+  o.shade({ m: colour, albedo, nW, aux: auxN.w, far: farK, inst: { cy, sy, scl, seed, tint: tintV, pos: ipos }, alpha });
   if (depthNode) colour.depthNode = depthNode;
   colour.receivedShadowPositionNode = pdo ? Xw : positionWorld;
   colour.depthWrite = false;

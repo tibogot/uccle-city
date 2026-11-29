@@ -13,7 +13,8 @@
 import * as THREE from "three/webgpu";
 import { LEAVES } from "./leafSeason.js";
 import { LeafSystem, LEAF, loadLeafAtlas } from "./leafSystem.js";
-import { speciesByHash, crownHash, SNAP, SPECIES } from "./leafSpecies.js";
+import { SNAP, SPECIES } from "./leafSpecies.js";
+import { loadCrownSpecies, speciesAt as crownSpeciesAt } from "./crownSeason.js";
 
 import { LEAVES_ON, leafLook } from "./leafLook.js";
 export { LEAVES_ON, leafLook };
@@ -44,11 +45,10 @@ export const cityLeaves = {
     sys.u.litter.value = LEAVES.litter; sys.u.fall.value = LEAVES.fall; sys.u.autumn.value = LEAVES.autumn; sys.u.age.value = LEAVES.age;
     scene.add(sys.group);
     // the species data + the scripted piles
-    const [spDoc, pileDoc] = await Promise.all([
-      fetch(new URL("../../data/leaves/leaf_species.json", import.meta.url)).then((r) => r.json()).catch(() => null),
+    // (claude/autumncrowns) the species lookup the crowns use (crownSeason.js: one load, one answer per crown)
+    const [, pileDoc] = await Promise.all([
+      loadCrownSpecies(),
       fetch(new URL("../../data/leaves/piles.json", import.meta.url)).then((r) => r.json()).catch(() => null)]);
-    this.speciesGrid = new Map();
-    for (const [x, z, s] of spDoc?.trees ?? []) { const k = `${Math.floor(x / 10)},${Math.floor(z / 10)}`; if (!this.speciesGrid.has(k)) this.speciesGrid.set(k, []); this.speciesGrid.get(k).push([x, z, s]); }
     this.spots = pileDoc?.piles ?? [];
     for (const [name, t] of this.pending ?? []) this.addTile(name, ...t);
     this.pending = null;
@@ -87,15 +87,8 @@ export const cityLeaves = {
     this.tiles.set(name, new Float32Array(out));
   },
   removeTile(name) { this.tiles.delete(name); this.pending = this.pending?.filter(([n]) => n !== name) ?? null; },
-  /** the labelled tree within SNAP m, else a stable hash of the position */
-  speciesAt(x, z) {
-    let best = SNAP, s = null;
-    const gx = Math.floor(x / 10), gz = Math.floor(z / 10);
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const p of this.speciesGrid?.get(`${gx + i},${gz + j}`) ?? []) {
-      const d = Math.hypot(p[0] - x, p[1] - z); if (d < best) { best = d; s = p[2]; }
-    }
-    return s ?? speciesByHash(crownHash(x, z));
-  },
+  /** the labelled tree within SNAP m, else a stable hash of the position (crownSeason.js speciesAt: the crowns' own) */
+  speciesAt(x, z) { return crownSpeciesAt(x, z, SNAP); },
   /** the crowns within R of p: [{ x, y, z, r, h, species }] nearest first (species >= 0 only: conifers drop none) */
   crownsNear(p, R = 46, max = LEAF.trees) {
     const list = [];

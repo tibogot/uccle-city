@@ -83,6 +83,8 @@ import { installPinBuilds } from "./pinBuilds.js";   // perf5: the shared materi
 import { installHeapDrop, dropAfterUpload, dropTextureData, heapOn } from "./heapDrop.js";   // heap: CPU copies let go after their upload (docs/HEAP.md)
 import { SMOOTH, lodEye, Fader, withObjectFade, fadeProxies, ownProxies, dropFadeVariant, settleRamp, RETIRE_WARM, fadeVariant, fadeShadowProxies, FADE_SHADOW_WARM, splitFadeShadow } from "./lodFade.js";
 import { buildFarTreeField } from "./treesStylized.js";
+import { CROWNS_POOL } from "./leaves/crownSeason.js";
+import { orthoAutumnColor } from "./leaves/crownLook.js";
 import { cityKit } from "./facadeKit/cityKit.js";
 import { treeKit } from "./treeKitCity.js";
 import { cityStreetLife } from "./streetlife/cityStreetLife.js";
@@ -986,6 +988,8 @@ async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe:
   if (entry.files.ortho) {
     const tex = await texLoader.loadAsync(new URL(entry.files.ortho, DATA).href).catch(() => null);
     if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tm.map = tex; tm.color.set(0xffffff); textures.push(tex); treeKit()?.noteGround(tex.image); }
+    // (claude/autumncrowns, rule autumn-crowns) the photo's canopy turns with the city's crowns (crownLook.js orthoAutumn)
+    if (tex && CROWNS_POOL) tm.colorNode = orthoAutumnColor();
   }
   g.add(new THREE.Mesh(tg, tm));
   const bg = new THREE.BufferGeometry();

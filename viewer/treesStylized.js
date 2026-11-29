@@ -23,7 +23,9 @@ import { setMultiDrawRenderer, multiDrawOK, MultiDrawSet, MultiStreamPool } from
 import { wxMat } from "./weather/cityWeatherize.js";
 import { BUSH_OLD, BUSH_SHAPES, BUSH_SEED, BUSH_KINDS, BUSH_TYPES, BUSH_SHADOW, BUSH_END_MAX, BUSH_END_BAND, BUSH_GLOW, bushShape, bushExtent } from "./plants/bushes.js";
 import { wind, windAt, windPrev } from "./foliage/wind.js";
-import { setMotionDelta } from "./upscale.js";   // the weather (docs/WEATHER.md "City hookup"): gated, ?weather=old none
+import { setMotionDelta } from "./upscale.js";
+import { CROWNS, CROWNS_POOL, loadCrownSpecies, speciesAt, crownCode } from "./leaves/crownSeason.js";
+import { crownCardLook, applyCrownLook } from "./leaves/crownLook.js";   // the weather (docs/WEATHER.md "City hookup"): gated, ?weather=old none
 
 // ---- the tree fields' re-buckets, spread over frames (docs/perf/AUDIT.md "instance pools"): within the city's
 // streaming budget a frame (viewer/instanceStream.js frameBudget, shared with the instance pools and the façade kit)
@@ -154,8 +156,10 @@ function winterMasks(leaf0, N) {
   rg.name = "winter leaves + twigs";
   return rg;
 }
-/** the mask the far impostors bake (trees only): the twigs in winter, else the leaf mask */
-export const farLeafMask = () => (BARE ? (leafMask(), twigTex) : leafMask());
+/** the mask the far impostors bake (trees only): the twigs in winter, the leaves alone while the autumn crowns thin
+ *  (the impostors thin by their coverage: crownLook.js crownImpostorLook), else the leaf mask */
+export const farLeafMask = () => (BARE ? (leafMask(), twigTex) : CROWN_THIN ? (leafMask(), leafOnlyTex) : leafMask());
+let leafOnlyTex = null;
 /** A leafy branch mask in .r: ~70 small pointed leaves on a few twigs inside a soft round cluster. */
 export function leafMask() {
   if (maskTex) return maskTex;
@@ -210,8 +214,15 @@ export function leafMask() {
   // the same share of texels passes 0.5 as at full size (Castaño; game-engine-v1 alphaCoverageMips.js).
   const level0 = new Uint8Array(N * N);
   for (let i = 0; i < N * N; i++) level0[i] = d.data[i * 4];
-  if (BARE) {                                                     // (the winter masks: the same card, its twigs)
+  if (BARE || CROWN_THIN) {                                       // (the winter masks: the same card, its twigs)
     maskTex = winterMasks(level0, N);
+    // (claude/autumncrowns) the thinning autumn crowns: the pool keeps a card's twigs (.g) when its leaves are gone; the
+    // far bakes take the leaves alone (summer coverage: the impostors thin by their own coverage)
+    if (!BARE) {
+      leafOnlyTex = maskTexture(level0, N, THREE.RedFormat, coverageMips(level0, N)); leafOnlyTex.name = "autumn leaves only";
+      window.__treeDebug = { corners: CARD_CORNERS, mask: maskTex, twigs: twigTex, leafOnly: leafOnlyTex, level0, coverageMips };
+      return maskTex;
+    }
     // (no city pool or no shrubs in it (?treepool=old / ?bushes=old): the vendor's own materials read .r: twigs only)
     if (!TREE_POOL || !BUSHES) maskTex = twigTex;
     window.__treeDebug = { corners: CARD_CORNERS, mask: maskTex, twigs: twigTex, level0, coverageMips };
@@ -721,6 +732,17 @@ export const bushPool = () => (BUSHES ? STREET.ensurePool() : null);
 // tile fade: a slot per tile (FadeSlots) read by the pool's own copies of the shared materials (dithered, as lodFade.js).
 const TREE_POOL = !/[?&]treepool=old(&|$)/.test(location.search);
 const treeFades = new FadeSlots();
+// THE AUTUMN CROWNS (claude/autumncrowns, rule autumn-crowns, docs/LEAVES.md "Autumn crowns"; ?crowns=summer = before):
+// 15 Jul - 30 Nov (Brussels date, ?day=) every pool tree's cards turn by its species (the leaves' species lookup: the
+// street-tree inventory / OSM, else Uccle's mix; crownSeason.js) and the date, outer / top cards and early trees first,
+// patchy; through November the cards drop their leaves to their twigs (the winter mask), monotonic, all bare by 1 Dec
+// (the season mode's bare crowns then take over: the same twigs). The species code rides in treeSlot (x 1024, trees
+// only); one vec4 varying a card (crownLook.js): no draw, pass, texture or attribute more. The pool path only
+// (?treepool=old / ?prepass=0: the summer crowns).
+export const CROWN_ON = CROWNS_POOL;   // (= CROWNS.on && TREE_POOL && usePrepass)
+/** the crowns can thin on this day (the winter RG mask in the pool, the far bakes from the leaves alone) */
+export const CROWN_THIN = CROWN_ON && CROWNS.day >= 262;
+if (CROWN_ON) await Promise.race([loadCrownSpecies(), new Promise((r) => setTimeout(r, 8000))]);
 
 // BUSHES in the pool (claude/bushes, viewer/plants/bushes.js; ?bushes=old: the Blender plants as before): the shrubs
 // are extra PARTS of the same multi-draw sets (crowns of leaf cards without bark, built by the vendor from bush shapes),
@@ -801,6 +823,22 @@ function makeTreePool(shared, P, VARIANTS, { kitRegister = null } = {}) {
       // (the bushes' sunlit tips: their light through the leaves + fill at BUSH_GLOW: not yellow-white next to the trees)
       if (pm.colour.emissiveNode) colour.emissiveNode = tintOf(pm.colour.emissiveNode).mul(select(slotParts().k.greaterThan(0.5), float(BUSH_GLOW), float(1)));
     }
+    if (CROWN_ON) {
+      // (the autumn crowns) per card: vec4(hue, turn | -1 twigs) in the vertex stage, the same graph in every pass and LOD
+      const look = () => { const { k, e } = slotParts(); return crownCardLook(select(k.lessThan(0.5), e, float(0)), attribute("treePos", "vec3"), attribute("card", "vec4"), positionGeometry); };
+      const L = look();
+      colour.colorNode = applyCrownLook(colour.colorNode ?? pm.colour.colorNode, L);
+      // (the light through the leaves and the fill: the leaves' colour; a twig card's a little of it, as the bare crowns')
+      const em = colour.emissiveNode ?? pm.colour.emissiveNode;
+      if (em) colour.emissiveNode = applyCrownLook(em, L, 0.5);
+      if (CROWN_THIN) {
+        // a card whose leaves are gone keeps its twigs (the winter mask's .g): the depth pass and the shadow pass
+        const thinKeep = () => look().w.greaterThan(-0.5).or(texture(P.leafMask, attribute("card", "vec4").xy.mul(0.5).add(0.5)).g.greaterThanEqual(0.5));
+        depth.maskNode = depth.maskNode.and(thinKeep());
+        colour.maskShadowNode = colour.maskShadowNode.and(thinKeep());
+        depth.userData.crownThin = colour.userData.crownThin = true;
+      }
+    }
     const bark = own(tr, `${tr.name || "stylized-bark"}:pool`); bark.maskNode = and(tr.maskNode, slotKeep()); bark.maskShadowNode = and(tr.maskShadowNode, slotKeep());
     return { depth, colour, bark };
   });
@@ -865,7 +903,9 @@ function makeTreePool(shared, P, VARIANTS, { kitRegister = null } = {}) {
         M.set(m4.elements, i * 16);
         X[i * 3] = Math.cos(rot); X[i * 3 + 1] = Math.sin(rot); X[i * 3 + 2] = s;
         Q[i * 3] = x; Q[i * 3 + 1] = y - 0.25; Q[i * 3 + 2] = z;
-        S[i] = slot;
+        // (CROWN_ON) the crown's species code (crownSeason.js crownCode: 1..8) in the treeSlot's x 1024 field (bushes keep
+        // their far end there: kind > 0)
+        S[i] = slot + (CROWN_ON ? 1024 * crownCode(speciesAt(x, z)) : 0);
         C[i * 4] = x; C[i * 4 + 1] = y; C[i * 4 + 2] = z; C[i * 4 + 3] = 0;           // (the vendor's distance: to the foot)
       });
       out[`tree${v}`] = buildSource(n, { instanceMatrix: [M, 16], treeXf: [X, 3], treePos: [Q, 3], treeSlot: [S, 1] }, C);

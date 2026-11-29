@@ -24,6 +24,7 @@ import * as THREE from "three/webgpu";
 import { loadPlants, thinLeaves } from "../foliage/plants.js";
 import { season as foliageSeason } from "../foliage/seasons.js";
 import { season as citySeason } from "../seasons/season.js";
+import { CROWNS } from "../leaves/crownSeason.js";
 import { wind } from "../foliage/wind.js";
 import { StreamPool, Streamer, buildSource, MARGIN } from "../instanceStream.js";
 import { PLANT_TYPES, plantFades, plantMaterial, setTypeHeights, applyPlantSeason } from "./plantMaterial.js";
@@ -295,7 +296,9 @@ export const cityPlants = {
   },
   /** the foliage season (month 1-12.99: 1.0 = mid January) from the city's day of the year */
   syncSeason(force = false) {
-    const day = citySeason.day;
+    // (claude/autumncrowns) while the autumn crowns are on, the plants and hedges live on the crowns' day (Brussels / ?day=):
+    // beech and hornbeam hedges go copper and hold their leaves, the evergreens (laurel, privet, box) stay green
+    const day = CROWNS.on ? CROWNS.day : citySeason.day;
     if (!force && day === this.seasonDay) return;
     this.seasonDay = day;
     const m = 1 + (day - 15) / 30.44;

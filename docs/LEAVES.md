@@ -58,10 +58,39 @@ Rules: `autumn-leaves`, `leaves-agree-trees`; gate row `leaves` (tools/audit/lea
 - CPU: the field worker ~150-300 ms off the main thread a bake (every 30 s, or when the camera has moved ~14 m); the
   main thread samples the terrain under the window (65 x 65) and the crowns twice a second.
 
-## Round 2 (left)
+## Autumn crowns (claude/autumncrowns, owner 2026-11-29; rule autumn-crowns, gate row `crowns`)
 
-- Falling-leaf crowns: the trees themselves stay summer-green in October / November (the city's season mode has only
-  July and winter): an autumn-tinted crown look (the trees' own uniforms) would match the falling colours.
+The crowns turn with their leaves. Switches: `?crowns=summer` the old summer crowns; `?day=` the date (default the
+Brussels date); on 15 July - 30 November, off in the Christmas season (December's bare crowns).
+
+- **One table** (`viewer/leaves/crownSeason.js`, three-free; its TSL twin `crownLook.js`): per species (leafSpecies.js
+  `turn`, `drop`, `patch`, `miner`, `ownGreen`) the turned share, the thinning and the hues (turnA / turnB / dead as
+  the crown draws them: x 0.74, luminance softly capped, 4 % desaturated). Uccle's timing: horse chestnut first (leaf-miner
+  browning of the lower / inner leaves from late July, brown-rust by mid-October, bare by mid-November), lime yellow
+  early, maple yellow to orange-red, beech / copper beech copper (the copper beech purple from 15 July: its leaves are),
+  plane yellow-brown late and patchy, oak brown late and last to thin; every crown bare on 30 November.
+- **The same species per crown** everywhere: `speciesAt` (the inventory / OSM within 4.5 m, else Uccle's mix by hash),
+  used by the tree pool (the code in `treeSlot` x 1024), the impostor kit (`ikTint.y`) and the falling leaves.
+- **Per card** (vertex stage, one vec4 varying, the same graph in the depth, colour and shadow passes and in every LOD
+  of the nested card set): the tree's hash shifts its timing +-5 days, outer / top cards first (+-6), a per-card patch
+  (planes +-8); a card turns its HUE at its own luminance (the summer crown's light / shade kept), the light through the
+  leaves too. Thinning: a card whose hash is under the crown's thin keeps only its twigs (the winter RG mask, built from
+  day 262 on; the bare crowns' colour), monotonic: the depth pass and the shadow pass drop the same texels.
+- **Far**: the impostors (baked from the leaves alone) take the mean of 8 stratified cards: colour + light through, and
+  their coverage x (leafy share + the twigs' 0.5 of the rest) (impostorKit material.js `alphaScale`); the far tiles'
+  orthophoto and the full tiles' far ground blend tint their canopy texels (dark, green-dominated) with the city's mean
+  look of the day (`orthoAutumn`), the kit's far-fade ground mean the same in JS.
+- **Leaves**: each falling / ground leaf turns by its species' share of the day (the table's `speciesTurn`, leafSystem
+  `bySpecies`), so a chestnut drops brown leaves while the planes' are still green-yellow.
+- **Hedges / bushes**: while the crowns are on, the plants' season follows the crowns' day (cityPlants.js): beech /
+  hornbeam hedges copper and holding, privet duller, laurel / box / yew green; the pool's bushes unchanged.
+- **Cost**: 0 draws, 0 passes, 0 lights, 0 new textures or attributes (the R leaf mask becomes the winter RG mask + an R
+  leaf-only copy for the bakes from day 262: +~120 KB), 0 triangles; a uniform table (40 vec4) + ~60 ALU per card vertex
+  and per impostor vertex (x 8 samples), one RG tap per leaf fragment in the depth / shadow passes while thinning.
+- **Not covered**: `?treepool=old` / `?prepass=0` / `?impkit=0` (the old paths keep the summer crowns), the Tree Lab's
+  hero species; December's far orthophoto keeps the photo's green (as before).
+
+## Round 2 (left)
 - Fast-spinning kicked leaves still smear a little under the TAAU at 0.75 render scale (crisp at native).
 - Scripted piles at Wolvendael / park edges (`data/leaves/piles.json` is ready, empty); falling leaves in the bike spot
   from its own trees; leaves on parked cars / roofs (the falling ones do land there).
