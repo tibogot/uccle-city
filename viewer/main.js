@@ -147,6 +147,16 @@ const BOOT_HOLD = params.get("playloader") !== "old" && params.get("boothold") !
 // (the free-roam hold waits for the far landmarks' loads, not for the whole ring in full: 0 m = the tile under the view;
 // the ring's full tiles cross-fade in over their far tiles as before; ?boothold=ring: the ring within 300 m too)
 const BOOT_HOLD_NEAR = params.get("boothold") === "ring" ? 300 : 0;
+// claude/policespawn (rule spawn-boot-lazy, docs/perf/POLICESPAWN_2026-11-29.md; ?spawnboot=old = as before): the game
+// kit's third-person spawn (the police shift) booted the character BEFORE its teleport, awaiting the collision
+// world of every tile loaded at that moment (5.2 s, one after another) and the character code's import (2.7 s under the
+// boot's load). Now the code is fetched during the boot cover (a ?game=police start), the collision world is lazy
+// (nearest-first round the teleport's destination, in the background) and the teleport's hold waits for the colliders
+// round the spawn after its area hold, then stands the character on them again: the loader still lifts on a built spawn.
+const SPAWNBOOT = params.get("spawnboot") !== "old";
+let thirdMod = null;
+const loadThirdMod = () => (thirdMod ??= import("./character/cityHook.js").catch((e) => { thirdMod = null; throw e; }));
+if (SPAWNBOOT && GAME_ID === "police") loadThirdMod().catch(() => {});   // (the police shift spawns in third person)
 const FAST_START = params.get("playloader") !== "old" && params.get("gamefast") !== "old" && (GAME_START || BOOT_HOLD);
 const SPAWN = params.get("at")?.split(",").map(Number).filter(Number.isFinite).length === 2 ? params.get("at").split(",").map(Number)
   : GAME_ID === "falcon" || (params.get("tile") || "I6").toUpperCase() === "I6" ? [1153, 540] : null;
@@ -2081,7 +2091,7 @@ async function main() {
     const hit = third.world.ray(x, top, z, 0, -1, 0, 80);
     third.tp.start(x, (hit < Infinity ? top - hit : world.walkY(x, z)) + 0.05, z, yaw);
   };
-  const thirdPerson = async (at = null) => {
+  const thirdPerson = async (at = null, { lazy = false } = {}) => {   // lazy (the kit's spawn, ?spawnboot): see SPAWNBOOT
     if (at && !tileAt(at.x, at.z)) {
       const o = { x: at.x, z: at.z, bearing: atFacing(at), exact: true, mode: "third", name: at.name };
       if (teleportFn) return teleportFn(o);
@@ -2092,7 +2102,9 @@ async function main() {
     try {
       if (!third) {
         const st = at ? { x: at.x, z: at.z, yaw: -b } : start;   // (cityHook resume: a walk-yaw start, + PI)
-        third = await (thirdBoot ||= import("./character/cityHook.js").then((m) => m.startThirdPerson({ scene, camera, renderer, controls, world, start: st, setView, log })));
+        const ti = performance.now();
+        const lz = SPAWNBOOT && lazy;
+        third = await (thirdBoot ||= (lz ? loadThirdMod() : import("./character/cityHook.js")).then((m) => { (globalThis.__gameTimes ||= []).push(["third import", Math.round(performance.now() - ti)]); return m.startThirdPerson({ scene, camera, renderer, controls, world, start: st, setView, log, ...(lz ? { lazy: true, manifest } : {}) }); }));
         if (third?.world && driver.movers && !third.world.__rail) { third.world.__rail = true; const { railMoverSource } = await import("./drive/movers.js"); third.world.add(railMoverSource(driver.movers)); }
       }
       else if (at) { third.last = [at.x, world.walkY(at.x, at.z) + 0.6, at.z, yaw]; third.resume(); }
@@ -2653,6 +2665,15 @@ async function main() {
       const P = getPlayer();
       // (an orbit / aerial view sees past the street: the ring's full tiles within 550 m, not 300)
       r.ready = await areaReady({ x: P.x, z: P.z, label, near: P.mode === "orbit" || P.mode === "fly" ? 550 : 300 });
+      // (claude/policespawn) third person: the character's colliders round the spawn are in before the loader lifts
+      // (the lazy collision world builds them nearest-first during the area hold), then it stands on them again (it
+      // stood on the terrain heightfield until its tile's kerbs / platforms were in)
+      if (SPAWNBOOT && r.mode === "third" && third?.collidersNear) {
+        const tc = performance.now();
+        await third.collidersNear(P.x, P.z, 150);
+        await settleThird(P.x, P.z, third.tp.ctl.yaw);
+        (globalThis.__gameTimes ||= []).push(["colliders near spawn (after the area)", Math.round(performance.now() - tc)]);
+      }
       return r;
     } finally { await playLoader.close(); }
   };
