@@ -9,23 +9,29 @@
 // Colours are sRGB hex (converted to linear where they are used). green: the leaf before it turns; turnA / turnB: its
 // autumn colours (a per-leaf mix); dead: the dried, browned leaf (the browning mask of the atlas eats into the blade
 // with the litter's age); size: the leaf's length (m, blade + stalk) range.
+// (claude/autumncrowns, rule autumn-crowns) THE TIMING of each species in Uccle (days of the year, no leap day; the crowns,
+// the falling and the ground leaves all read it through viewer/leaves/crownSeason.js): turn = the share of its leaves that
+// has turned rises over [turn0, turn1]; drop = the crown thins over [drop0, drop1] (every crown is bare by 1 Dec, the
+// season mode's winter); patch = the spread (days) of the turn between the cards of one crown (planes: patchy); miner =
+// the horse chestnut's leaf-miner browning (Cameraria ohridella) from late July, lower / inner leaves first; ownGreen = the
+// crown takes the species' own summer colour from 15 July (the copper beech's purple: its leaves on the ground are purple too).
 export const SPECIES = [
   // 0 London plane (Platanus x acerifolia): big palmate 3-5 lobed leaves, dull ochre / tan, they brown and curl early
-  { id: "plane", tiles: [0, 6], size: [0.17, 0.26], green: "#5f6f2e", turnA: "#b89242", turnB: "#93682f", dead: "#6e5032", fall: 1.25, curl: 0.55 },
+  { id: "plane", tiles: [0, 6], size: [0.17, 0.26], green: "#5f6f2e", turnA: "#b89242", turnB: "#93682f", dead: "#6e5032", fall: 1.25, curl: 0.55, turn: [288, 322], drop: [298, 334], patch: 16, miner: 0 },
   // 1 maple / sycamore (Acer pseudoplatanus, platanoides, Liquidambar): pointed 5 lobes, bright yellow to orange-red
-  { id: "maple", tiles: [1], size: [0.12, 0.19], green: "#5b7a2b", turnA: "#e2a823", turnB: "#cf5a1f", dead: "#7c4b27", fall: 1.15, curl: 0.4 },
+  { id: "maple", tiles: [1], size: [0.12, 0.19], green: "#5b7a2b", turnA: "#e2a823", turnB: "#cf5a1f", dead: "#7c4b27", fall: 1.15, curl: 0.4, turn: [276, 304], drop: [290, 328], patch: 7, miner: 0 },
   // 2 horse chestnut (Aesculus hippocastanum): 5-7 leaflets from one point; leaf-miner blotches brown them early
-  { id: "chestnut", tiles: [2, 7], size: [0.2, 0.3], green: "#4f6b27", turnA: "#c98f2f", turnB: "#a8542b", dead: "#6b3d23", fall: 1.5, curl: 0.45 },
+  { id: "chestnut", tiles: [2, 7], size: [0.2, 0.3], green: "#4f6b27", turnA: "#c98f2f", turnB: "#a8542b", dead: "#6b3d23", fall: 1.5, curl: 0.45, turn: [258, 290], drop: [278, 318], patch: 9, miner: 0.42 },
   // 3 oak (Quercus robur): rounded lobes, leathery, olive-brown to russet; stays on the ground long
-  { id: "oak", tiles: [3], size: [0.08, 0.12], green: "#57682b", turnA: "#a9822f", turnB: "#8b5b2b", dead: "#6c4b2d", fall: 1.05, curl: 0.5 },
+  { id: "oak", tiles: [3], size: [0.08, 0.12], green: "#57682b", turnA: "#a9822f", turnB: "#8b5b2b", dead: "#6c4b2d", fall: 1.05, curl: 0.5, turn: [292, 322], drop: [308, 334], patch: 8, miner: 0 },
   // 4 beech (Fagus sylvatica; hornbeam Carpinus is close): oval, wavy edge, straight parallel veins; golden to copper
-  { id: "beech", tiles: [4], size: [0.065, 0.1], green: "#5d7529", turnA: "#d49b2f", turnB: "#b9632b", dead: "#8b5b31", fall: 0.95, curl: 0.35 },
+  { id: "beech", tiles: [4], size: [0.065, 0.1], green: "#5d7529", turnA: "#d49b2f", turnB: "#b9632b", dead: "#8b5b31", fall: 0.95, curl: 0.35, turn: [280, 308], drop: [298, 332], patch: 6, miner: 0 },
   // 5 lime (Tilia x euchlora, cordata, platyphyllos; the small-leaved street trees as birch, cherry, pear, robinia):
   //   heart-shaped, finely toothed; lemon yellow
-  { id: "lime", tiles: [5], size: [0.065, 0.1], green: "#7a8b2f", turnA: "#d9c143", turnB: "#c79f39", dead: "#8b6b33", fall: 0.95, curl: 0.3 },
+  { id: "lime", tiles: [5], size: [0.065, 0.1], green: "#7a8b2f", turnA: "#d9c143", turnB: "#c79f39", dead: "#8b6b33", fall: 0.95, curl: 0.3, turn: [262, 290], drop: [280, 322], patch: 6, miner: 0 },
   // 6 copper beech (Fagus sylvatica 'Atropunicea', Uccle's commonest street tree: 33 % of the inventory): the beech's
   //   leaf, purple-brown in summer, copper / rust in autumn
-  { id: "copper", tiles: [4], size: [0.065, 0.1], green: "#4b2c25", turnA: "#8f4d2b", turnB: "#ab622f", dead: "#7b4b2d", fall: 0.95, curl: 0.35 },
+  { id: "copper", tiles: [4], size: [0.065, 0.1], green: "#4b2c25", turnA: "#8f4d2b", turnB: "#ab622f", dead: "#7b4b2d", fall: 0.95, curl: 0.35, turn: [282, 310], drop: [298, 332], patch: 6, miner: 0, ownGreen: 1 },
 ];
 export const N_SPECIES = SPECIES.length;
 /** atlas layout: 4 x 2 tiles of 256 px. 0 plane, 1 maple, 2 chestnut, 3 oak, 4 beech, 5 lime, 6 plane (3-lobed, older),

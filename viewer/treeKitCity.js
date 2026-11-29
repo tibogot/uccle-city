@@ -19,6 +19,8 @@ import * as THREE from "three/webgpu";
 import { uniform } from "three/tsl";
 import * as K from "./impostorKit/index.js";
 import { IMP } from "./impostors.js";
+import { speciesAt, crownCode, orthoTint, cityLook, CROWNS, CROWNS_POOL as CROWN_ON } from "./leaves/crownSeason.js";
+import { crownImpostorLook } from "./leaves/crownLook.js";
 
 const qs = new URLSearchParams(location.search);
 export const useTreeKit = qs.get("impkit") !== "0";      // default ON since 2026-11-13 (owner: "no more dots, use it"); ?impkit=0 = the old impostors
@@ -64,7 +66,7 @@ export function startTreeKit(renderer, shared, leafMask, variants) {
     src.dispose?.();
     kit.atlas = atlas;
     kit.stats.bakeMs = performance.now() - t0;
-    mats = K.impostorMaterials(atlas, { ...K.TYPES.tree.material, fade: H, view, shade: K.treeShade(shared.U), name: "tree-kit", solo: true, appear: { now, seconds: APPEAR_S } });
+    mats = K.impostorMaterials(atlas, { ...K.TYPES.tree.material, fade: H, view, shade: K.treeShade(shared.U, { crowns: CROWN_ON }), name: "tree-kit", alphaScale: CROWN_ON ? ({ tint, pos }) => crownImpostorLook(tint.y, pos).alpha : null, solo: true, appear: { now, seconds: APPEAR_S } });
     dirty = true;
     rebuild(lastSortEye.x === Infinity ? new THREE.Vector3() : lastSortEye);
     console.log(`[tree kit] atlas ${atlas.grid}x${atlas.grid} x ${atlas.cell} px, ${atlas.layers} layers, ${(atlas.bytes / 1048576).toFixed(1)} MB, bake ${kit.stats.bakeMs.toFixed(0)} ms`);
@@ -96,7 +98,7 @@ export function startTreeKit(renderer, shared, leafMask, variants) {
       for (const p of e.placements) {
         P.array[k * 3] = p.x; P.array[k * 3 + 1] = p.y; P.array[k * 3 + 2] = p.z;
         D.array[k * 4] = p.yaw; D.array[k * 4 + 1] = p.scale; D.array[k * 4 + 2] = p.variant; D.array[k * 4 + 3] = solo;
-        T.array[k * 3] = e.born; T.array[k * 3 + 1] = 1; T.array[k * 3 + 2] = 1;
+        T.array[k * 3] = e.born; T.array[k * 3 + 1] = p.code; T.array[k * 3 + 2] = 1;
         k++;
       }
     }
@@ -120,7 +122,9 @@ export function startTreeKit(renderer, shared, leafMask, variants) {
       let cx = 0, cz = 0;
       for (const p of placements) { cx += p[0]; cz += p[1]; }
       e = { refs: new Set(), born: kit.hold ? -1e4 : performance.now() / 1000, cx: cx / placements.length, cz: cz / placements.length,
-        placements: placements.map((p, i) => ({ x: p[0], y: p[2] - 0.25, z: p[1], yaw: p[3], scale: p[4], variant: variantOf(i) })) };
+        placements: placements.map((p, i) => ({ x: p[0], y: p[2] - 0.25, z: p[1], yaw: p[3], scale: p[4], variant: variantOf(i),
+          // (claude/autumncrowns) the crown's species code (ikTint.y): the pool's own lookup (crownSeason.js speciesAt)
+          code: CROWN_ON ? crownCode(speciesAt(p[0], p[1])) : 1 })) };
       entries.set(key, e);
     }
     const had = e.refs.has("full");
@@ -170,7 +174,12 @@ export function startTreeKit(renderer, shared, leafMask, variants) {
       x.drawImage(image, 0, 0, 16, 16);
       const d = x.getImageData(0, 0, 16, 16).data, lin = (v) => Math.pow(v / 255, 2.2);
       const m = [0, 0, 0];
-      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += lin(d[i + k]) / 256;
+      // (claude/autumncrowns) the canopy texels with the crowns' autumn tint (the shaders' orthoAutumn, crownSeason.js)
+      const L = CROWN_ON ? cityLook(CROWNS.day) : null;
+      for (let i = 0; i < d.length; i += 4) {
+        const c = [lin(d[i]), lin(d[i + 1]), lin(d[i + 2])], t = L ? orthoTint(c, L) : c;
+        for (let k = 0; k < 3; k++) m[k] += t[k] / 256;
+      }
       groundN++;
       for (let k = 0; k < 3; k++) acc[k] += (m[k] - acc[k]) / groundN;
       K.FAR.ground.value.setRGB(acc[0], acc[1], acc[2]);

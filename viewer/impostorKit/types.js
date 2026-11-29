@@ -4,6 +4,7 @@
 import * as THREE from "three/webgpu";
 import { Fn, uniform, vec3, float, mix, step, saturate, pow, dot, normalize, positionWorld, cameraPosition, transformNormalToView } from "three/tsl";
 import { treeTint } from "../../vendor/stylized-trees/stylizedTrees.js";
+import { crownImpostorLook, applyImpostorLook } from "../leaves/crownLook.js";
 
 /** Presets. Cell px from the screen at the hand-over (Usnul's rule: ~1 texel per pixel there), research 3.2.2. */
 export const TYPES = {
@@ -51,17 +52,22 @@ export const carShade = ({ m, albedo, nW, aux, far, inst }) => {
  * the sun, fill; aux = leaf flag + occlusion (>= 0.5 leaf: 0.5 + 0.5 x AO; 0.25 bark).
  * far in [0, 1]: fade the shading into the ground's (albedo, up normal, no glow), no pixel dropped.
  */
-export const treeShade = (U) => ({ m, albedo, nW, aux, far, inst }) => {
+export const treeShade = (U, { crowns = false } = {}) => ({ m, albedo, nW, aux, far, inst }) => {
   const leaf = step(0.4, aux), ao = mix(float(1), saturate(aux.sub(0.5).mul(2)), leaf);
   const tint = treeTint(vec3(inst.cy, inst.sy, inst.scl), U.tintVar);
-  const alb = albedo.mul(mix(float(1), tint, leaf));
+  // (claude/autumncrowns, the city's kit: crowns = true) the tree's autumn colour factor on its leaves: the mean of the
+  // near crown's cards (crownLook.js crownImpostorLook; species code in ikTint.y): no colour jump at the 400 m hand-over
+  const tinted = albedo.mul(mix(float(1), tint, leaf));
+  const look = crowns ? crownImpostorLook(inst.tint.y, inst.pos) : null;
+  const alb = look ? mix(tinted, applyImpostorLook(tinted, look), leaf) : tinted;
   m.colorNode = mix(alb, vec3(FAR.ground), far);
   m.aoNode = mix(ao, float(1), far);
   m.normalNode = transformNormalToView(normalize(mix(nW, vec3(0, 1, 0), far))).normalize();
   m.emissiveNode = Fn(() => {
     const V = normalize(positionWorld.sub(cameraPosition));
     const back = pow(saturate(dot(V, U.sunDir)), 4.0);
-    const glow = U.transColor.mul(U.sunColor).mul(back).mul(ao.mul(ao)).mul(U.translucency);
+    const glow0 = U.transColor.mul(U.sunColor).mul(back).mul(ao.mul(ao)).mul(U.translucency);
+    const glow = look ? applyImpostorLook(glow0, look) : glow0;
     return glow.add(alb.mul(U.fillColor).mul(U.fill).mul(ao.mul(0.5).add(0.5))).mul(leaf).mul(float(1).sub(far));
   })();
 };
