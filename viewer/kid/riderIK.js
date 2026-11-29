@@ -30,6 +30,8 @@ export const RIDE_KIDA = { seatPost: 0.06, pelvisPitch: 0.6, ankling: 0.05, hipB
   // kid look round 3 (rule kid-back-natural): crouched, the bend at the lower back and the chest up (an athletic
   // rider's flat back, not a hunch): grind 4.8 -> 3.2 cm, wobble 5.0 -> 3.5, crouched 3.5 -> 2.4; seated / standing / air unchanged
   crouchSpread: [0.75, 0.95], crouchChest: 0.25 };
+// (?kidlook=r2 / r1 / old: the looks before round 3 ride with the round-2 crouch, the 30 / 35 / 35 % spread)
+if (typeof location !== "undefined" && ["r2", "r1", "old"].includes(new URLSearchParams(location.search).get("kidlook"))) { delete RIDE_KIDA.crouchSpread; delete RIDE_KIDA.crouchChest; }
 export const RIDE = {
   hipUp: 0.075, hipBack: 0.0,                // seated: the pelvis joint above / behind the seat empty (m, frame axes)
   standUp: 0.16, standFwd: 0.12,             // standing (sprint, preload, air)

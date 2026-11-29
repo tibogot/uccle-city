@@ -161,8 +161,8 @@ if (IS_A) {
       const K3 = KIDLOOK.r3, K2 = KIDLOOK.r2, ao = LJ?.face?.ao ?? 1, al = LJ?.face?.albedoLum ?? 0;
       const aoC = (k) => k.aoColour + (1 - k.aoColour) * ao;
       const e3 = al * K3.faceGain * aoC(K3), e2 = al * aoC(K2);
-      check("kid look r3: the face's base colour healthy (linear luminance, fair skin) and brighter than round 2's", e3 >= 0.3 && e3 <= 0.5 && e3 / e2 >= 1.06 && e3 / e2 <= 1.16,
-        `${e3.toFixed(3)} (round 2 ${e2.toFixed(3)}: x ${(e3 / e2).toFixed(3)}; ${LJ?.face?.texels ?? 0} face texels, AO ${ao})`, "0.30-0.50, x 1.06-1.16 round 2");
+      check("kid look r3: the face's base colour healthy (linear luminance, fair skin) and brighter than round 2's", e3 >= 0.3 && e3 <= 0.5 && e3 / e2 >= 1.12 && e3 / e2 <= 1.3,
+        `${e3.toFixed(3)} (round 2 ${e2.toFixed(3)}: x ${(e3 / e2).toFixed(3)}; ${LJ?.face?.texels ?? 0} face texels, AO ${ao})`, "0.30-0.50, x 1.12-1.30 round 2");
     }
   } else check("kid look: no triangles added (LOD0 21,518 as before the round)", tris[0] === 21518, `${tris[0]}`, "21518");
 }

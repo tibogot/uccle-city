@@ -124,7 +124,7 @@ KIDLOOK.r1 = { aoColour: 0.82, aoSky: 0, aoSkin: 0 };
  *  under the brim). Not a light (rule fixed-light-count, kid-not-plastic): the skin's ALBEDO lifted a little (skinGain),
  *  the face's more (faceGain over the head above faceY, bind metres: kidA_rig.json neck_01 1.213), and the face's
  *  sky AO floor a touch higher (aoSkin). Gate: kida "the face's base colour" (kidA_look.json faceAlbedoLum x these). */
-KIDLOOK.r3 = { aoColour: 0.97, aoSky: 0.8, aoSkin: 0.97, heightMM: 2.4, skinGain: 1.03, faceGain: 1.1, faceY: 1.215 };
+KIDLOOK.r3 = { aoColour: 0.97, aoSky: 0.8, aoSkin: 0.97, heightMM: 2.4, skinGain: 1.04, faceGain: 1.22, faceY: 1.215 };   // (1.10 lifted the lab's face luma only 1-4 %: the tone map compresses it)
 /** ?kidlook=old: the look before 2026-11-28 (kidAtlasMaterial, round 1's mesh); ?kidlook=r1: round 1 (kidLookMaterial on
  *  round 1's mesh, kidA_r1.*); ?kidlook=r2: round 2 (kidA_r2.*); default "r3": round 3 */
 const LOOK_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("kidlook") : null;

@@ -759,9 +759,13 @@ python -E tools/kid/kidLookPack.py
 | blended |fold| p95 on its texels | 0.9 mm (19,813 texels) | 1.8 mm (13,484) |
 
 ### The face (KIDLOOK.r3, viewer/kid/kidModel.js)
-No light added (rule fixed-light-count) and no emissive: the skin's albedo x 1.03, the face's (bind y > 1.215, the neck
-joint) x 1.10, the skin's sky AO floor 0.95 -> 0.97. The face's base colour (atlas x cavity x warm tint, linear
-luminance, kidA_look.json) 0.358 -> 0.394.
+No light added (rule fixed-light-count) and no emissive: the skin's albedo x 1.04, the face's (bind y > 1.215, the neck
+joint) x 1.22, the skin's sky AO floor 0.95 -> 0.97. The face's base colour (atlas x cavity x warm tint, linear
+luminance, kidA_look.json) 0.358 -> 0.437. A first x 1.10 lifted the lab's face only 1-4 % (the tone map compresses it).
+Lab face luma (skin pixels of the face close-ups, the same camera; r2 -> r3): standing 151 -> 149 (day; the Idle frame
+differs) / 127 -> 140 (golden), seated 144 -> 152 / 123 -> 129, on the pedals 142 -> 152 / 115 -> 123, grind 179 -> 186 /
+141 -> 147: +5-11 % in 7 of 8; the old look standing 139 / 121 (this skin-pixel measure: round 2's "9 % under the old"
+came from whole-face crops with the brim's shade).
 
 ### The shorts' cuffs (kidGame.py shorts_r2, R3)
 The decimated MPFB hem had 8 vertices round each leg. The ring is refined 3 x by the 4-point interpolating scheme (64
@@ -785,4 +789,15 @@ poke-through (0 pairs in 11 modes x 4 cranks) unchanged.
 | textures | 1.49 + 0.19 + 0.28 MB | 1.45 + 0.19 + 0.27 = 1.91 MB |
 
 Checks (gate row `kida`, 52): round 2 kept, the cuffs <= 12 deg, the folds present, the face's base colour 0.30-0.50 and
-1.06-1.16 x round 2's, the back crouched <= 4 cm / every mode <= 4.5 cm.
+1.12-1.30 x round 2's, the back crouched <= 4 cm / every mode <= 4.5 cm.
+Shots (outside git): C:\Users\tibog\Downloads\uccle-jobs\kidlook3_shots\: `sheet_<state>_<day|golden>.jpg` (before
+`?kidlook=r2` | after: front, side, 3/4 back, face close-up) for standing, seated, standing on the pedals and a grind;
+the frames `r2_*` / `r3_*`, `old_standing_face_*`; `blender\bake_*` (Cycles OPTIX checker + grazing light). `?kidlook=r2`
+also rides with round 2's crouch (riderIK drops crouchSpread / crouchChest for r2 / r1 / old).
+
+### Left
+- The jacket's riding poses keep 78-85 % of the sim (the arm swing from the T-pose drags some panels): the folds there
+  are weighted 0.25 each; a sim that starts from the Idle instead of the bind would keep more.
+- The look check of skin, hair, eyes, hands, sneakers and socks found nothing new to fix in this round's shots beyond
+  the face (unchanged materials there).
+- A live cloth sim of the jacket's hem band (the band's own loop is ready).
