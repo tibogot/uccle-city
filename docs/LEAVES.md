@@ -90,6 +90,26 @@ Brussels date); on 15 July - 30 November, off in the Christmas season (December'
 - **Not covered**: `?treepool=old` / `?prepass=0` / `?impkit=0` (the old paths keep the summer crowns), the Tree Lab's
   hero species; December's far orthophoto keeps the photo's green (as before).
 
+## No moving blobs (claude/foliageblob, owner 2026-12-02; rule crown-thin-by-leaf, gate row `crowns`)
+
+The owner saw "moving blobs that appear" in the autumn trees while driving (police game) and flying (falcon game).
+Cause: the autumncrowns thinning dropped WHOLE leaf cards (each a dense ~70-leaf cluster about a pad wide), so a nearly
+bare crown kept a few card-sized leaf blobs, coloured by one random number per card; the nested LODs grow a clump's kept
+cards over the ones they shrink as the camera moves, so the blobs grew, moved and came and went. Its gate rows compared
+mean colours, which a blob does not move.
+
+- **Leaf levels**: the thinning mask is one RGBA texture (.r all leaves + twigs, .b two thirds, .a a third, .g twigs);
+  a card steps down a level at a time by its hash (crownSeason.js cardLook `level`, THIN_LEVELS 3), its colour toward
+  the twigs' by its level; the far impostors take the levels' twig share (bareShare). Leaf share = 1 - thin as before.
+- **Patch field**: the turn / hue mix / leaf-miner hashes come from a smooth field over the crown (crownField, 3 m value
+  noise through its own CDF), read at the cards' drawn corners: a card grown over its neighbours has their colour.
+- **Gate**: synthetic crowns at 11 steps through both morph bands, blocks of ~1.5 m: <= 6 % flip per step (before: up
+  to 8.4 %, worst maple day 312; now <= 5 %), the --old-thin mutation fails.
+- **Switch**: `?crownthin=old` (features.js row) = whole cards and one hash per card. Cost: the RG mask becomes RGBA
+  (+~170 KB), ~40 ALU more per card vertex (8 lattice taps), no draw / pass / light.
+- **Day 334 (30 Nov) and December**: every crown is twigs only (thin 1), with no leaf card left, so a blob seen on the
+  real 30 November is not the thinning (see the foliageblob report for what was checked).
+
 ## Round 2 (left)
 - Fast-spinning kicked leaves still smear a little under the TAAU at 0.75 render scale (crisp at native).
 - Scripted piles at Wolvendael / park edges (`data/leaves/piles.json` is ready, empty); falling leaves in the bike spot

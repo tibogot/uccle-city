@@ -24,7 +24,7 @@ import { wxMat } from "./weather/cityWeatherize.js";
 import { BUSH_OLD, BUSH_SHAPES, BUSH_SEED, BUSH_KINDS, BUSH_TYPES, BUSH_SHADOW, BUSH_END_MAX, BUSH_END_BAND, BUSH_GLOW, bushShape, bushExtent } from "./plants/bushes.js";
 import { wind, windAt, windPrev } from "./foliage/wind.js";
 import { setMotionDelta } from "./upscale.js";
-import { CROWNS, CROWNS_POOL, loadCrownSpecies, speciesAt, crownCode } from "./leaves/crownSeason.js";
+import { CROWNS, CROWNS_POOL, CROWN_FIELD, loadCrownSpecies, speciesAt, crownCode } from "./leaves/crownSeason.js";
 import { crownCardLook, applyCrownLook } from "./leaves/crownLook.js";   // the weather (docs/WEATHER.md "City hookup"): gated, ?weather=old none
 
 // ---- the tree fields' re-buckets, spread over frames (docs/perf/AUDIT.md "instance pools"): within the city's
@@ -145,10 +145,21 @@ const maskTexture = (data, N, format, mips) => {
 };
 /** the winter masks from the leaf mask's level 0: the pool's RG mask (.r leaves + twigs, .g twigs) and twigTex (.r
  *  twigs only: the far impostors, trees only); coverage-preserving mips per channel */
-function winterMasks(leaf0, N) {
+function winterMasks(leaf0, N, levels = null) {
   const tw = twigCoverage(N), un = new Uint8Array(N * N);
   for (let i = 0; i < N * N; i++) un[i] = Math.max(leaf0[i], tw[i]);
   const mu = coverageMips(un, N), mt = coverageMips(tw, N);
+  if (levels) {
+    // (claude/foliageblob, rule crown-thin-by-leaf) the thinning autumn crowns: RGBA = .r leaves + twigs, .g twigs, .b two
+    // thirds of the leaves + twigs (level 1), .a a third + twigs (level 2); coverage-preserving mips per channel
+    const ml = levels.map((l) => { const u = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) u[i] = Math.max(l[i], tw[i]); return coverageMips(u, N); });
+    const mips = mu.map((m, l) => { const a = new Uint8Array(m.width * m.height * 4); for (let i = 0; i < m.width * m.height; i++) { a[4 * i] = m.data[i]; a[4 * i + 1] = mt[l].data[i]; a[4 * i + 2] = ml[0][l].data[i]; a[4 * i + 3] = ml[1][l].data[i]; } return { data: a, width: m.width, height: m.height }; });
+    twigTex = maskTexture(tw, N, THREE.RedFormat, mt);
+    twigTex.name = "winter twigs";
+    const t = maskTexture(mips[0].data, N, THREE.RGBAFormat, mips);
+    t.name = "autumn leaf levels + twigs";
+    return t;
+  }
   const rgMips = mu.map((m, l) => { const a = new Uint8Array(m.width * m.height * 2); for (let i = 0; i < m.width * m.height; i++) { a[2 * i] = m.data[i]; a[2 * i + 1] = mt[l].data[i]; } return { data: a, width: m.width, height: m.height }; });
   twigTex = maskTexture(tw, N, THREE.RedFormat, mt);
   twigTex.name = "winter twigs";
@@ -190,23 +201,37 @@ export function leafMask() {
     g.quadraticCurveTo(len * 0.5, len * 0.32, 0, 0);
     g.fill(); g.restore();
   };
+  // (the leaves listed first, drawn after: the same random stream, so the full mask is the one of before)
+  const leaves = [];
   for (const [x, y, a] of tips) {
     const len = N * (0.07 + rnd() * 0.04);
-    leaf(x, y, a + 0.9 + rnd() * 0.5, len);
-    leaf(x, y, a - 0.9 - rnd() * 0.5, len);
+    leaves.push([x, y, a + 0.9 + rnd() * 0.5, len]);
+    leaves.push([x, y, a - 0.9 - rnd() * 0.5, len]);
   }
   for (let i = 0; i < 30; i++) {
     const r = Math.sqrt(rnd()) * N * 0.36, a = rnd() * Math.PI * 2;
-    leaf(N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r, rnd() * Math.PI * 2, N * (0.06 + rnd() * 0.04));
+    leaves.push([N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r, rnd() * Math.PI * 2, N * (0.06 + rnd() * 0.04)]);
   }
-  // round the cluster off so the card's square never shows
-  const d = g.getImageData(0, 0, N, N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const r = Math.hypot(x - N / 2 + 0.5, y - N / 2 + 0.5) / (N / 2);
-    const k = Math.max(0, Math.min(1, (1 - r) / 0.12));
-    const i = (y * N + x) * 4;
-    d.data[i] = d.data[i + 1] = d.data[i + 2] = d.data[i] * k;
+  // round the cluster off so the card's square never shows (level 0 .r of an image)
+  const rounded = (img) => {
+    const out = new Uint8Array(N * N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const r = Math.hypot(x - N / 2 + 0.5, y - N / 2 + 0.5) / (N / 2);
+      out[y * N + x] = img.data[(y * N + x) * 4] * Math.max(0, Math.min(1, (1 - r) / 0.12));
+    }
+    return out;
+  };
+  // (claude/foliageblob, rule crown-thin-by-leaf) the thinning autumn crowns' LEAF LEVELS: each leaf a drop number u (its
+  // own stream); level 2 keeps the leaves u >= 2/3 (a third), level 1 u >= 1/3 (two thirds), level 0 all (the mask)
+  let su = 4711;
+  const ru = () => ((su = (Math.imul(su, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const drop = leaves.map(() => ru()), lv = [];
+  for (const [lo, hi] of [[2 / 3, 1.01], [1 / 3, 2 / 3], [-1, 1 / 3]]) {
+    leaves.forEach((p, i) => { if (drop[i] >= lo && drop[i] < hi) leaf(...p); });
+    if (lo > 0 && CROWN_THIN && !BARE) lv.push(rounded(g.getImageData(0, 0, N, N)));
   }
+  const d = g.getImageData(0, 0, N, N), r0 = rounded(d);
+  for (let i = 0; i < N * N; i++) d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = r0[i];
   g.putImageData(d, 0, 0);
   CARD_CORNERS = fitOctagon(d.data, N);
   // R only, and coverage-preserving mips: a plain box-filtered mip chain averages the leaves into grey
@@ -215,7 +240,7 @@ export function leafMask() {
   const level0 = new Uint8Array(N * N);
   for (let i = 0; i < N * N; i++) level0[i] = d.data[i * 4];
   if (BARE || CROWN_THIN) {                                       // (the winter masks: the same card, its twigs)
-    maskTex = winterMasks(level0, N);
+    maskTex = winterMasks(level0, N, !BARE && CROWN_FIELD ? [lv[1], lv[0]] : null);
     // (claude/autumncrowns) the thinning autumn crowns: the pool keeps a card's twigs (.g) when its leaves are gone; the
     // far bakes take the leaves alone (summer coverage: the impostors thin by their own coverage)
     if (!BARE) {
@@ -824,16 +849,23 @@ function makeTreePool(shared, P, VARIANTS, { kitRegister = null } = {}) {
       if (pm.colour.emissiveNode) colour.emissiveNode = tintOf(pm.colour.emissiveNode).mul(select(slotParts().k.greaterThan(0.5), float(BUSH_GLOW), float(1)));
     }
     if (CROWN_ON) {
-      // (the autumn crowns) per card: vec4(hue, turn | -1 twigs) in the vertex stage, the same graph in every pass and LOD
+      // (the autumn crowns) per card: vec4(hue, turn | -1 twigs) + its leaf level in the vertex stage, the same graph in every
+      // pass and LOD (claude/foliageblob, rules crown-look-field + crown-thin-by-leaf: the hue from the crown's patch field
+      // at the drawn corners, the leaves dropped a third of a card at a time)
       const look = () => { const { k, e } = slotParts(); return crownCardLook(select(k.lessThan(0.5), e, float(0)), attribute("treePos", "vec3"), attribute("card", "vec4"), positionGeometry); };
       const L = look();
-      colour.colorNode = applyCrownLook(colour.colorNode ?? pm.colour.colorNode, L);
+      colour.colorNode = applyCrownLook(colour.colorNode ?? pm.colour.colorNode, L.gt, 1, CROWN_FIELD ? L.level : null);
       // (the light through the leaves and the fill: the leaves' colour; a twig card's a little of it, as the bare crowns')
       const em = colour.emissiveNode ?? pm.colour.emissiveNode;
-      if (em) colour.emissiveNode = applyCrownLook(em, L, 0.5);
+      if (em) colour.emissiveNode = applyCrownLook(em, L.gt, 0.5, CROWN_FIELD ? L.level : null);
       if (CROWN_THIN) {
-        // a card whose leaves are gone keeps its twigs (the winter mask's .g): the depth pass and the shadow pass
-        const thinKeep = () => look().w.greaterThan(-0.5).or(texture(P.leafMask, attribute("card", "vec4").xy.mul(0.5).add(0.5)).g.greaterThanEqual(0.5));
+        // a card keeps the leaves of its level + its twigs (.r all, .b two thirds, .a a third, .g twigs only; ?crownthin=old
+        // RG: all or twigs): the depth pass and the shadow pass keep the same texels
+        const thinKeep = () => {
+          const l = look(), m = texture(P.leafMask, attribute("card", "vec4").xy.mul(0.5).add(0.5));
+          if (!CROWN_FIELD) return l.gt.w.greaterThan(-0.5).or(m.g.greaterThanEqual(0.5));
+          return select(l.level.lessThan(0.5), m.r, select(l.level.lessThan(1.5), m.b, select(l.level.lessThan(2.5), m.a, m.g))).greaterThanEqual(0.5);
+        };
         depth.maskNode = depth.maskNode.and(thinKeep());
         colour.maskShadowNode = colour.maskShadowNode.and(thinKeep());
         depth.userData.crownThin = colour.userData.crownThin = true;
