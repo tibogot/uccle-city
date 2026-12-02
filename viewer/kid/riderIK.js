@@ -26,7 +26,12 @@ export const RIDE_KIDA = { seatPost: 0.06, pelvisPitch: 0.6, ankling: 0.05, hipB
   // round 6, against photos of kids on 20" BMXs (docs/KIDCHAR.md phase 5): long arms, heels down, the bike leaning
   // under him in a turn (the body less than the bike), the hips well back in a manual
   reachArmMin: 0.9, reachArmCrouch: 0.14, reachArmManual: 0.02, spineMin: -0.4, standFwd: 0.1, standPitch: 0.1,
-  heelDrop: 0.12, heelDropStand: 0.2, leanExtra: -0.3, manualBack: 0.26 };
+  heelDrop: 0.12, heelDropStand: 0.2, leanExtra: -0.3, manualBack: 0.26,
+  // kid look round 3 (rule kid-back-natural): crouched, the bend at the lower back and the chest up (an athletic
+  // rider's flat back, not a hunch): grind 4.8 -> 3.2 cm, wobble 5.0 -> 3.5, crouched 3.5 -> 2.4; seated / standing / air unchanged
+  crouchSpread: [0.75, 0.95], crouchChest: 0.25 };
+// (?kidlook=r2 / r1 / old: the looks before round 3 ride with the round-2 crouch, the 30 / 35 / 35 % spread)
+if (typeof location !== "undefined" && ["r2", "r1", "old"].includes(new URLSearchParams(location.search).get("kidlook"))) { delete RIDE_KIDA.crouchSpread; delete RIDE_KIDA.crouchChest; }
 export const RIDE = {
   hipUp: 0.075, hipBack: 0.0,                // seated: the pelvis joint above / behind the seat empty (m, frame axes)
   standUp: 0.16, standFwd: 0.12,             // standing (sprint, preload, air)
@@ -259,9 +264,16 @@ export class RiderIK {
     // 3. the spine: bent until the shoulders are within reach of the grips
     const gL = E.grip_L.getWorldPosition(new THREE.Vector3()), gR = E.grip_R.getWorldPosition(new THREE.Vector3());
     const want = P.reachArm * Math.min(this.arm[0], this.arm[1]);
+    // (kid look round 3, rule kid-back-natural: crouched over the bars (grind, wobble, a landing) an athletic rider
+    // HINGES at the hips with a long, flat back and the chest up; the bend was spread 30 / 35 / 35 % over spine_01..03
+    // in every pose, so the crouch rounded the upper back (4.8 cm in a grind). Under the crouch weight the bend moves
+    // to the lower back (P.crouchSpread: spine_01's and spine_02's cumulative shares) and the chest lifts at spine_03
+    // (P.crouchChest, rad); seated / standing / air keep 30 / 35 / 35 (a wider spread there rounded the seated back))
+    const cf = crouch * (P.crouchSpread ? 1 : 0), cs = P.crouchSpread || [0.3, 0.65];
+    const w1 = 0.3 + (cs[0] - 0.3) * cf, w2 = 0.65 + (cs[1] - 0.65) * cf, chest = (P.crouchChest || 0) * crouch;
     const bend = (th) => {
       for (const [n, w] of [["spine_01", 0.3], ["spine_02", 0.35], ["spine_03", 0.35]]) {
-        _q.setFromAxisAngle(_Z, roll * 1.3 + wt.tr); _q2.setFromAxisAngle(_X, pitch + wt.tp + th * (n === "spine_01" ? 0.3 : n === "spine_02" ? 0.65 : 1.0));
+        _q.setFromAxisAngle(_Z, roll * 1.3 + wt.tr); _q2.setFromAxisAngle(_X, pitch + wt.tp + th * (n === "spine_01" ? w1 : n === "spine_02" ? w2 : 1.0) - (n === "spine_03" ? chest : 0));
         // (lite: no descendants' update per trial; getWorldPosition / -Quaternion refresh the chain they read)
         setWorldQuat(b[n], _q3.copy(_qF).multiply(_q).multiply(_q2).multiply(this.mq[n]), false);
       }
