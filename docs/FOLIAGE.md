@@ -391,6 +391,16 @@ both sides). Check: `tools/audit/bushGate.mjs` (merge gate row `bushes`).
   Saint-Job bed now planted; defre-villas = a lone informal shrub that reads smaller and airier than the old dark ball.
   Shots: `docs/bushes/round2_*`.
 
+### The floating top clump (branch `claude/bushblob`, 2026-12-02; `?bushtop=old` = before)
+The owner's green "psychedelic" blob (police + falcon games, 29-30 Nov): on the tall shapes (clipped-tall = most
+laurels, tall, round-fine = some box balls) the top clump sat on the axis over an empty space (the rings' clumps are at
+the rim and their cards lean outward), so up close it was a lighter ball on a thin neck (silhouette 0.08-0.30 x its
+width) and at LOD 1 it was detached (0); the card morph at 26-40 m shrinks the LOD-0-only cards that made the neck, so
+it came loose and changed shape as the camera went by. Now `topNeck` adds clumps on the axis between the core and the
+top (deterministic: the other clumps keep their cards): every card joined to the foot, the narrowest silhouette under
+a top >= 0.56 x its width at both LODs through the morph. Cost: + one clump of cards on the 8 shapes (LOD 0 at most 264
+triangles, LOD 1 136: BUSH_TRIS 280 / 140). Gate row `bushtop`, rule `bush-top-attached`; strips `debug/bushStrip.js`.
+
 ## 12. Garden hedges rebuilt (branch `claude/hedges`, 2026-11-18; `?hedges=old` = before)
 
 Owner playtest 2026-11-18: "garden hedges look very bad, very cheap". The city's front-garden hedges are the gardens
