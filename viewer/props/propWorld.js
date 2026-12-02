@@ -71,13 +71,23 @@ export const PROP = {
 };
 const MAXP = 16;                   // contact points per shape
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
-const SH_CODE = { box: 0, cyl: 1, cone: 2, bike: 3, moto: 4 };
+const SH_CODE = { box: 0, cyl: 1, cone: 2, bike: 3, moto: 4, sphere: 5 };
+/** (exact ground) a rise of the ground under a contact point since the last move over this much = a step face (a wall) */
+const STEP_FACE = 0.12;
 
 export class PropWorld {
   /** sets(x, z, r) -> collider sets (driveMode.js), ground(x, z, nearY) -> the drive surface */
-  constructor({ sets = null, ground = null } = {}) {
+  constructor({ sets = null, ground = null, exact = false } = {}) {
     this.sets = sets; this.ground = ground || (() => 0);
+    // (claude/bikeprops, rule bike-props) exact = the bike lab's ground of ramps and kickers: each contact point against the
+    // ground's own height under it (+ its normal there) instead of one plane round the body, a step face in the height
+    // (a ramp's side, a built ramp's stack) a wall, fast bodies split into short moves (<= 5 cm), a firmer position
+    // correction. Off (the city): exactly the plane solver as before. band0 / band1 / bumper: the player's height band
+    // and contact height over PROP's (a bike's wheel pushes a football; a car drives over it)
+    this.exact = !!exact; this.corrMax = exact ? 0.06 : -1; this.hsub = 1 / 120;
+    this.band0 = null; this.band1 = null; this.bumper = null;
     const N = PROP.N, F = (n) => new Float64Array(n);
+    this.rollK = F(N).fill(-1); this.sph = new Uint8Array(N); this.pushed = new Uint8Array(N); this.gN = F(MAXP * 4);
     // bodies: centre (COM), quaternion, velocity, angular velocity (world), mass, body-frame inverse inertia, half extents
     Object.assign(this, { px: F(N), py: F(N), pz: F(N), qx: F(N), qy: F(N), qz: F(N), qw: F(N), vx: F(N), vy: F(N), vz: F(N),
       wx: F(N), wy: F(N), wz: F(N), iM: F(N), m: F(N), iIx: F(N), iIy: F(N), iIz: F(N), hx: F(N), hy: F(N), hz: F(N), rad: F(N),
@@ -218,6 +228,10 @@ export class PropWorld {
     this.iIx[k] = 12 / (m * (b * b + c * c) * f); this.iIy[k] = 12 / (m * (a * a + c * c) * f); this.iIz[k] = 12 / (m * (a * a + b * b) * f);
     this.hx[k] = S.hx; this.hy[k] = S.hy; this.hz[k] = S.hz;
     this.rad[k] = Math.min(0.9, Math.max(0.12, (S.hx + S.hz) * 0.5));
+    // (claude/bikeprops) a ball: a hollow sphere (I = 2/3 m r^2), its own radius; a class's own rolling resistance
+    this.sph[k] = cls.shape === "sphere" ? 1 : 0;
+    if (this.sph[k]) { const I = 2 / 3 * m * S.hx * S.hx; this.iIx[k] = this.iIy[k] = this.iIz[k] = 1 / I; this.rad[k] = S.hx; }
+    this.rollK[k] = cls.roll ?? -1;
     // air drag: 1/2 rho Cd A / m (A: the box's largest face, Cd 1): a cone or a chair slows in the air, a motorbike hardly
     this.drag[k] = 0.5 * 1.2 * 1.0 * 4 * Math.max(S.hx * S.hy, S.hy * S.hz, S.hx * S.hz) / m;
     this.mu[k] = cls.mu; this.e[k] = cls.e;
@@ -257,7 +271,8 @@ export class PropWorld {
     let n = 0;
     const put = (x, y, z) => { P[o + n * 3] = x; P[o + n * 3 + 1] = y; P[o + n * 3 + 2] = z; n++; };
     const code = SH_CODE[p.cls.shape] ?? 0;
-    if (code === 1) {                                  // cylinder about y: 8 points per rim
+    if (code === 5) { this.npt[k] = 0; return; }     // (a sphere: its one contact is found from its centre, groundExact)
+    if (code === 1) {                                // cylinder about y: 8 points per rim
       const r = Math.min(hx, hz);
       for (let s = -1; s <= 1; s += 2) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; put(Math.cos(a) * r, s * hy, Math.sin(a) * r); }
     } else if (code === 2) {                           // cone: the square base plate, the rim over it, the tip
@@ -372,7 +387,8 @@ export class PropWorld {
   /** advance body k by h: gravity, damping, the integration */
   integrate(k, h) {
     this.vy[k] -= G * h;
-    const ld = Math.max(0, 1 - PROP.linDamp * h), ad = Math.max(0, 1 - (PROP.angDamp + (this.gground[k * 4 + 3] > 0 ? PROP.roll : 0)) * h);
+    const roll = this.rollK[k] >= 0 ? this.rollK[k] : PROP.roll;
+    const ld = Math.max(0, 1 - PROP.linDamp * h), ad = Math.max(0, 1 - (PROP.angDamp + (this.gground[k * 4 + 3] > 0 ? roll : 0)) * h);
     const sp = Math.sqrt(this.vx[k] * this.vx[k] + this.vy[k] * this.vy[k] + this.vz[k] * this.vz[k]), dd = ld / (1 + this.drag[k] * sp * h);
     this.vx[k] *= dd; this.vy[k] *= dd; this.vz[k] *= dd; this.wx[k] *= ad; this.wy[k] *= ad; this.wz[k] *= ad;
     this.px[k] += this.vx[k] * h; this.py[k] += this.vy[k] * h; this.pz[k] += this.vz[k] * h;
@@ -385,6 +401,7 @@ export class PropWorld {
   }
   /** body k on the ground plane: every point under it, two passes; the deepest one lifts the body (capped) */
   groundContact(k) {
+    if (this.exact) { this.groundExact(k); return; }
     const G4 = this.gground, o = k * 4, R = this.R, P = this.pts, po = k * MAXP * 3, n = this.npt[k];
     const sx = this.gsx_[k * 2], sz = this.gsx_[k * 2 + 1], g0 = G4[o], gx = G4[o + 1], gz = G4[o + 2];
     // the plane's normal (-gx, 1, -gz) normalised
@@ -409,6 +426,68 @@ export class PropWorld {
     // a landing (for the sound job)
     if (touch && vy0 < -PROP.hitEv && this.listeners.length) this.emit(k, this.m[k] * (this.vy[k] - vy0), this.px[k], this.py[k] - this.hy[k], this.pz[k], v0);
   }
+  /** (claude/bikeprops, exact) body k on the ground's own height under each contact point: the normal there (one-sided
+   *  differences, 4 cm), two passes; a point whose ground ROSE by more than STEP_FACE since the body's last move (it slid
+   *  into a ramp's side, a block stack) is a wall, not a floor: the body's plan move is undone and it bounces off it.
+   *  A sphere: its one contact under its centre along the normal. No allocation (this.gN: per point normal + height). */
+  groundExact(k) {
+    const R = this.R, P = this.pts, po = k * MAXP * 3, n = this.npt[k], g = this.ground, GN = this.gN, h = this.hsub, E = 0.04;
+    const vx = this.vx[k], vz = this.vz[k], vy0 = this.vy[k], v0 = hyp(hyp(vx, this.vy[k]), vz);
+    let deep = 0, dnx = 0, dny = 1, dnz = 0, touch = 0, wall = 0, wrx = 0, wry = 0, wrz = 0, wnx = 0, wnz = 0;
+    if (this.sph[k]) {
+      const r = this.hx[k], x = this.px[k], z = this.pz[k], y = this.py[k];
+      const h0 = g(x, z, y);
+      if (y - r - h0 < 0.05) {
+        const gx = (g(x + E, z, y) - h0) / E, gz = (g(x, z + E, y) - h0) / E, L = Math.sqrt(gx * gx + 1 + gz * gz), nx = -gx / L, ny = 1 / L, nz = -gz / L;
+        const pen = r - (y - h0) * ny;
+        if (pen > -0.005) {
+          const hp = pen > 0.6 * r ? g(x - vx * h, z - vz * h, y) : h0;
+          if (h0 - hp > 0.6 * r) { wall = 1; wrx = 0; wry = 0; wrz = 0; const dx = -vx, dz = -vz, d = hyp(dx, dz) || 1; wnx = dx / d; wnz = dz / d; }
+          else { touch = 1; deep = pen; dnx = nx; dny = ny; dnz = nz; this.contactStatic(k, -nx * r, -ny * r, -nz * r, nx, ny, nz, this.e[k], this.mu[k]); }
+        }
+      }
+    } else {
+      for (let pass = 0; pass < 2; pass++) {
+        let any = 0;
+        for (let i = 0; i < n; i++) {
+          const lx = P[po + i * 3], ly = P[po + i * 3 + 1], lz = P[po + i * 3 + 2];
+          const rx = R[0] * lx + R[3] * ly + R[6] * lz, ry = R[1] * lx + R[4] * ly + R[7] * lz, rz = R[2] * lx + R[5] * ly + R[8] * lz;
+          const wx = this.px[k] + rx, wy = this.py[k] + ry, wz = this.pz[k] + rz;
+          let nx, ny, nz, gy;
+          if (pass === 0) {
+            gy = g(wx, wz, wy);
+            GN[i * 4 + 3] = -1e9;
+            if (gy - wy <= -0.005) continue;
+            // (a step face: the ground under this point was lower where the body came from)
+            if (gy - wy > STEP_FACE && gy - g(wx - vx * h, wz - vz * h, wy) > STEP_FACE) {
+              if (!wall || gy - wy > deep) { wall = 1; wrx = rx; wry = ry; wrz = rz; const d = hyp(vx, vz) || 1; wnx = -vx / d; wnz = -vz / d; }
+              continue;
+            }
+            const gx = (g(wx + E, wz, wy) - gy) / E, gz = (g(wx, wz + E, wy) - gy) / E, L = Math.sqrt(gx * gx + 1 + gz * gz);
+            // (a slope steeper than 60 deg under a point: a face's edge, not a floor - the vertical normal)
+            if (L > 2) { GN[i * 4] = 0; GN[i * 4 + 1] = 1; GN[i * 4 + 2] = 0; } else { GN[i * 4] = -gx / L; GN[i * 4 + 1] = 1 / L; GN[i * 4 + 2] = -gz / L; }
+            GN[i * 4 + 3] = gy;
+          } else if (GN[i * 4 + 3] < -1e8) continue;
+          nx = GN[i * 4]; ny = GN[i * 4 + 1]; nz = GN[i * 4 + 2]; gy = GN[i * 4 + 3];
+          const pen = (gy - wy) * ny;
+          if (pen <= -0.005) continue;
+          any++; touch++;
+          if (pen > deep) { deep = pen; dnx = nx; dny = ny; dnz = nz; }
+          this.contactStatic(k, rx, ry, rz, nx, ny, nz, this.e[k], this.mu[k]);
+        }
+        if (!any) break;
+      }
+    }
+    if (wall) {
+      // back out of the face (the plan move undone), then a bounce off it at that point
+      this.px[k] -= vx * h; this.pz[k] -= vz * h;
+      this.contactStatic(k, wrx, wry, wrz, wnx, 0, wnz, PROP.wallE, PROP.wallMu);
+      this.stats.statics++;
+    }
+    this.gground[k * 4 + 3] = touch ? 1 : 0;
+    if (deep > 0) { const c = Math.min(deep, this.corrMax); this.px[k] += dnx * c; this.py[k] += dny * c; this.pz[k] += dnz * c; }
+    if (touch && vy0 < -PROP.hitEv && this.listeners.length) this.emit(k, this.m[k] * (this.vy[k] - vy0), this.px[k], this.py[k] - this.hy[k], this.pz[k], v0);
+  }
   /** body k's plan footprint (an oriented box about its centre: the projection of its box) into this.box */
   footprint(k) {
     const R = this.R, B = this.box;
@@ -425,13 +504,14 @@ export class PropWorld {
     return B;
   }
   /** the body's lowest point over its centre (m, world) */
-  bottom(k) { const R = this.R; return this.py[k] - (this.hx[k] * Math.abs(R[1]) + this.hy[k] * Math.abs(R[4]) + this.hz[k] * Math.abs(R[7])); }
-  top(k) { const R = this.R; return this.py[k] + (this.hx[k] * Math.abs(R[1]) + this.hy[k] * Math.abs(R[4]) + this.hz[k] * Math.abs(R[7])); }
+  bottom(k) { const R = this.R; if (this.sph[k]) return this.py[k] - this.hy[k]; return this.py[k] - (this.hx[k] * Math.abs(R[1]) + this.hy[k] * Math.abs(R[4]) + this.hz[k] * Math.abs(R[7])); }
+  top(k) { const R = this.R; if (this.sph[k]) return this.py[k] + this.hy[k]; return this.py[k] + (this.hx[k] * Math.abs(R[1]) + this.hy[k] * Math.abs(R[4]) + this.hz[k] * Math.abs(R[7])); }
   /** body k against the drive colliders gathered round it: buildings, walls, posts, lamps, trees (pushed out, an impulse
    *  at its side); a resting prop's collider: that prop wakes (a chain) when hit hard enough */
   statics(k) {
     const L = this.near[k];
-    if (!L.length) return;
+    if (!L.length) return 0;
+    let hit = 0;
     const B = this.footprint(k), ct = this.ct, y0 = this.bottom(k), y1 = this.top(k);
     for (let q = 0; q < L.length; q += 2) {
       const col = L[q], id = L[q + 1];
@@ -451,8 +531,9 @@ export class PropWorld {
         const vn = -(this.vx[k] * ct.nx + this.vz[k] * ct.nz);
         if (vn > 0.8 && this.wake(pr) >= 0) continue;
       }
-      this.wall(k, ct.nx, ct.nz, Math.min(ct.depth, 0.4), B);
+      this.wall(k, ct.nx, ct.nz, Math.min(ct.depth, 0.4), B); hit++;
     }
+    return hit;               // (claude/bikeprops: the walls it was pushed out of - exact mode re-grounds it then)
   }
   /** body k pushed out of a static along plan n by depth: positional + an impulse at its side, at its centre's height */
   wall(k, nx, nz, depth, B) {
@@ -472,6 +553,7 @@ export class PropWorld {
     const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, nz = dz / d, pen = r - d, iMi = this.iM[i], iMj = this.iM[j], s = iMi + iMj;
     this.px[i] += nx * pen * iMi / s; this.py[i] += ny * pen * iMi / s; this.pz[i] += nz * pen * iMi / s;
     this.px[j] -= nx * pen * iMj / s; this.py[j] -= ny * pen * iMj / s; this.pz[j] -= nz * pen * iMj / s;
+    this.pushed[i] = this.pushed[j] = 1;
     const vn = (this.vx[i] - this.vx[j]) * nx + (this.vy[i] - this.vy[j]) * ny + (this.vz[i] - this.vz[j]) * nz;
     if (vn >= 0) return;
     const jn = -(1 + 0.2) * vn / s;
@@ -485,6 +567,13 @@ export class PropWorld {
     const N = PROP.N;
     for (let k = 0; k < N; k++) {
       if (!this.act[k]) continue;
+      if (this.exact) {
+        // (claude/bikeprops) short moves: a cone thrown at 20 m/s moves <= 5 cm a move (never through a ramp's top or a wall)
+        const sp = Math.sqrt(this.vx[k] * this.vx[k] + this.vy[k] * this.vy[k] + this.vz[k] * this.vz[k]), m = Math.min(8, Math.max(1, Math.ceil(sp * h / 0.05))), hs = h / m;
+        this.hsub = hs;
+        for (let i = 0; i < m; i++) { this.integrate(k, hs); this.rot(k); this.groundContact(k); this.rot(k); if (this.statics(k)) { this.rot(k); this.groundContact(k); } }
+        continue;
+      }
       this.integrate(k, h);
       this.rot(k);
       // the ground plane: sampled again once the body is 0.3 m from where it was
@@ -498,6 +587,9 @@ export class PropWorld {
       if (!this.act[i]) continue;
       for (let j = i + 1; j < N; j++) if (this.act[j]) this.pair(i, j);
     }
+    // (claude/bikeprops, exact mode) a body a pair pushed is put back on the ground: a block under a falling plank was
+    // pressed 3 cm into it for a frame or two (the pairs run after the ground)
+    if (this.exact) for (let k = 0; k < N; k++) if (this.pushed[k]) { this.pushed[k] = 0; if (this.act[k]) { this.rot(k); this.groundContact(k); } }
   }
 
   // ---------------------------------------------------------------- the player's vehicle
@@ -645,7 +737,7 @@ export class PropWorld {
       }
       this.rot(k);
       const B = this.footprint(k), y0 = this.bottom(k), y1 = this.top(k);
-      if (yc === yc && (y1 < yc + PROP.band0 || y0 > yc + PROP.band1)) continue;
+      if (yc === yc && (y1 < yc + (this.band0 ?? PROP.band0) || y0 > yc + (this.band1 ?? PROP.band1))) continue;
       if (!obbObb(c.x, c.z, c.heading, box.hx, box.hz, this.px[k], this.pz[k], Math.atan2(B.sin, B.cos), B.hx, B.hz, o)) continue;
       this.playerHit(c, box, k, o.nx, o.nz, o.depth, m, two, yc, B);
     }
@@ -661,7 +753,7 @@ export class PropWorld {
     const cx = this.dpos[q * 3] + R[0] * S.cx + R[3] * S.cy + R[6] * S.cz, cz = this.dpos[q * 3 + 2] + R[2] * S.cx + R[5] * S.cy + R[8] * S.cz;
     const cy = this.dpos[q * 3 + 1] + R[1] * S.cx + R[4] * S.cy + R[7] * S.cz;
     const ey = S.hx * Math.abs(R[1]) + S.hy * Math.abs(R[4]) + S.hz * Math.abs(R[7]);
-    if (yc === yc && (cy + ey < yc + PROP.band0 || cy - ey > yc + PROP.band1)) return false;
+    if (yc === yc && (cy + ey < yc + (this.band0 ?? PROP.band0) || cy - ey > yc + (this.band1 ?? PROP.band1))) return false;
     const r = Math.max(S.hx, S.hz, S.hy) + 0.05, dx = cx - c.x, dz = cz - c.z;
     // the vehicle's box vs a circle of the prop's reach (cheap; the exact test follows once it is a body)
     const cs = Math.cos(c.heading), sn = Math.sin(c.heading), u = dx * cs - dz * sn, v = dx * sn + dz * cs;
@@ -681,7 +773,7 @@ export class PropWorld {
     const cs = B.cos, sn = B.sin, ext = B.hx * Math.abs(nx * cs - nz * sn) + B.hz * Math.abs(nx * sn + nz * cs);
     const px = this.px[k] + nx * ext, pz = this.pz[k] + nz * ext;
     const y0 = this.bottom(k), y1 = this.top(k);
-    const py = Math.max(y0 + 0.03, Math.min(y1 - 0.03, (yc === yc ? yc : y0) + PROP.bumper));
+    const py = Math.max(y0 + 0.03, Math.min(y1 - 0.03, (yc === yc ? yc : y0) + (this.bumper ?? PROP.bumper)));
     const rx = px - this.px[k], ry = py - this.py[k], rz = pz - this.pz[k];
     const qx = px - V[0], qz = pz - V[1];
     // the normal on the prop (pushed away from the car), tilted up: the bonnet scoops a light prop up

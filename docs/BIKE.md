@@ -754,3 +754,42 @@ Owner 2026-12-02: finish the bike lab before the bike goes into the city - BMX t
   (bikeChallenges.v1). Riding through a line's start gate starts it without the menu.
 - **Keys**: F / J / U / L, M (all checked free in every riding state: bikeInput.js keyClashes(), ACTION_STATES); the
   gamepad X / D-pad left / up / down. The controls menu's "Air tricks" group.
+
+### Round 7: feel polish (2026-12-02, claude/bikepolish, rules bike-ground-fx / bike-ramp-hop / bike-lab-houses, gate row `bikepolish`)
+- **Dust by ground** (debug/bikeSpotFx.js, viewer/bike/bikeSpot.js spotDustKind): the rear wheel throws dust only where
+  the ground does - dirt and gravel plenty, concrete a faint grey, none on asphalt, wood or grass - from a skid, a 1 m
+  landing and a hard sprint. A fixed pool (no growth, no garbage a frame). ?bikedust=0 none.
+- **Skid marks**: a ribbon laid ON the surface (every corner within a few cm of the ground along its normal, on the
+  funbox, the quarter pipe, the hill, the berm, a kicker's lip; a step breaks it), a fixed 512-quad ring buffer, static
+  buffers + an update range per laid quad, a slow fade in the shader (full 10 s, gone by 70 s). ?skids=0 none.
+- **The ramp hop**: Space released at a kicker's lip pops +15..50 cm (0.8 m kicker) / +8..40 cm (0.45 m) over rolling
+  off, less early / late, never lower, clean landings (no more +1.6 m rocket). ?ramphop=old the old flat pop.
+- **Lab houses**: >= 12 procedural houses with front gardens (walls + copings, piers, paths, fences) round the lab,
+  welded to the ground, >= 4 m from every riding line, solid to the bike. ?labhouses=0 none.
+
+### Round 8: loose props and built ramps (2026-12-03, claude/bikeprops, rules bike-props / bike-build-ramps, gate row `bikeprops`)
+- **Loose props** (viewer/bike/bikeProps.js bodies, viewer/bike/bikePropsMeshes.js models, debug/bikeProps.js drawing):
+  6 cones (the drift pad's slalom + the plaza pair, no longer posts), 3 wheelie bins, a football, 2 fruit crates, 2
+  builder's buckets. Bodies of the city's PropWorld (viewer/props/propWorld.js) in its opt-in EXACT ground mode: each
+  contact point on the real height (ramps, boxes, kickers), step faces are walls, fast bodies move <= 5 cm a step, a
+  sphere shape for the ball (rolls, bounces, pushed by the wheels). The bike pushes them with its mass: a cone hardly
+  slows it (~2 %), a bin a little (~12 % at 6 m/s, it tips over). Settled at load, asleep at rest (no jitter); R or
+  the panel's "Props & ramps" folder puts them home. The kid on foot kicks them too.
+- **Models**: premium procedural (bevels, merged + welded, closed): the cone with its square rubber plate, worn paint
+  and a proud retro-reflective band; the bin's body, lid, grip, handle, wheels and axle; a truncated-icosahedron
+  football with sunk seams; a slatted crate; a bucket with a handle; hollow bricks; a plank of two chamfered boards with
+  galvanised bands and battens. One TSL material (vertex colour + noise in each piece's own frame: grime, wood grain,
+  concrete pores, ball scuffs, the band's sheen).
+- **ONE draw for all of it**: a single mesh whose geometry holds every item back to back (14 props + 6 ramps x 7
+  pieces), written in the world frame on the CPU only for items that moved (static buffers + update ranges); the ghost
+  is a second small mesh. Measured in the lab: 168 draws with props on = 168 with ?bikeprops=0&bikebuild=0 (the pool
+  replaces the 6 static cones), +47k triangles; the props step is ~1 us a frame at rest, 13 us bike + props riding
+  through them (node).
+- **Built ramps**: hold Enter = the ghost 2.3 m ahead (green fits / red with the reason), its height stepping 1 -> 2 ->
+  3 brick courses every 0.5 s (board tops ~0.18 / 0.38 / 0.57 m); release = built; Backspace = the nearest built ramp
+  removed (or the ghost cancelled). The ramp is a max() over the spot's height, so the bike, the props, the camera and
+  the skid marks all ride it; the ramp hop works at its lip. Hit from the side or back faster than 1.5 m/s it falls
+  over into bodies. Cap 6 (the oldest goes). ?bikebuild=0 off; ?bikeprops=0 no loose props.
+- **Keys**: Enter / Backspace (one-shot lab keys, free in every riding state, the same place on AZERTY and QWERTY),
+  the controls menu's "Props & ramps" group. Known: a corner of a tumbling piece can overlap a box's side by ~1 cm at
+  its edge for a frame (the point contacts; measured sideways in the gate).

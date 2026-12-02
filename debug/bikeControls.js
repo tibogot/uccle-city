@@ -65,7 +65,7 @@ const CSS = `
 .bkm footer button { border: 1px solid var(--g-line); background: var(--g-hover); color: var(--g-fg); font: 600 13px system-ui, sans-serif; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
 `;
 const ARROWS = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
-const NAMES = { Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Slash: "?", Escape: "Esc" };
+const NAMES = { Space: "Space", ShiftLeft: "Shift", ShiftRight: "Shift", Slash: "?", Escape: "Esc", Enter: "Enter", Backspace: "Backspace" };
 /** a key code as the player's keyboard prints it (navigator.keyboard's layout map: Z on an AZERTY for KeyW) */
 let LAYOUT = null;
 export const capOf = (code) => ARROWS[code] || NAMES[code] || (LAYOUT?.get(code) || code.replace(/^Key|^Digit/, "")).toUpperCase();

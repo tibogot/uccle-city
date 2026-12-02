@@ -13,7 +13,7 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH, labHouseLayout } from "./bikeSpot.js";
+import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, SPOT_PROPS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH, labHouseLayout } from "./bikeSpot.js";
 import { BENCH } from "./bikeEdges.js";
 import { CORNER, kinkRailPts } from "./bikeCorner.js";
 
@@ -391,7 +391,8 @@ export function buildSpotMeshes({ keepPieces = true } = {}) {
     const gy = spotHeight(x, z);
     add("bin", "bin", lathe([[0, -0.06], [0.27, -0.06], [0.28, 0.02], [0.3, 0.86], [0.31, 0.9], [0.24, 0.98], [0.0, 1.0]], x, gy, z, 22));
   }
-  for (const [x, z] of CONES) {
+  // (claude/bikeprops: with the loose props on, the cones are bodies drawn by debug/bikeProps.js, not here)
+  for (const [x, z] of SPOT_PROPS.on ? [] : CONES) {
     const gy = spotHeight(x, z);
     add("cone", "cone", lathe([[0, -0.03], [0.17, -0.03], [0.19, 0.0], [0.19, 0.03], [0.12, 0.035], [0.035, 0.52], [0.02, 0.535], [0, 0.535]], x, gy, z, 18));
   }
