@@ -180,6 +180,7 @@ export class FalconGame {
     const fl = (a, b) => (w.column ? w.column(a, b, f.pos.y).floor : w.floor(a, b));
     const h = fl(x, z), drop = f.pos.y - h;
     if (drop < 0.5 || drop > 25) return null;
+    if (w.column && w.column(x, z, f.pos.y).noland) return null;          // (round 6: a drawn top only)
     const e = 0.8;
     if (Math.abs(fl(x + e, z) - h) > 0.4 || Math.abs(fl(x - e, z) - h) > 0.4 || Math.abs(fl(x, z + e) - h) > 0.4 || Math.abs(fl(x, z - e) - h) > 0.4) return null;
     const S = (this._spot ??= { name: "spot", pos: new THREE.Vector3(), yaw: 0, spot: true });
@@ -301,7 +302,9 @@ export class FalconGame {
       this.cpu.flight = this.cpu.flight * 0.95 + (performance.now() - t1) * 0.05;
       const c = f.contact;
       if (c) {
-        if (c.land || (c.speed < 4 && c.ny > 0.7 && f.noLand <= 0)) {
+        // (round 6) never onto a floor that is no drawn top (a bare crown, a trunk, a bench's box: cityStream.js noland)
+        const nl = !!(this.world.column && this.world.column(c.x, c.z, c.y).noland);
+        if (!nl && (c.land || (c.speed < 4 && c.ny > 0.7 && f.noLand <= 0))) {
           const yaw = f.heading, tree = c.tree != null;
           // (round 5) the feet ON the drawn surface under the contact (the sphere's touch is 0.35 m over it, give or take
           // the contact's depth): no float, no sink

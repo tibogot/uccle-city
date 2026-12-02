@@ -1,0 +1,27 @@
+{
+ "look": "r3",
+ "heightMM": 2.4,
+ "face": {
+  "texels": 12965,
+  "albedoLum": 0.3579,
+  "ao": 1.0
+ },
+ "folds": {
+  "jacket_idle_ok": 0.9888,
+  "jacket_idle_p95mm": 1.52,
+  "jacket_seated_ok": 0.8522,
+  "jacket_seated_p95mm": 2.77,
+  "jacket_standing_ok": 0.7845,
+  "jacket_standing_p95mm": 3.04,
+  "jacket_texels": 19813,
+  "jacket_p95mm": 0.9,
+  "shorts_idle_ok": 0.9917,
+  "shorts_idle_p95mm": 3.0,
+  "shorts_seated_ok": 0.9381,
+  "shorts_seated_p95mm": 3.71,
+  "shorts_standing_ok": 0.9464,
+  "shorts_standing_p95mm": 3.3,
+  "shorts_texels": 13484,
+  "shorts_p95mm": 1.84
+ }
+}

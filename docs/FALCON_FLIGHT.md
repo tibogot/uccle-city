@@ -212,7 +212,7 @@ comparison. Resume note: `docs/falcons/CITY_RESUME.md`.
   top over the whole footprint (Saint-Job's = the spire's height over the nave): inside the church's 34 m the cells at
   that envelope's top are dropped (the proxy rules there); inside each landmark's footprint (dilated 2 m) the roof grid
   gives way to the landmark's proxy, plus any cell at the envelope's top in its box.
-- **Landmark proxies**: a 1 m height raster of each landmark's own drawn mesh (its lowest LOD, world space): the town
+- **Landmark proxies**: a 1 m height raster of each landmark's own drawn mesh (its NEAR LOD since round 6, its drawn meshes only, world space; only flat cells are landings: rule falcon-land-drawn): the town
   hall, the Observatory, Saint-Pierre, Stalle, the Villa van Buuren, the Château de Wolvendael, the police station,
   Calevoet station and the three bridges (Saint-Job and Calevoet railway bridges, the Verrewinkel road bridge). Main
   thread 0.2-3.8 ms each (copying the vertices), the raster in the worker. Heightfields: the bird cannot fly UNDER a

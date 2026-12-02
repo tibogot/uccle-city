@@ -25,6 +25,7 @@
 // minClear, smooth down the stairs and onto a grind.
 import { DT, BIKE, BIKE_GRIND, SURF, createBikeState, stepBike, groundQuery, bikeSpeed, stateHash, advanceBike, restHeight, wheelPoints, BIKE_RANGES, bikePose } from "../../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../../viewer/bike/bikeEnv.js";
+import { TRICKS } from "../../viewer/bike/bikeTricks.js";
 import { testGround, testHeight, testColliders, SPOTS, KERB, KICKER, TABLE, SLOPE, STEEP, SAND, WALL, LOG, PUMP, BOUNDS } from "../../viewer/bike/bikeGround.js";
 import { buildColliders, KIND } from "../../viewer/drive/colliders.js";
 
@@ -243,10 +244,11 @@ function randomInputs(seed, n) {
   const s2 = spawn(env, 0, 33, 0); s2.vz = 9;
   ride(s2, env, () => ({}), 4);
   check("table at 32 km/h: ridden", s2.crashes === 0 && s2.z > TABLE.z0 + 12, `${s2.lastLanding?.cause}, z ${f1(s2.z)}`, "no crash");
-  // a trick held at touch-down
+  // a trick held at touch-down (the ?tricks=old placeholder: F held = the bike laid flat; the air tricks of
+  // claude/biketricks: tools/bike/trickTest.mjs)
   const s3 = spawn(env, 0, 8, 0); s3.vz = 8;
-  ride(s3, env, () => ({ trick: true }), 4);
-  check("trick held at touch-down: crash", s3.crashes > 0 && /trick/.test(s3.crashCause), `"${s3.crashCause}"`, "trick not finished");
+  TRICKS.on = 0; ride(s3, env, () => ({ trick: true }), 4); TRICKS.on = 1;
+  check("trick held at touch-down: crash (?tricks=old)", s3.crashes > 0 && /trick/.test(s3.crashCause), `"${s3.crashCause}"`, "trick not finished");
 }
 
 // ---------------------------------------------------------------- 8. brakes
@@ -588,8 +590,8 @@ function randomInputs(seed, n) {
       "clean; sketchy: wobble, -5 % speed, stays on; bail");
   }
   // the old binary checks, as bails now: a trick still held at touch-down (section 7) and one let go just late
-  const tr = (() => { const env = labEnv(), s = spawn(env, 0, 8, 0); s.vz = 8; ride(s, env, (q) => ({ trick: q.air && q.airT < 0.52 }), 4); return s; })();
-  check("landing bands: a trick let go just late = sketchy, not a crash", tr.crashes === 0 && tr.lastLanding?.band === "sketchy", `${tr.lastLanding?.band} (${tr.lastLanding?.why}, air ${f2(tr.lastLanding?.air)} s), crashes ${tr.crashes}`, "sketchy, stays on");
+  const tr = (() => { const env = labEnv(), s = spawn(env, 0, 8, 0); s.vz = 8; TRICKS.on = 0; ride(s, env, (q) => ({ trick: q.air && q.airT < 0.52 }), 4); TRICKS.on = 1; return s; })();
+  check("landing bands: a trick let go just late = sketchy, not a crash (?tricks=old)", tr.crashes === 0 && tr.lastLanding?.band === "sketchy", `${tr.lastLanding?.band} (${tr.lastLanding?.why}, air ${f2(tr.lastLanding?.air)} s), crashes ${tr.crashes}`, "sketchy, stays on");
 }
 
 // ---------------------------------------------------------------- 15. FEEL ROUND 2: ride on everything (docs/BIKE.md "Feel round 2")

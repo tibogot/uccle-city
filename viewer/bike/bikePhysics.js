@@ -26,6 +26,7 @@
 // left = (cos h, -sin h), h grows turning left; lean > 0 = leaning left; pitch > 0 = nose up.
 
 import { edgeCell, segNearest, EDGE } from "./bikeEdges.js";
+import { TRICKS, createTrickState, trickStep, trickIdle, trickLand, trickReset, trickBusy } from "./bikeTricks.js";
 
 export const DT = 1 / 120;
 
@@ -387,7 +388,9 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
     // (claude/bikegrind, BIKE_GRIND: the grind's kind + its blend weights, the hooks, the soft fall, the 180 - in flow:
     // a new property on the bike's own object took it past V8's 128 fast properties: dictionary mode, garbage a step)
     g: { kind: 0, wF: 0.5, wS: 0.5, scrape: 0.5, spark: 0.5, sparkX: 0.5, sparkY: 0.5, sparkZ: 0.5, mat: 0, softUntil: -9.5, falls: 0, softFalls: 0, last: 0, lastDist: 0.5, kinds: [0, 0, 0],
-      spinAsk: 0, spinBuf: 0.5, spinDir: 0, spinT: -1.5, spinDur: 0.5, spinTot: 0.5, spinDone: 0.5, spins: 0, fakieLand: 0, fakieT: 0.5, pivotT: -1.5, pivotDir: 1, pivots: 0 } },
+      spinAsk: 0, spinBuf: 0.5, spinDir: 0, spinT: -1.5, spinDur: 0.5, spinTot: 0.5, spinDone: 0.5, spins: 0, fakieLand: 0, fakieT: 0.5, pivotT: -1.5, pivotDir: 1, pivots: 0 },
+      // (claude/biketricks, viewer/bike/bikeTricks.js: the air tricks' state - in flow, as g)
+      k: createTrickState() },
     skid: false, wheelspin: false, frontLock: false, slip: 0, slipAngle: 0, washT: 0, buzz: 0,
     manual: 0, pushing: false, pushT: 0, footDown: 1, grade: 0, walkPhase: 0, trick: 0,
     crashed: false, crashT: 0, crashCause: "", crashes: 0, rider: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
@@ -582,6 +585,7 @@ export function crash(s, cause) {
   if (s.crashed) return;
   s.crashed = true; s.crashT = 0; s.crashCause = cause; s.crashes++;
   s.preload = 0; s.trick = 0; s.pushing = false; s.hopBuf = 0; s.wobbleT = 0; s.wobble = 0; s.wobbleNow = 0; s.park.vertT = -1; s.park.wallIdx = -1;
+  trickReset(s.flow.k);             // (claude/biketricks: the frame / bars / hands / feet at rest at once)
   const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
   const over = /bars|kerb|front/.test(cause) ? 1.6 : 0.4;
   s.rider.x = s.x; s.rider.y = s.y + 0.35; s.rider.z = s.z;
@@ -644,8 +648,8 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
   }
   if (s.crashed) { crashStep(s, env, B, S); return s; }
   // ON AN EDGE (a grind / a stall): its own step (feel round 2)
-  if (s.grindSeg >= 0) { grindStep(s, input, env, B); return s; }
-  if (s.park.wallIdx >= 0) { wallStep(s, input, env, B); return s; }
+  if (s.grindSeg >= 0) { if (TRICKS.on) trickIdle(s); grindStep(s, input, env, B); return s; }
+  if (s.park.wallIdx >= 0) { if (TRICKS.on) trickIdle(s); wallStep(s, input, env, B); return s; }
   s.grindCD -= DT;
 
   const pedal = clamp(input.pedal || 0, 0, 1), steer = clamp(input.steer || 0, -1, 1), leanIn = clamp(input.lean || 0, -1, 1);
@@ -708,8 +712,11 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
   // ---- THE 180 (claude/bikegrind, BIKE_GRIND spin180): T or a double tap of A / D asks it; in the air it starts at
   // once, on the ground it waits spinBuffer for the hop (Space released a moment later still spins)
   if (GR.spin180) spinAsk(s, input, grounded, env, B);
-  // ---- trick (placeholder: a tabletop while held in the air)
-  if (!grounded && trick) s.trick = Math.min(1, s.trick + dt * 3); else s.trick = Math.max(0, s.trick - dt * 4);
+  // ---- THE AIR TRICKS (claude/biketricks, viewer/bike/bikeTricks.js, rule bike-tricks-air): tailwhip / barspin (a tap),
+  // no-hander / tabletop (held), only in the air; s.trick = the part still unfinished (the landing's band)
+  if (TRICKS.on) trickStep(s, input, grounded);
+  // (?tricks=old: the placeholder, a tabletop while F is held in the air)
+  else if (!grounded && trick) s.trick = Math.min(1, s.trick + dt * 3); else s.trick = Math.max(0, s.trick - dt * 4);
   // ---- GOING BACKWARD (rule bike-backward-real): a BMX freewheels, so no pedalling back. S held at a STANDSTILL for
   // backDelay = the kid walks the bike back (backMode 1: the rear brake is his command, not a brake); a bike rolling
   // backward on its own (a ramp face it stopped on) = a fakie (backMode 2: S brakes it, never a back-walk while it rolls).
@@ -1460,6 +1467,7 @@ function anyContactNow(s) { return Q[0].h - s.wheelY[0] > -0.004 || Q[1].h - s.w
 /** onto a wall-ride wall: airborne, beside it (wallReach from the bike's side), within its length and height, the
  *  velocity along it (wallAngle), fast enough (wallMinV) */
 function trySnapWall(s, env, B) {
+  if (TRICKS.on && trickBusy(s.flow.k)) return false;      // (claude/biketricks: a trick finishes first)
   const L = env.wallrides;
   for (let k = 0; k < L.length; k++) {
     const Wl = L[k], tx0 = Wl.x1 - Wl.x0, tz0 = Wl.z1 - Wl.z0, len = hyp(tx0, tz0), tx = tx0 / len, tz = tz0 / len;
@@ -1545,6 +1553,8 @@ function grindTarget(s, E, seg, u, dir, B) {
 const wrapA = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 
 function trySnap(s, env, B) {
+  // (claude/biketricks, rule bike-tricks-air: no lock-on with a trick on - the frame / bars / hands back first)
+  if (TRICKS.on && trickBusy(s.flow.k)) return false;
   const E = env.edges, r = edgeCell(E, s.x, s.z);
   if (!r) return false;
   // (never right after a hard hit: a bike knocked into line by a bench's back is not "sucked" onto its seat)
@@ -1766,6 +1776,9 @@ function landing(s, wheel, sl, vn, vL, vF, B) {
   R[3][1] = moving ? band(yawOff, B.yawSketchy, B.yawBail) : 0;
   R[4][1] = band(vn, B.hardSketchy + absorb, B.hardBail + absorb);
   R[5][1] = band(s.trick, B.trickSketchy, B.trickBail);
+  // (claude/biketricks, rule bike-tricks-air) a trick unfinished off a LOW drop (< TRICKS.softH, the grinds' soft fall):
+  // the kid dabs a foot, sketchy at worst - no crash off a small hop or a low edge
+  if (TRICKS.on && R[5][1] > 0.99 && s.airMax - s.y < TRICKS.softH) R[5][1] = 0.99;
   // (owner round 2: a walking-pace touch-down - rolled off a kicker's open back at 0.5 m/s, nose down 42 deg - is never a
   // bail: the kid puts a foot down. Slower than 2 m/s and softer than 2 m/s into the ground: sketchy at worst)
   if (!moving && vn < 2) for (const r of R) if (r[1] > 0.99) r[1] = 0.99;
@@ -1782,6 +1795,8 @@ function landing(s, wheel, sl, vn, vL, vF, B) {
   s.lastLanding = { t: s.t, wheel: wheel === 0 ? "front" : "rear", rel, vn, slope: sl, yaw: yawOff, air: s.airT, height: s.airMax - s.y,
     lean: s.lean, band: bandName, severity: worst, why: cause || why, cause: cause || bandName };
   s.landings++;
+  // (claude/biketricks) this air's tricks scored (x the combo, the band's factor), before a bail resets them
+  if (TRICKS.on) trickLand(s, bandName, B);
   s.air = false; s.park.vertT = -1;
   // (forgiving falls) the tyres stop the air's spin at touch-down (a spinning bike set down kept turning on the ground
   // while its path did not: a slide, "washed out", after a landing judged clean)
@@ -1862,7 +1877,7 @@ export function getUp(s, env, B = BIKE) {
   if (Math.abs(hF - hR) > 0.4) { s.pitch = 0; s.y = Math.max(hF, hR) + restHeight(B) + 0.02; hF = hR = Math.max(hF, hR); }
   else { s.pitch = Math.atan((hF - hR) / B.wheelbase); s.y = (hF + hR) / 2 + restHeight(B) / Math.cos(s.pitch); }
   s.vx = s.vz = s.vy = 0; s.pitchVel = 0; s.yawVel = 0; s.lean = 0; s.leanTarget = 0;
-  s.legs = 0; s.legVel = 0; s.preload = 0; s.trick = 0; s.washT = 0; s.air = false; s.airT = 0; s.manual = 0;
+  s.legs = 0; s.legVel = 0; s.preload = 0; s.trick = 0; s.washT = 0; s.air = false; s.airT = 0; s.manual = 0; trickReset(s.flow.k);
   s.hopBuf = 0; s.wobble = 0; s.wobbleT = 0; s.wobbleNow = 0; s.wobbleW = 0; s.park.vertT = -1; s.park.wallIdx = -1; s.rk[0] = s.rk[1] = 1;
   s.contact[0] = s.contact[1] = true; s.sinceContact = 0;
   { const gx = Math.sin(s.heading), gz = Math.cos(s.heading);
