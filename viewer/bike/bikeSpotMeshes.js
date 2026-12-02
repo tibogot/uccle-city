@@ -13,7 +13,7 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH } from "./bikeSpot.js";
+import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH, labHouseLayout } from "./bikeSpot.js";
 import { BENCH } from "./bikeEdges.js";
 import { CORNER, kinkRailPts } from "./bikeCorner.js";
 
@@ -407,8 +407,16 @@ export function buildSpotMeshes({ keepPieces = true } = {}) {
       add("fence", "fence panel", rbox(L / n - 0.12, top - g0, 0.035, mx, (top + g0) / 2, mz, yaw, 0.008, [0, 0, 0, 0], 1));
     }
   }
-  // ---- the houses
-  const houses = housePlan();
+  // ---- the houses (the far terraces + (claude/bikepolish) the lab's two near rows: the same builder, every detail)
+  const lab = labHouseLayout();
+  const houses = [...housePlan(), ...lab.houses];
+  // the lab houses' front gardens: closed rounded boxes in each house's frame (local x along the row, z out of the facade)
+  const lp = [];
+  for (const p of lab.pieces) {
+    const hs = p.house, a = (p.a0 + p.a1) / 2, b = (p.b0 + p.b1) / 2, yaw = Math.atan2(-hs.uz, hs.ux);
+    const geo = rbox(p.a1 - p.a0, p.y1 - p.y0, p.b1 - p.b0, hs.cx + hs.ux * a + hs.nx * b, (p.y0 + p.y1) / 2, hs.cz + hs.uz * a + hs.nz * b, yaw, p.mat === "fence" ? 0.008 : 0.012, [0, 0, 0, 0], p.mat === "fence" ? 1 : 2);
+    lp.push(add(p.mat, p.name, geo, p.on == null ? null : [lp[p.on]]));
+  }
   for (const hs of houses) {
     const g = houseGeo(hs); const b = add("house", "house", g.body), r = add("roof", "roof", g.roof, [b]);
     const det = [];

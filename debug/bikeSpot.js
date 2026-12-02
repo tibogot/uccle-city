@@ -9,7 +9,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Panel } from "../viewer/panelUI.js";
 import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, BIKE_GRIND, BIKE_GRIND_RANGES, GRIND_KINDS, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../viewer/bike/bikeEnv.js";
-import { SPOT_SPOTS, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
+import { SPOT_SPOTS, spotDustKind, spotHeight, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
 import { EDGE_NAMES } from "../viewer/bike/bikeEdges.js";
 import { soundGate } from "../viewer/audio/soundGate.js";
 import { BikeSound, SOUND, SOUND_RANGES } from "../viewer/bike/bikeAudio.js";
@@ -79,7 +79,8 @@ const edgeLines = (() => {
 })();
 
 // ---------------------------------------------------------------- the bike + the kid
-const skidFx = createSkidFx(scene, (x, z) => W.height(x, z));
+// (claude/bikepolish) the marks laid on the DRAWN surface (the stairs' treads, not the wheels' ramp over them); the dust by the ground's paint
+const skidFx = createSkidFx(scene, spotHeight, { dustKind: spotDustKind });
 const grindFx = createGrindFx(scene);
 const env = createBikeEnv({ sets: () => [COL], ground: W.ground, edges: W.edges, wallrides: null });
 const model = createBikeModel(BIKE, { rider: false });
@@ -213,6 +214,8 @@ fo.buttons([["slow 0.25x", () => { P.slow = 0.25; ui.controllersRecursive().forE
 const fr = ui.addFolder("Ride", { id: "spot-ride", open: false });
 fr.add(P, "feel", ["new", "old"]).name("feel (new: high hop, drift)").onChange((v) => { applyFeel(v); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); banner(`feel: ${v}`); });
 fr.add(P, "fx").name("skid marks + dust").onChange((v) => { skidFx.S.on = v; if (!v) skidFx.clear(); });
+fr.add(skidFx.S, "dust").name("dust (?bikedust=0)");
+fr.add(skidFx.S, "skids").name("skid marks (?skids=0)").onChange((v) => { if (!v) skidFx.clear(); });
 fr.add(P, "pause").name("pause (P)");
 fr.add(P, "slow", 0.05, 1, 0.05).name("time scale");
 edgeLines.visible = P.edges;

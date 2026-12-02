@@ -20,7 +20,7 @@ import { Grass } from "../viewer/grass/grass.js";
 import { STREET, setTreeRenderer, setTreeLighting } from "../viewer/treesStylized.js";
 import { lodEye } from "../viewer/lodFade.js";
 import { wind } from "../viewer/foliage/wind.js";
-import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth } from "../viewer/bike/bikeSpot.js";
+import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth, labHouseAt } from "../viewer/bike/bikeSpot.js";
 import { buildSpotMeshes } from "../viewer/bike/bikeSpotMeshes.js";
 
 const P = positionWorld;
@@ -278,7 +278,9 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
   const M = buildSpotMeshes({ keepPieces: false });
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0x9aa1a8, roughness: 0.34, metalness: 0.55 });
   const mats = {
-    wood: woodMat(), concrete: concreteMat(), steel, graffiti: graffitiMat(SPOT.wall.x0, SPOT.wall.x1, SPOT.wall.h),
+    wood: woodMat(), concrete: concreteMat(), steel,
+    // (claude/bikepolish) the lab houses' garden paths: concrete slabs on a 0.6 m grid, a touch darker
+    paving: concreteMat({ tint: 0xb3aea4 }), graffiti: graffitiMat(SPOT.wall.x0, SPOT.wall.x1, SPOT.wall.h),
     benchwood: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.7 }); m.colorNode = mix(color(0x7a4a2a), color(0x9a6238), n3(4, 2)).mul(mix(float(0.85), one, mx_noise_float(vec3(P.x.mul(20), P.y.mul(2), P.z.mul(20))).mul(0.5).add(0.5))); return m; })(),
     darksteel: new THREE.MeshStandardNodeMaterial({ color: 0x24382e, roughness: 0.5, metalness: 0.35 }),
     bin: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.2 }); m.colorNode = mix(color(0x2b4a38), color(0x3c6b4e), smoothstep(0.84, 0.86, aux.x)).mul(mix(float(0.8), one, n3(5, 1))); return m; })(),
@@ -318,7 +320,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
       grass = new Grass(renderer, { preset: quality, lights: [lighting.sun, lighting.hemi].filter(Boolean) });
       grass.groundAt = (x, z) => terrainH(x, z);
       const F = SPOT.fine, GW = F.x1 - F.x0, GH = F.z1 - F.z0, data = new Uint8Array(GW * GH * 4), w = [0, 0, 0, 0];
-      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; return true; };
+      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; return !labHouseAt(x, z, 0.5); };
       for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
         const x = F.x0 + i + 0.5, z = F.z0 + j + 0.5;
         spotPaint(x, z, w);

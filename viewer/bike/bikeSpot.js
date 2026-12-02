@@ -271,6 +271,18 @@ export function spotSurface(x, z) {
   return SURF.grass;
 }
 
+/** (claude/bikepolish, rule bike-ground-fx) what the rear tyre throws up here: 0 nothing (asphalt, wood, grass), 1 a faint
+ *  grey (concrete: the slab, the pavement, the concrete solids), 2 dirt, 3 gravel (debug/bikeSpotFx.js dustKind) */
+export function spotDustKind(x, z) {
+  const S = solidAt(x, z);
+  if (S) return S.mat === "concrete" ? 1 : 0;
+  const w = spotPaint(x, z, PAINT);
+  if (w[1] >= 0.5) return 1;              // (the slab is painted over the asphalt: concrete first)
+  if (w[0] >= 0.5) return 0;
+  if (w[2] + w[3] >= 0.5) return w[3] > w[2] ? 3 : 2;
+  return 0;
+}
+
 // ---------------------------------------------------------------- furniture, the ledge, the walls (colliders + edges)
 export const SPOT_FURNITURE = { benches: [{ id: "spot:bench", piece: "bench_park", x: P.bench.x, y: 0, z: P.bench.z, yaw: P.bench.yaw }, ...CORNER.benches, CORNER.shelterBench] };
 export const SPOT_GARDENS = (() => {
@@ -378,6 +390,10 @@ export function spotColliders(KIND) {
       polys.push({ rings: [[[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]]], kind: KIND.wall, top: spotHeight((x0 + x1) / 2, (z0 + z1) / 2) + 1.6, base: -10, what: "fence" });
     }
   }
+  // (claude/bikepolish) the lab houses: the bodies and the garden walls / piers / fences are walls (the path is ground)
+  { const L = labHouseLayout();
+    for (const hs of L.houses) polys.push({ rings: [labCorners(hs, -hs.w / 2, hs.w / 2, -hs.d, 0)], kind: KIND.wall, top: terrainH(hs.cx, hs.cz) + hs.h, base: -10, what: "lab house" });
+    for (const p of L.pieces) if (p.on == null && p.mat !== "paving") polys.push({ rings: [labCorners(p.house, p.a0, p.a1, p.b0, p.b1)], kind: KIND.wall, top: p.y1 + 0.06, base: -10, what: p.name }); }
   // (claude/bikegrind) the street corner
   const CC = cornerColliders(KIND);
   polys.push(...CC.polys);
@@ -397,6 +413,87 @@ export function spotColliders(KIND) {
 export function withOneWay(col, CL) { col.oneWay = CL.oneWay; return col; }
 /** the fence lines [ax, az, bx, bz] (a wooden board fence: the north behind the hill, the west behind the pump track) */
 export const FENCES = [[-46, 53, 42, 53], [-46, -26, -46, 53]];
+
+// ---------------------------------------------------------------- (claude/bikepolish) THE LAB HOUSES
+// Owner 2026-12-02 ("finish the bike lab before the bike goes into the city"): the spot's edges felt empty. Two short rows
+// of Brussels terraces just outside the riding area (the south behind the graffiti wall, the east behind the drift pad),
+// each house with its front garden: a low brick wall with a bluestone coping, brick piers at the gate and at every party
+// line, a board fence between the gardens, a concrete path to the door. Pure data here (the colliders, the checks);
+// viewer/bike/bikeSpotMeshes.js draws them with the far terraces' builder (houseGeo / houseDetails: body, roof, cornice,
+// chimneys, dormers) and closed rounded boxes for the garden pieces: every piece sunk into the ground (8 cm) or into what
+// carries it (5 mm), no coplanar face (a wall runs INTO a pier: the pier wider and taller). ?labhouses=0: none.
+// Kept out of the riding lines (tools/bike/labHousesTest.mjs: >= 4 m from every obstacle, spot, challenge step / gate).
+const LH_OFF = typeof location !== "undefined" && /[?&]labhouses=0(&|$)/.test(location.search);
+export const LAB_HOUSES = { on: !LH_OFF, garden: 3.0 };
+const lrnd = (k) => { const v = Math.sin(k * 91.7 + 17.3) * 43758.5453; return v - Math.floor(v); };
+/** the rows: start (x, z), along (ux, uz), the facade's normal (nx, nz) toward the spot, the number of houses */
+const LAB_ROWS = [
+  { x: -40, z: -34, ux: 1, uz: 0, nx: 0, nz: 1, n: 7, k0: 600 },
+  { x: 40, z: -20, ux: 0, uz: 1, nx: -1, nz: 0, n: 6, k0: 700 },
+];
+let LAB_CACHE = null;
+/** -> { houses: [plan entries as viewer/bike/bikeSpotMeshes.js housePlan's], pieces: [{ mat, name, house, a0, a1, b0, b1,
+ *  y0, y1, on }] }: a along the row (0 = the house's middle), b out of the facade toward the spot (the garden), y absolute;
+ *  on = the index of the piece it stands on (null: the ground). Built once; LAB_HOUSES.on = false: empty. */
+export function labHouseLayout(fresh = false) {
+  if (LAB_CACHE && !fresh) return LAB_CACHE;
+  const houses = [], pieces = [];
+  if (!LAB_HOUSES.on) return (LAB_CACHE = { houses, pieces });
+  const G = LAB_HOUSES.garden;
+  for (const r of LAB_ROWS) {
+    let s = 0;
+    for (let i = 0; i < r.n; i++) {
+      const k = r.k0 + i, w = 5.4 + lrnd(k) * 2.2, floors = 2 + (lrnd(k * 1.7 + 50) < 0.5 ? 0 : 1);
+      const cx = r.x + r.ux * (s + w / 2), cz = r.z + r.uz * (s + w / 2);
+      houses.push({ cx, cz, ux: r.ux, uz: r.uz, nx: r.nx, nz: r.nz, w, d: 9 + lrnd(k + 3) * 1.5, floors, h: floors * 3.0 + 0.6, seed: lrnd(k + 77), roof: lrnd(k + 31), lab: true, row: r.k0 });
+      s += w;
+    }
+  }
+  const gy = (hs, a, b) => terrainH(hs.cx + hs.ux * a + hs.nx * b, hs.cz + hs.uz * a + hs.nz * b);
+  const lowAt = (hs, a0, a1, b0, b1) => Math.min(gy(hs, a0, b0), gy(hs, a1, b0), gy(hs, a0, b1), gy(hs, a1, b1), gy(hs, (a0 + a1) / 2, (b0 + b1) / 2));
+  const highAt = (hs, a0, a1, b0, b1) => Math.max(gy(hs, a0, b0), gy(hs, a1, b0), gy(hs, a0, b1), gy(hs, a1, b1), gy(hs, (a0 + a1) / 2, (b0 + b1) / 2));
+  const box = (mat, name, hs, a0, a1, b0, b1, top, on = null, y0 = null) => {
+    pieces.push({ mat, name, house: hs, a0, a1, b0, b1, y0: y0 ?? lowAt(hs, a0, a1, b0, b1) - 0.08, y1: top, on });
+    return pieces.length - 1;
+  };
+  const WALL = 0.68, PIER = 0.92, WT = 0.24, PS = 0.38, wb = G - 0.2;       // (the front wall's line: wb out of the facade)
+  houses.forEach((hs, i) => {
+    const hw = hs.w / 2, ag = -hw + 1.3, gap = 0.55, base = highAt(hs, -hw, hw, wb - 0.2, wb + 0.2);
+    const first = i === 0 || houses[i - 1].row !== hs.row, last = i + 1 === houses.length || houses[i + 1].row !== hs.row;
+    // (the gate piers 8 cm taller than the party piers: a short wall run between them, never two caps at one height)
+    const pier = (a, up = 0) => { const p = box("brick", "garden pier", hs, a - PS / 2, a + PS / 2, wb - PS / 2, wb + PS / 2, base + PIER + up); box("bluestone", "pier cap", hs, a - PS / 2 - 0.03, a + PS / 2 + 0.03, wb - PS / 2 - 0.03, wb + PS / 2 + 0.03, base + PIER + up + 0.06, p, base + PIER + up - 0.005); };
+    const wall = (a0, a1) => { if (a1 - a0 < 0.05) return; const w0 = box("brick", "garden wall", hs, a0, a1, wb - WT / 2, wb + WT / 2, base + WALL); box("bluestone", "wall coping", hs, a0 + 0.005, a1 - 0.005, wb - WT / 2 - 0.03, wb + WT / 2 + 0.03, base + WALL + 0.055, w0, base + WALL - 0.005); };
+    // piers: at the row's first party line, at every house's right party line, either side of the gate
+    if (first) pier(-hw);
+    pier(hw); pier(ag - gap - PS / 2, 0.08); pier(ag + gap + PS / 2, 0.08);
+    // the wall between them (each run ends 2 cm inside its piers)
+    wall(-hw + PS / 2 - 0.02, ag - gap - PS + 0.02); wall(ag + gap + PS - 0.02, hw - PS / 2 + 0.02);
+    // the path from the gate to the door (8 cm thick, its top 3 cm over the grass)
+    const pl = lowAt(hs, ag - 0.5, ag + 0.5, 0, wb + 0.3);
+    // (5 cm narrower than the gate each side and sunk 3 cm into the facade: never coplanar with a pier or the body)
+    box("paving", "garden path", hs, ag - 0.5, ag + 0.5, -0.03, wb + WT / 2 + 0.18, pl + 0.03, null, pl - 0.05);
+    // the board fence between this garden and the next (from the facade, sunk 3 cm into it, to the pier) + its post
+    if (!last) {
+      const fh = highAt(hs, hw - 0.03, hw + 0.03, 0, wb) + 1.1;
+      box("fencepost", "garden fence post", hs, hw - 0.045, hw + 0.045, 0.5, 0.59, fh + 0.05);
+      box("fence", "garden fence", hs, hw - 0.018, hw + 0.018, -0.03, wb - PS / 2 + 0.02, fh);
+    }
+  });
+  return (LAB_CACHE = { houses, pieces });
+}
+/** a piece's / a house's plan corners [x, z] x 4 in the house's frame (a along the row, b out of the facade) */
+export function labCorners(hs, a0, a1, b0, b1) {
+  const at = (a, b) => [hs.cx + hs.ux * a + hs.nx * b, hs.cz + hs.uz * a + hs.nz * b];
+  return [at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)];
+}
+/** is (x, z) inside a lab house's body / a garden piece, grown by pad m? (the grass raster leaves them out) */
+export function labHouseAt(x, z, pad = 0) {
+  const L = labHouseLayout();
+  const inside = (hs, a0, a1, b0, b1) => { const dx = x - hs.cx, dz = z - hs.cz, a = dx * hs.ux + dz * hs.uz, b = dx * hs.nx + dz * hs.nz; return a > a0 - pad && a < a1 + pad && b > b0 - pad && b < b1 + pad; };
+  for (const hs of L.houses) if (inside(hs, -hs.w / 2, hs.w / 2, -hs.d, 0)) return true;
+  for (const p of L.pieces) if (inside(p.house, p.a0, p.a1, p.b0, p.b1)) return true;
+  return false;
+}
 
 /** the spots: [x, z, heading, speed m/s] (the panel's menu, keys 1-9 / N / B) */
 export const SPOT_SPOTS = {

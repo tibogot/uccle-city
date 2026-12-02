@@ -141,8 +141,9 @@ if (!ridesOnly) {
     const fx2 = createSkidFx({ add() {} }, spotHeight), st2 = { ...st, skid: true, wheelPos: [0, 0, 0, -16] };
     for (let k = 0; k < 20; k++) { st2.wheelPos[3] = -16 + k * 0.1; fx2.update(st2, 1 / 60); }
     st2.wheelPos[3] = -10; fx2.update(st2, 1 / 60); st2.wheelPos[3] = -9.85; fx2.update(st2, 1 / 60);
-    let longest = 0; const ma = fx2.marks.instanceMatrix.array;
-    for (let k = 0; k < fx2.S.marks; k++) longest = Math.max(longest, Math.hypot(ma[k * 16 + 8], ma[k * 16 + 9], ma[k * 16 + 10]));
+    // (claude/bikepolish: the marks are a ribbon of quads - a quad's length = its start corners' middle to its end's)
+    let longest = 0; const ma = fx2.pos;
+    for (let k = 0; k < fx2.S.marks; k++) { const p = k * 12; longest = Math.max(longest, Math.hypot((ma[p + 6] + ma[p + 9] - ma[p] - ma[p + 3]) / 2, (ma[p + 7] + ma[p + 10] - ma[p + 1] - ma[p + 4]) / 2, (ma[p + 8] + ma[p + 11] - ma[p + 2] - ma[p + 5]) / 2)); }
     check("skid marks: a reset while skidding lays no streak across the jump (every streak <= 0.5 m)", fx2.S.marks > 5 && longest <= 0.5, `${fx2.S.marks} streaks, the longest ${f2(longest)} m`, "<= 0.5 m");
   }
 }

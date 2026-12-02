@@ -217,6 +217,20 @@ export const BIKE_FLOW = {
   endoBack: 0.3,        // rad/s: past the endo limit, a nose already coming back up faster than this is not an endo
   popDetach: 0.25,      // s after a pop the transition does not hold the bike (it swallowed the hop's lift on a ramp)
   chargedPop: 2,        // preload over which a release on a back slope is still a POP, under it a pump (2: never)
+  // ---- THE RAMP HOP (claude/bikepolish, rule bike-ramp-hop; feel "new", ?ramphop=old: 0): Space released on a ramp's
+  // face is a TIMED POP AT THE LIP, not a flat-ground hop on top of the ramp's throw (that one added 3.6 m/s up: +1.6 m
+  // over rolling off the 0.8 m kicker, a rocket that overshot the landing). The kid stays crouched up the face and pops
+  // as the rear leaves a lip that ends in the air (a kicker; a face onto a deck keeps the flat pop): rampPop m/s up at a full charge, full when released within rampSweet s of the lip, less
+  // when early (down to rampEarly x at rampBuffer s; earlier than that it pops on the face) or late (after the lip:
+  // within rampLate s, fading to rampEarly x)
+  rampHop: 0,           // 1: the ramp hop on; 0: the flat pop everywhere (the old)
+  rampPop: 0.8,         // m/s up at the lip, full charge, perfect timing (~ +30 cm over rolling off the 0.8 m kicker)
+  rampSlope: 0.22,      // rise / run under the rear from which a release is a ramp hop
+  rampSweet: 0.1,       // s before the lip within which the release is perfect
+  rampBuffer: 0.35,     // s an early release waits for the lip (then it pops on the face, at rampEarly)
+  rampEarly: 0.4,       // x rampPop for the earliest / the latest release
+  rampLate: 0.12,       // s after the rear left the lip a release still pops
+  rampPitch: 0.35,      // x popPitch: the nose kick of a lip pop (the ramp already pitches the bike)
   // ---- landings (feel "new"; 0 = off)
   transGain: 0,         // m/s gained landing cleanly on a down slope, per unit of slope (capped at slope 1)
   flatLoss: 0,          // fraction of speed lost by a flat (< 7 deg) landing from flatH, more from higher
@@ -306,6 +320,7 @@ export const GRIND_KINDS = ["double-peg", "feeble", "smith"];
 /** panel ranges of BIKE_FLOW: key -> [min, max, step, group] */
 export const BIKE_FLOW_RANGES = {
   dropGrace: [0, 1.5, 0.05, "flow"], dropNose: [0, 0.8, 0.01, "flow"], endoBack: [-1, 3, 0.05, "flow"], faceCrashH: [0.05, 0.6, 0.01, "flow"], popDetach: [0, 0.6, 0.01, "flow"], chargedPop: [0, 2, 0.01, "flow"],
+  rampHop: [0, 1, 1, "ramp hop"], rampPop: [0, 2.5, 0.05, "ramp hop"], rampSlope: [0.05, 1, 0.01, "ramp hop"], rampSweet: [0, 0.3, 0.01, "ramp hop"], rampBuffer: [0, 0.8, 0.01, "ramp hop"], rampEarly: [0, 1, 0.05, "ramp hop"], rampLate: [0, 0.3, 0.01, "ramp hop"], rampPitch: [0, 1, 0.05, "ramp hop"],
   transGain: [0, 3, 0.05, "flow"], flatLoss: [0, 0.5, 0.01, "flow"], flatH: [0.1, 2, 0.05, "flow"], flatWobble: [0, 1, 0.05, "flow"],
   pumpPush: [0, 12, 0.1, "flow"], pumpFace: [0, 1.5, 0.05, "flow"], pumpVmax: [3, 15, 0.1, "flow"], pumpBerm: [0, 2, 0.05, "flow"], pumpStroke: [0.1, 2, 0.05, "flow"],
   driftAngle: [0, 1.1, 0.01, "flow"], driftLean: [0, 1, 0.05, "flow"], driftBoost: [0, 3, 0.05, "flow"], driftMinT: [0, 1.5, 0.05, "flow"],
@@ -390,7 +405,10 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
     g: { kind: 0, wF: 0.5, wS: 0.5, scrape: 0.5, spark: 0.5, sparkX: 0.5, sparkY: 0.5, sparkZ: 0.5, mat: 0, softUntil: -9.5, falls: 0, softFalls: 0, last: 0, lastDist: 0.5, kinds: [0, 0, 0],
       spinAsk: 0, spinBuf: 0.5, spinDir: 0, spinT: -1.5, spinDur: 0.5, spinTot: 0.5, spinDone: 0.5, spins: 0, fakieLand: 0, fakieT: 0.5, pivotT: -1.5, pivotDir: 1, pivots: 0 },
       // (claude/biketricks, viewer/bike/bikeTricks.js: the air tricks' state - in flow, as g)
-      k: createTrickState() },
+      k: createTrickState(),
+      // (claude/bikepolish, the ramp hop: buf > 0 = a release waiting for the lip (w s so far, p its charge); last = the
+      // time the rear was last on a ramp face; f = the last lip pop's timing factor; hops / early / late = counts)
+      r: { buf: -0.5, w: 0.5, p: 0.5, last: -9.5, f: 0.5, hops: 0, early: 0, late: 0 } },
     skid: false, wheelspin: false, frontLock: false, slip: 0, slipAngle: 0, washT: 0, buzz: 0,
     manual: 0, pushing: false, pushT: 0, footDown: 1, grade: 0, walkPhase: 0, trick: 0,
     crashed: false, crashT: 0, crashCause: "", crashes: 0, rider: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
@@ -401,6 +419,7 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
   };
   s.flow.pumpGain = 0; s.flow.transGain = 0; s.flow.pumpHeld = 0;      // (telemetry: m/s gained; the fields already doubles)
   s.flow.backHold = 0; s.flow.backT = 0;
+  { const r = s.flow.r; r.buf = 0; r.w = 0; r.p = 0; r.f = 0; }
   { const G = s.flow.g; G.wF = 0; G.wS = 0; G.scrape = 0; G.spark = 0; G.lastDist = 0; G.spinBuf = 0; G.spinDone = 0; G.fakieT = 0; }
   return s;
 }
@@ -477,6 +496,19 @@ function groundAt(env, out) { const gp = env.groundP; return gp ? gp(GP, out) : 
 const HT = { x: 0.5, z: 0.5, h: 0.5 };
 function heightAt(env) { const hp = env.heightP; if (hp) { HT.x = GP.x; HT.z = GP.z; hp(HT); return HT.h; } return groundAt(env, QS).h; }
 const FP = { x: 0.5, z: 0.5, x1: 0.5, z1: 0.5, fx: 0.5, fz: 0.5, maxD: 0.5, r: 0.5 };
+/** (claude/bikepolish, the ramp hop) is there a LIP ahead - a face that ends in the air (a kicker: the ground falls
+ *  > 0.2 m within 0.5 m past its highest point) - within 3 m of (FP.x, FP.z) along (FP.fx, FP.fz)? -> FP.r 1 / 0.
+ *  A face rolling onto a deck (the funbox, the table, the quarter pipe's deck) or a crest (the hill) is not a lip. */
+function lipAheadP(env) {
+  const x0 = FP.x, z0 = FP.z, ux = FP.fx, uz = FP.fz;
+  let hmax = -1e9, dmax = 0; FP.r = 0;
+  for (let k = 0; k <= 30; k++) {
+    const d = k * 0.1; GP.x = x0 + ux * d; GP.z = z0 + uz * d; const h = heightAt(env);
+    if (h > hmax) { hmax = h; dmax = d; }
+    else if (h < hmax - 0.2 && d - dmax <= 0.5) { FP.r = 1; return; }
+    else if (d - dmax > 0.5 && k > 2) { hmax = h; dmax = d; }      // (past a flat or a crest: start over from here)
+  }
+}
 
 /** the steepest 2 cm rise of the ground from (FP.x, FP.z) to (FP.x1, FP.z1) (a face test) -> FP.r */
 function faceRiseP(env, B) {
@@ -567,6 +599,15 @@ function pop(s, preload, B) {
   s.pitchVel += B.popPitch * (0.5 + 0.5 * preload);
   s.hops++; s.hopT = 0; s.popStep = s.steps;
 }
+/** (claude/bikepolish) THE RAMP HOP: a pop at a ramp's lip, its charge p and its timing factor f (1 perfect) - an upward
+ *  impulse of rampPop x f on top of what the ramp throws, a small nose kick (the ramp already pitches the bike) */
+function rampPop(s, p, f, B) {
+  const FLr = BIKE_FLOW, c = 0.5 + 0.5 * p;
+  s.vy += FLr.rampPop * c * f;
+  s.pitchVel += B.popPitch * FLr.rampPitch * c * f;
+  s.hops++; s.hopT = 0; s.popStep = s.steps;
+  const r = s.flow.r; r.f = f; r.hops++; r.buf = 0; r.w = 0;
+}
 
 /** KERB CATCH: lift wheel i's bottom by `lift` m now (half the body, half the pitch about the CoM), never dropping */
 /** (the lift through CL.lift: a double argument would be boxed: the zero-garbage step, feel round 4) */
@@ -584,7 +625,7 @@ function thump(s, B) { const a = CL.a; if (a > s.wobble * (s.wobbleT / Math.max(
 export function crash(s, cause) {
   if (s.crashed) return;
   s.crashed = true; s.crashT = 0; s.crashCause = cause; s.crashes++;
-  s.preload = 0; s.trick = 0; s.pushing = false; s.hopBuf = 0; s.wobbleT = 0; s.wobble = 0; s.wobbleNow = 0; s.park.vertT = -1; s.park.wallIdx = -1;
+  s.preload = 0; s.trick = 0; s.pushing = false; s.hopBuf = 0; s.flow.r.buf = 0; s.wobbleT = 0; s.wobble = 0; s.wobbleNow = 0; s.park.vertT = -1; s.park.wallIdx = -1;
   trickReset(s.flow.k);             // (claude/biketricks: the frame / bars / hands / feet at rest at once)
   const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
   const over = /bars|kerb|front/.test(cause) ? 1.6 : 0.4;
@@ -648,6 +689,7 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
   }
   if (s.crashed) { crashStep(s, env, B, S); return s; }
   // ON AN EDGE (a grind / a stall): its own step (feel round 2)
+  if (s.grindSeg >= 0 || s.park.wallIdx >= 0) s.flow.r.buf = 0;          // (a lip pop waiting: never carried through a grind / wallride)
   if (s.grindSeg >= 0) { if (TRICKS.on) trickIdle(s); grindStep(s, input, env, B); return s; }
   if (s.park.wallIdx >= 0) { if (TRICKS.on) trickIdle(s); wallStep(s, input, env, B); return s; }
   s.grindCD -= DT;
@@ -663,7 +705,7 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
 
   // ---- the legs: crouch (hop held: preload / absorb a face), extend (on release, or pump held), neutral
   // (after a pop the kid pulls the bike up under him while rising: the wheels tuck)
-  const legT = hop || s.hopBuf > 0 ? -1 : s.popT > 0 ? 1 : !grounded && s.hopT < 0.6 && s.vy > -1.5 ? -1 : pump > 0 ? pump : 0;
+  const legT = hop || s.hopBuf > 0 || s.flow.r.buf > 0 ? -1 : s.popT > 0 ? 1 : !grounded && s.hopT < 0.6 && s.vy > -1.5 ? -1 : pump > 0 ? pump : 0;
   s.hopT += dt; s._catchT = (s._catchT || 0) - dt; s._bonkT = (s._bonkT || 0) - dt;
   s.flow.dropT -= dt; s.flow.exitT -= dt;
   // (round 3, the pump's STROKE: the legs extend once per press - C pushes for pumpStroke s, then the legs are long;
@@ -682,7 +724,24 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
   // held (the kid stays crouched) and pops at the best moment (hopLead before the face)
   if (hop && grounded && !s.pushing) s.preload = Math.min(1, s.preload + dt / B.preloadTime);
   if (hop && s.hopBuf > 0) s.hopBuf = 0;            // pressed again while held: preloading again (the preload kept)
-  if (!hop && s.hopHeld) {
+  // (claude/bikepolish, THE RAMP HOP) the rear on a ramp's face: the time it was last there (the lip = where it leaves)
+  // (the rear on it, or the front already up it: a release at a kicker's foot with the front on the face is a lip pop
+  // too - a flat pop there came on top of the ramp's whole throw)
+  const RH = s.flow.r, rampOn = FL.rampHop > 0 && s.contact[1] && vF > 1.5 && (s.slope[1] > FL.rampSlope || (s.contact[0] && s.slope[0] > 0.08 && s.slope[1] > -0.04));
+  if (rampOn) RH.last = s.t;
+  if (hop && RH.buf > 0) RH.buf = 0;                // pressed again while waiting: charging again
+  let lip = 0;
+  if (!hop && s.hopHeld && FL.rampHop > 0 && s.preload > 0.04 && !s.pushing) {
+    if (rampOn) { FP.x = s.wheelPos[2]; FP.z = s.wheelPos[3]; FP.fx = fx; FP.fz = fz; lipAheadP(env); lip = FP.r; }
+    // (just past the lip: the rear left a face within rampLate and flies over a drop)
+    else if (!grounded && s.t - RH.last <= FL.rampLate) { GP.x = s.wheelPos[2]; GP.z = s.wheelPos[3]; lip = s.wheelBot[1] - heightAt(env) > 0.15 ? 1 : 0; }
+  }
+  if (lip) {
+    // released ON the face: wait for the lip (crouched); released just AFTER the lip: a late pop, fading
+    if (rampOn) { RH.buf = FL.rampBuffer > 0 ? FL.rampBuffer : 1e-6; RH.w = 0; RH.p = s.preload; }
+    else { RH.late++; rampPop(s, s.preload, 1 - (1 - FL.rampEarly) * clamp((s.t - RH.last) / Math.max(1e-6, FL.rampLate), 0, 1), B); }
+    s.preload = 0;
+  } else if (!hop && s.hopHeld) {
     if (s.sinceContact <= B.coyote && s.preload > 0.04 && !s.pushing) {
       // (round 3: a CHARGED release is a pop on a back slope too - a ramp's down side, a landing - only a short tap
       // there is a pump: the charged hop was swallowed on and off the ramps)
@@ -701,6 +760,15 @@ export function stepBike(s, input, env, B = BIKE, S = SURFACES) {
       }
     }
     if (!(s.hopBuf > 0)) s.preload = 0;
+  }
+  if (RH.buf > 0 && !hop) {
+    RH.w += dt;
+    // (the LIP: the rear leaves the face - the bike follows the face rear-led (attachPhase), so this is the moment it
+    // carries the lip's whole throw; popped as the front crests, the rear dropped back onto the lip's edge)
+    if (!s.contact[1] || s.slope[1] < FL.rampSlope * 0.5) {
+      const span = Math.max(1e-6, FL.rampBuffer - FL.rampSweet);
+      rampPop(s, RH.p, RH.w <= FL.rampSweet ? 1 : 1 - (1 - FL.rampEarly) * clamp((RH.w - FL.rampSweet) / span, 0, 1), B);
+    } else if (RH.w >= FL.rampBuffer) { RH.early++; RH.buf = 0; RH.w = 0; }      // (far too early: no pop - he rolls off it, never lower than that)
   }
   if (s.hopBuf > 0 && !hop) {
     s.hopBuf -= dt;
