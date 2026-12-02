@@ -707,6 +707,10 @@ else {
     }
     check(`rider (${bike}): seated, bars straight: both arms alike, the back not hunched`, asym < 0.05 && spineMax <= 0.80, `arms differ by ${(asym * 100).toFixed(1)} %, spine at most ${(spineMax * 57.3).toFixed(0)} deg`, "< 5 %, <= 46 deg");
   }
+  // ---- THE AIR TRICKS on the BMX (claude/biketricks, rule bike-tricks-air: tools/bike/trickPoseCheck.mjs): no poke-through
+  // kid / bike, the catch, the frame + bars at rest after; kid A's clothes layers in the trick poses (POKE, below)
+  // (kid A only: the lab's rider - debug/bikeSpot.js rides him with RIDE_KIDA; the old kid stays as he rode)
+  if (rig && IS_A) { const { trickPoseChecks } = await import("../bike/trickPoseCheck.mjs"); await trickPoseChecks({ THREE, gltf, rider, holder, bm, rig, check, POKE }); }
   if (POKE && Object.keys(POKE.res).length) {
     const R = POKE.res, worst = Object.entries(R).sort((a, b) => b[1].bad - a[1].bad);
     const frac = worst[0][1].bad / Math.max(1, POKE.pairs);

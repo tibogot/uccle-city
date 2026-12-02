@@ -76,7 +76,7 @@ export async function loadBmx(renderer, ph, { colourway = null } = {}) {
     });
   };
   return {
-    root, empties, meta, mats, setColourway, setLod, setSeatPost,
+    root, empties, meta, mats, setColourway, setLod, setSeatPost, rig,
     get lod() { return lod; },
     info: { tris: meta.lods?.triangles, colourways: Object.keys(meta.colourways || {}) },
     update(s, camDist = 0, groundAt = null) {

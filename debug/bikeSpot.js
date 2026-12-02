@@ -9,7 +9,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Panel } from "../viewer/panelUI.js";
 import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, BIKE_GRIND, BIKE_GRIND_RANGES, GRIND_KINDS, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../viewer/bike/bikeEnv.js";
-import { SPOT_SPOTS, spotGround, spotHeightRamped, spotEdges, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
+import { SPOT_SPOTS, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
 import { EDGE_NAMES } from "../viewer/bike/bikeEdges.js";
 import { soundGate } from "../viewer/audio/soundGate.js";
 import { BikeSound, SOUND, SOUND_RANGES } from "../viewer/bike/bikeAudio.js";
@@ -27,6 +27,11 @@ import { applyFeel, FEEL } from "../viewer/bike/bikeFeel.js";
 import { mountControls, grindHelpText, onKeyCaps } from "./bikeControls.js";
 import { createGrindFx } from "./bikeGrindFx.js";
 import { TAP } from "../viewer/bike/bikeInput.js";
+// (claude/biketricks) the air tricks (viewer/bike/bikeTricks.js) on the rig (viewer/kid/trickPose.js), their HUD, the challenges
+import { TRICKS, TRICKS_RANGES, TRICK_NAMES } from "../viewer/bike/bikeTricks.js";
+import { createTrickPose } from "../viewer/kid/trickPose.js";
+import { mountTrickHud } from "./bikeTricksHud.js";
+import { mountChallenges } from "./bikeChallenges.js";
 
 const qs = new URLSearchParams(location.search);
 Object.assign(RIDE, RIDE_KIDA);
@@ -34,7 +39,7 @@ Object.assign(RIDE, RIDE_KIDA);
 const FEELN = qs.get("feel") === "old" ? "old" : "new";
 applyFeel(FEELN);
 const DEFAULTS0 = { ...BIKE }, FLOW_DEFAULTS = { ...BIKE_FLOW }, GRIND_DEFAULTS = { ...BIKE_GRIND }, PARK_DEFAULTS = { ...BIKE_PARK }, SURF_DEFAULTS = SURFACES.map((s) => ({ ...s }));
-document.getElementById("title").innerHTML = `<b>Bike Lab</b> <small>the BMX spot · ? controls · <a href="?lab=old" style="color:#8fb8ff">old lab</a></small>`;
+document.getElementById("title").innerHTML = `<b>Bike Lab</b> <small>the BMX spot · ? controls · M challenges · <a href="?lab=old" style="color:#8fb8ff">old lab</a></small>`;
 // ?gputime=1: GPU timestamps per frame -> window.__gpuTime (the kid look A/B, docs/KIDCHAR.md phase 6)
 const GPUTIME = new URLSearchParams(location.search).get("gputime") === "1";
 const renderer = new THREE.WebGPURenderer({ antialias: true, reversedDepthBuffer: true, trackTimestamp: GPUTIME });
@@ -84,16 +89,19 @@ let s;
 const P = { feel: FEELN, fx: true, sparks: true, pause: false, slow: +(qs.get("slow") || 1), spot: SPOT_SPOTS[qs.get("spot")] ? qs.get("spot") : "start", info: "", card: true, edges: qs.get("edges") === "1", time: TIMES.includes(qs.get("time")) ? qs.get("time") : "golden" };
 const snd = new BikeSound().followGate(() => s);
 soundGate.mountButton();
-const K = { on: false, tp: null, rider: null, kid: null, E: null, snap: null, crashYaw: 0, ik: "", bmx: null };
-function place(name) {
-  const [x, z, h, v = 0] = W.spots[name] || W.spots.start;
+const K = { on: false, tp: null, rider: null, kid: null, E: null, snap: null, crashYaw: 0, ik: "", bmx: null, trick: null };
+function place(name) { placeAt(W.spots[name] || W.spots.start); P.spot = W.spots[name] ? name : "start"; }
+/** a fresh bike at [x, z, heading, speed] (a named spot, or a challenge's start) */
+function placeAt([x, z, h, v = 0]) {
   s = createBikeState(x, z, h, W.height(x, z));
   if (v) { s.vx = Math.sin(h) * v; s.vz = Math.cos(h) * v; }
-  chase.reset(); P.spot = name;
+  chase.reset();
   if (K.on) { mount.state = "riding"; mount.t = 0; mount.park.mode = "standing"; K.tp.on = false; K.tp.body.root.visible = true; camBlend.t = 1; }
 }
 try { K.bmx = await loadBmx(renderer, model, { colourway: qs.get("colourway") || null }); K.bmx.setSeatPost?.(RIDE.seatPost || 0); }
 catch (e) { console.warn("[bike spot] the BMX failed, placeholder bike:", e); model.bikeFrame.traverse((o) => { if (o.isMesh) o.visible = true; }); }
+// (claude/biketricks) the tricks on the BMX's own pivots: the frame round the steering axis, the bars round the Steer node
+if (K.bmx?.rig) K.trick = createTrickPose(model, K.bmx.rig);
 const mount = createMount(qs.get("ride") === "1" ? "riding" : "foot");
 const camBlend = { t: 1, dur: 0.6, p: new THREE.Vector3(), q: new THREE.Quaternion() };
 function startCamBlend() { camBlend.t = 0; camBlend.p.copy(camera.position); camBlend.q.copy(camera.quaternion); }
@@ -116,12 +124,18 @@ try {
 const names = Object.keys(SPOT_SPOTS);
 // (claude/bikegrind) the controls menu (debug/bikeControls.js): riding keys pause while its panel has the focus
 const menu = mountControls({ onOpen: (o) => { if (o) hintShown(); } });
+// (claude/biketricks) the trick HUD (score, the trick popup, the landing) + the challenges (gates, timer, menu: M)
+const trickHud = mountTrickHud();
+const LINE_WHAT = spotEdgeLines().map((l) => l.what || "");
+const CH = mountChallenges({ scene, height: (x, z) => W.height(x, z), placeAt: (a) => { placeAt(a); P.spot = "challenge"; }, getState: () => s,
+  grindWhat: (st) => (st.grindSeg >= 0 ? LINE_WHAT[W.edges.segLine[st.grindSeg]] : ""), banner: (t) => banner(t) });
 menu.pill.addEventListener("keydown", (e) => { if (e.code === "Space" || e.code.startsWith("Arrow")) { e.preventDefault(); menu.pill.blur(); } });
 menu.pill.addEventListener("keyup", (e) => { if (e.code === "Space") e.preventDefault(); });
-const keys = new BikeKeys({ active: () => !(menu.isOpen && menu.el.contains(document.activeElement)) && !menu.listening, onKey: (code) => {
+const keys = new BikeKeys({ active: () => !(menu.isOpen && menu.el.contains(document.activeElement)) && !menu.listening && !CH.menu.el.contains(document.activeElement), onKey: (code) => {
   if (code === "KeyE") { K.e = true; return; }
   if (code === "KeyO" || (code === "Escape" && ORB.on)) { orbitToggle(code === "KeyO" ? !ORB.on : false); return; }
-  if (code === "KeyR" || code === "PadBack") place(P.spot);
+  if (CH.onKey(code)) return;
+  if (code === "KeyR" || code === "PadBack") { if (!CH.restart()) place(P.spot); }
   else if (code === "KeyV" || code === "PadY") banner(`camera: ${chase.next()}`);
   else if (code === "KeyP") P.pause = !P.pause;
   else if (code === "KeyG") { if (s.crashed) getUp(s, env); }
@@ -206,6 +220,9 @@ fr.buttons([["reset bike (R)", () => place(P.spot)], ["get up (G)", () => s.cras
 fr.add(P, "info").name("state").listen();
 const groups = {};
 // (claude/bikegrind) the grinds + the 180 (viewer/bike/bikePhysics.js BIKE_GRIND; ?grinds=old: on 0)
+{ const ft = ui.addFolder("Bike: air tricks", { id: "spot-bike-tricks", open: false });
+  for (const [k, [a, b, st]] of Object.entries(TRICKS_RANGES)) ft.add(TRICKS, k, a, b, st).name(k);
+}
 { const fg = ui.addFolder("Bike: grinds", { id: "spot-bike-grinds", open: false });
   fg.add(P, "sparks").name("sparks").onChange((v) => { grindFx.S.on = v; });
   for (const [k, [a, b, st]] of Object.entries(BIKE_GRIND_RANGES)) { const c = fg.add(BIKE_GRIND, k, a, b, st).name(k); if (k === "tapWindow") c.onChange((v) => { TAP.window = v; }); }
@@ -259,7 +276,7 @@ tele.innerHTML = `<div class="big" id="tv">0<small> km/h</small></div>
 <div class="col"><span><span class="k">lean</span> <b id="tl">0</b>° <span class="k">pitch</span> <b id="tp">0</b>°</span><span><span class="k">grade</span> <b id="tg">0</b> % <span class="k">fps</span> <b id="tfps">0</b></span></div>
 <div class="col"><span id="tst"></span><span id="tland" class="k"></span></div>`;
 const $ = (id) => document.getElementById(id);
-window.__bike = { fx: skidFx, grindFx, menu, BIKE_GRIND, applyFeel, get state() { return s; }, renderer, camera, orbit,
+window.__bike = { fx: skidFx, grindFx, menu, BIKE_GRIND, TRICKS, trickHud, CH, placeAt, applyFeel, get state() { return s; }, renderer, camera, orbit,
   /** a fixed look (orbit on, the bike paused): view([x, y, z], [tx, ty, tz]) */
   view(p, t) { if (!ORB.on) orbitToggle(true); ORB.fixed = true; camera.position.set(...p); orbit.target.set(...t); orbit.update(); }, ORB, orbitToggle, orbitPreset, look, BIKE, env, chase, place, P, K, mount, SPOT_SPOTS };
 
@@ -292,7 +309,7 @@ function leafMovers(onFoot, dt) {
 // ---------------------------------------------------------------- loop
 const pose = {};
 // (both brakes: the bike held still - S alone at a stop would walk it back, bikePhysics backMode)
-const NO_INPUT = { pedal: 0, sprint: false, brakeF: 1, brakeR: 1, steer: 0, lean: 0, hop: false, pump: 0, trick: false };
+const NO_INPUT = { pedal: 0, sprint: false, brakeF: 1, brakeR: 1, steer: 0, lean: 0, hop: false, pump: 0, trick: false, barspin: false, nohand: false, table: false };
 const ease = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
 let last = performance.now(), frames = 0, landT = -1, fps = 60, fpsT = 0, fpsN = 0;
 renderer.setAnimationLoop(() => {
@@ -322,9 +339,11 @@ renderer.setAnimationLoop(() => {
   snd.update(s, BIKE);
   if (!P.pause) { skidFx.update(s, fdt); grindFx.update(s, fdt); }
   grindHud(dt);
+  trickHud.update(s, dt); CH.update(fdt);
   bikePose(s, P.pause ? 1 : s.alpha, pose);
   model.update(s, pose, groundAt);
   K.bmx?.update(s, camera.position.distanceTo(model.root.position), groundAt);
+  if (K.trick && K.E) K.trick.apply(s, K.E);
   if (K.on) {
     const tp = K.tp, root = tp.body.root, R = K.rider, st = mount.state;
     root.updateMatrixWorld(true);
@@ -368,7 +387,7 @@ const FLOWSEEN = { boosts: 0, spins: 0 };
 function writeTele() {
   $("tv").innerHTML = `${Math.abs(bikeSpeed(s) * 3.6).toFixed(0)}<small> km/h</small>`;
   $("tl").textContent = (s.lean * 57.3).toFixed(0); $("tp").textContent = (s.pitch * 57.3).toFixed(0); $("tg").textContent = (s.grade * 100).toFixed(0); $("tfps").textContent = fps.toFixed(0);
-  const st = s.crashed ? `<span class="warn">CRASH: ${s.crashCause}</span>` : s.grindSeg >= 0 ? `<span class="hot">${BIKE_GRIND.on ? `${s.grindV < BIKE_GRIND.stallV ? "stall" : "grind"}: ${GRIND_KINDS[s.flow.g.kind]} ${s.grindDist.toFixed(1)} m (${EDGE_NAMES[s.grindType]})` : `${s.grindV < BIKE.grindMinSpeed ? "stall" : "grind"} ${EDGE_NAMES[s.grindType]} ${s.grindDist.toFixed(1)} m`}</span>` : s.air ? `<span class="hot">${s.park.vertT >= 0 ? "vert " : ""}air ${s.airT.toFixed(2)} s</span>` : s.manual > 0 ? `<span class="hot">manual ${s.manual.toFixed(1)} s</span>` : s.skid ? `<span class="hot">SKID</span>` : s.flow.backMode === 1 ? `<span class="hot">backing up</span>` : s.flow.g.fakieLand ? `<span class="hot">fakie</span>` : s.flow.backMode === 2 ? `<span class="hot">rolling back</span>` : `<span class="ok">riding</span>`;
+  const st = s.crashed ? `<span class="warn">CRASH: ${s.crashCause}</span>` : s.grindSeg >= 0 ? `<span class="hot">${BIKE_GRIND.on ? `${s.grindV < BIKE_GRIND.stallV ? "stall" : "grind"}: ${GRIND_KINDS[s.flow.g.kind]} ${s.grindDist.toFixed(1)} m (${EDGE_NAMES[s.grindType]})` : `${s.grindV < BIKE.grindMinSpeed ? "stall" : "grind"} ${EDGE_NAMES[s.grindType]} ${s.grindDist.toFixed(1)} m`}</span>` : s.air ? `<span class="hot">${s.park.vertT >= 0 ? "vert " : ""}air ${s.airT.toFixed(2)} s${s.flow.k.one >= 0 ? ` · ${TRICK_NAMES[s.flow.k.one]}` : s.flow.k.held >= 0 ? ` · ${TRICK_NAMES[s.flow.k.held]}` : ""}</span>` : s.manual > 0 ? `<span class="hot">manual ${s.manual.toFixed(1)} s</span>` : s.skid ? `<span class="hot">SKID</span>` : s.flow.backMode === 1 ? `<span class="hot">backing up</span>` : s.flow.g.fakieLand ? `<span class="hot">fakie</span>` : s.flow.backMode === 2 ? `<span class="hot">rolling back</span>` : `<span class="ok">riding</span>`;
   $("tst").innerHTML = st + ` <span class="k">hops ${s.hops} grinds ${s.grinds} crashes ${s.crashes} · pumped +${s.flow.pumpGain.toFixed(1)} m/s</span>`;
   const L = s.lastLanding;
   $("tland").textContent = L ? `last landing: ${L.band}${L.band === "clean" ? "" : ` (${L.why})`} (${L.air.toFixed(2)} s air)` : "";
