@@ -19,13 +19,22 @@
 //                          ridges): small discs (r 0.35 m) the falcon stands on, in a 2 m bucket grid over the pool
 // No allocation per frame (one shared result object a query, the pools made once).
 import { sillHasBox } from "../plants/windowBoxRule.js";
-import { PERCH_OLD } from "./cityStream.js";
+import { PERCH_OLD, LAND_OLD } from "./cityStream.js";
 const CAP = 512;                 // ledges in the pool
 const CAND = 4096;               // candidates a rebuild collects (the nearest CAP kept)
 const R_LEDGE = 70;              // m round the falcon: kit / roosts / trees / lamps
 const R_EDGE = 40;               // m round the falcon: the roof grid scan (1.5 m steps)
 const EDGE_STEP = 1.5;
-const PAD_R = 0.35;              // m: a pad's radius
+const PAD_R = 0.35;              // m: a pad's radius (round 5; ?falconland=old)
+// (round 6) a pad is the DRAWN piece's top, not a 0.35 m disc round its point (a touch-down 0.3 m out from a sill or a
+// railing stood in the air): per kind [half length along it (< 0: a disc of that radius), across from, across to] (m, the
+// across axis = the along axis turned -90 deg; a sill's: out from the wall toward its nose 2 cm past the perch point)
+//   ridge   along the ridge line between its points (1.1 m apart), the ridge tiles' crest
+//   sill    the window's width, from the wall plane (-9 cm) to its nose (+2 cm)
+//   railing the handrail (the balcony's width), its moulded top +-1.5 cm (the 5 cm rail falls 3 cm at its edges)
+//   lamp    the lantern's cap; church a cross / louvre / cornice point; eyrie its ledge
+const PAD_SHAPE = [null, [0.55, -0.05, 0.05], [0, -0.002, 0.09], [0, -0.015, 0.015], [-0.01, 0, 0], [-0.12, 0, 0], [-0.25, 0, 0]];
+const PAD_MAX = 0.95;
 const CELL = 2, GRID = 72;       // the pads' bucket grid: 2 m cells, 72 x 72 (+- 72 m)
 const MOVE = 15, EVERY = 3;      // rebuild when the falcon is 15 m from the last centre, or every 3 s
 export const LEDGE_KINDS = ["roof edge", "ridge", "sill", "railing", "lamp", "church", "eyrie", "tree", "chimney", "wall", "pillar", "hedge", "furniture"];
@@ -42,7 +51,8 @@ const FURN_LEDGE = [9, 10, -1, -1, 12];  // (a hedge's top: leaves, no perch)   
 //   balconnet  railing(y0 -0.04): 0.974, 0.17 m out
 const KIT = [["sill", 0.068, -0.007, 2], ["balcony", 0.43, 0.954, 3], ["balconyP", 0.43, 0.954, 3], ["balconnet", 0.17, 0.974, 3], ["balconnetP", 0.17, 0.974, 3]];
 
-function pool(n) { const a = new Array(n); for (let i = 0; i < n; i++) a[i] = { x: 1e9, y: -1e9, z: 1e9, yaw: 0, drop: 0, kind: "", k: -1 }; return a; }
+function pool(n) { const a = new Array(n); for (let i = 0; i < n; i++) a[i] = { x: 1e9, y: -1e9, z: 1e9, yaw: 0, drop: 0, kind: "", k: -1, ha: -PAD_R, ux: 1, uz: 0, c0: 0, c1: 0, R: PAD_R }; return a; }
+const CF = 7;                    // floats a candidate: x, y, z, yaw, kind, half length (a sill's / a railing's width / 2), 0
 function grid() { return { heads: new Int32Array(GRID * GRID).fill(-1), next: new Int32Array(CAP * 4), pad: new Int32Array(CAP * 4), n: 0, x0: 0, z0: 0 }; }
 
 export class CityGymWorld {
@@ -53,13 +63,14 @@ export class CityGymWorld {
     this._c = { floor: 0, ceil: Infinity, brush: 0, tree: null };
     this.ledges = pool(CAP); this._back = pool(CAP);
     this.grid = grid(); this._bgrid = grid();
-    this.cand = new Float32Array(CAND * 5); this.keys = new Float64Array(CAND); this.nCand = 0;
+    this.cand = new Float32Array(CAND * CF); this.keys = new Float64Array(CAND); this.nCand = 0;
     this.job = null; this.at = { x: 1e9, z: 1e9, t: -1e9 };
     this.edgeH = new Float32Array(Math.pow(Math.ceil(2 * R_EDGE / EDGE_STEP) + 1, 2));
     this.stats = { builds: 0, ledges: 0, pads: 0, maxWork: 0, slices: 0, byKind: new Int32Array(LEDGE_KINDS.length) };
     this.Y0 = 0;
     this.boxes = true;
     this._cc = { x: 0, z: 0 };
+    this.landOld = LAND_OLD || !!w.landOld;
     this.ridgePts = null; this.ridgeAt = { x: 1e9, z: 1e9 }; this._rq = false;           // the city's window boxes are on (cityPlants.js): their sills are no perches
   }
   floor(x, z) { return this.w.floor(x, z); }
@@ -70,18 +81,20 @@ export class CityGymWorld {
   /** the world's column at height y, the pads standing in it; one shared object */
   column(x, z, y) {
     const b = this.w.column(x, z, y), o = this._c;
-    o.floor = b.floor; o.ceil = b.ceil ?? Infinity; o.brush = b.brush ?? 0; o.tree = b.tree ?? null; o.pad = -1; o.furn = b.furn ?? -1;
+    o.floor = b.floor; o.ceil = b.ceil ?? Infinity; o.brush = b.brush ?? 0; o.tree = b.tree ?? null; o.pad = -1; o.furn = b.furn ?? -1; o.noland = b.noland ?? 0;
     const G = this.grid, i = Math.floor((x - G.x0) / CELL), j = Math.floor((z - G.z0) / CELL);
     if (i >= 0 && j >= 0 && i < GRID && j < GRID) {
       const L = this.ledges;
       for (let n = G.heads[j * GRID + i]; n >= 0; n = G.next[n]) {
         const q = L[G.pad[n]], dx = x - q.x, dz = z - q.z;
-        if (dx * dx + dz * dz >= PAD_R * PAD_R || q.y > y + 0.5) continue;
-        if (q.y > o.floor) { o.floor = q.y; o.pad = G.pad[n]; o.tree = null; }
+        if (q.y > y + 0.5) continue;
+        if (q.ha < 0) { if (dx * dx + dz * dz >= q.ha * q.ha) continue; }
+        else { const a = dx * q.ux + dz * q.uz, c = dx * q.uz - dz * q.ux; if (a < -q.ha || a > q.ha || c < q.c0 || c > q.c1) continue; }
+        if (q.y > o.floor) { o.floor = q.y; o.pad = G.pad[n]; o.tree = null; o.noland = 0; }
         // a sill / railing under the drawn eaves: the 1 m roof grid's cell takes the wall's line, so it reads the roof
         // over the sill (browser: "height -5 m" on a sill); here the pad is the floor and the roof grid's top the
         // ceiling over a 2 m niche (a window's opening)
-        else if (o.floor > y && q.y > y - 2) { o.ceil = Math.min(o.ceil, Math.max(o.floor, q.y + 2)); o.floor = q.y; o.pad = G.pad[n]; o.tree = null; }
+        else if (o.floor > y && q.y > y - 2) { o.ceil = Math.min(o.ceil, Math.max(o.floor, q.y + 2)); o.floor = q.y; o.pad = G.pad[n]; o.tree = null; o.noland = 0; }
       }
     }
     return o;
@@ -92,6 +105,9 @@ export class CityGymWorld {
   sphereHit(px, py, pz, r, out = {}) {
     out.hit = false; out.depth = 0; out.soft = 0; out.nx = 0; out.ny = 1; out.nz = 0; out.kind = "";
     const c = this.column(px, pz, py), fl = c.floor, ce = c.ceil, tree = c.tree, pad = c.pad;
+    // (round 6) the floor under it is no drawn top to stand on (a bare crown's core, a trunk's top, a bench's box, a
+    // landmark raster's sloped / edge cell): a contact, never a touch-down
+    out.noland = !!c.noland && !this.landOld;
     out.soft = c.brush;
     const pen = fl - (py - r);
     // the floor under it (the bird at most a step into it: from above)
@@ -184,10 +200,10 @@ export class CityGymWorld {
     this.stats.maxWork = Math.max(this.stats.maxWork, n); this.stats.slices++;
     return !this.job;
   }
-  add(x, y, z, yaw, kind, cx, cz) {
+  add(x, y, z, yaw, kind, cx, cz, ha = 0) {
     if (this.nCand >= CAND) return;
-    const d = Math.hypot(x - cx, z - cz), o = this.nCand * 5;
-    const C = this.cand; C[o] = x; C[o + 1] = y; C[o + 2] = z; C[o + 3] = yaw; C[o + 4] = kind;
+    const d = Math.hypot(x - cx, z - cz), o = this.nCand * CF;
+    const C = this.cand; C[o] = x; C[o + 1] = y; C[o + 2] = z; C[o + 3] = yaw; C[o + 4] = kind; C[o + 5] = ha;
     this.keys[this.nCand] = Math.floor(d * 16) * 8192 + this.nCand;
     this.nCand++;
   }
@@ -199,6 +215,9 @@ export class CityGymWorld {
     for (const r of w.roosts || []) {
       n++;
       if (r.kind === "ground" || r.kind === "tree" || (r.x - cx) ** 2 + (r.z - cz) ** 2 > R2) continue;
+      // (round 6) the lamps' pigeon roosts sit 12 cm off the lantern's axis at its crown's top: the falcon's lamp perch is
+      // the cap ON the axis (below, from the tiles' drawn lamps)
+      if (r.kind === "lamp" && !this.landOld) continue;
       this.add(r.x, r.y - 0.02, r.z, r.yaw + Math.PI / 2, r.kind === "church" ? 5 : r.kind === "lamp" ? 4 : 1, cx, cz);
     }
     if (w.treePerches) for (const q of w.treePerches(cx, cz, R_LEDGE)) { n++; this.add(q.pos.x, q.pos.y, q.pos.z, 0, 7, cx, cz); }
@@ -245,7 +264,7 @@ export class CityGymWorld {
           if (this.nearCol(x + nx * out, z + nz * out, 0.3)) continue;           // (a dormer's: in the roof kit's box)
           // (a sill: the bird stands ALONG it, its tail along the stone: facing out, the tail hung back into the wall
           // under the window; a railing: facing out over it)
-          this.add(x + nx * out, A[J.at + 1] + up, z + nz * out, kind === 2 ? Math.atan2(-nz, nx) : Math.atan2(-nx, -nz), kind, cx, cz);
+          this.add(x + nx * out, A[J.at + 1] + up, z + nz * out, kind === 2 ? Math.atan2(-nz, nx) : Math.atan2(-nx, -nz), kind, cx, cz, A[J.at + 5] / 2);
         }
         if (J.at >= A.length) { J.kit++; J.at = 0; }
       }
@@ -364,10 +383,13 @@ export class CityGymWorld {
     if ((k === 0 || k === 1) && this.nearCol(x, z, 0.7)) return false;
     const c = this.column(x, z, y + 0.3);
     if (!pad && Math.abs(c.floor - y) > 0.03) return false;
+    // (round 6) on a drawn top: not a bare crown, a trunk, a bench's / hedge's box, a landmark raster's sloped cell
+    if (!pad && c.noland === 2 && !this.landOld) return false;
     // (level where it stands: 0.2 m round within 4 cm, the drop's side free: a perch tilted under the tail / a wing)
     if (!pad) for (let a = 0; a < 4; a++) {
       const ang = yaw + a * Math.PI / 2, qx = x - Math.sin(ang) * 0.2, qz = z - Math.cos(ang) * 0.2, f = this.column(qx, qz, y + 0.3).floor;
       if (f > y + 0.04 || (a !== 0 && f < y - 0.04 && k !== 9 && k !== 10 && k !== 8)) return false;
+      if (!this.landOld && this.column(qx, qz, y + 0.3).noland === 2 && Math.abs(f - y) < 0.04) return false;
     }
     if (c.ceil < y + 0.6) return false;
     // the body as it stands (a life-size perched falcon: the breast 0.1 m ahead, the shoulders 0.1 m to each side, the
@@ -393,13 +415,25 @@ export class CityGymWorld {
     const C = this.cand, keys = this.keys, B = this._back, byKind = this.stats.byKind;
     let n = 0;
     for (; J.q < this.nCand && J.m < CAP && n < budget; J.q++, n += 6) {
-      const c = keys[J.q] % 8192, o = c * 5, k = C[o + 4];
+      const c = keys[J.q] % 8192, o = c * CF, k = C[o + 4];
       if (!this.perchOK(C[o], C[o + 1], C[o + 2], C[o + 3], k)) { this.stats.rejected++; continue; }
       const L = B[J.m++];
       L.x = C[o]; L.y = C[o + 1]; L.z = C[o + 2]; L.yaw = C[o + 3]; L.k = k; L.kind = LEDGE_KINDS[k]; L.drop = 0;
+      this.shape(L, C[o + 5]);
       byKind[k]++;
     }
     return Math.max(n, 1);
+  }
+  /** (round 6) a pad's drawn shape (PAD_SHAPE): its along axis (a sill, a ridge: the bird's facing; a railing: across
+   *  it), half length (w: a sill's / a railing's width / 2), its across range, its bounding radius R (the bucket cells) */
+  shape(L, w) {
+    const S = PAD_SHAPE[L.k];
+    if (this.landOld || !S) { L.ha = -PAD_R; L.R = PAD_R; L.c0 = L.c1 = 0; return; }
+    const fx = -Math.sin(L.yaw), fz = -Math.cos(L.yaw), along = L.k !== 3;
+    L.ux = along ? fx : -fz; L.uz = along ? fz : fx;
+    L.ha = S[0] < 0 ? S[0] : Math.min(PAD_MAX, S[0] > 0 ? S[0] : Math.max(0.15, w || 0.4));
+    L.c0 = S[1]; L.c1 = S[2];
+    L.R = L.ha < 0 ? -L.ha : Math.hypot(L.ha, Math.max(-L.c0, L.c1));
   }
   /** the checked pool's pad grid, then swapped in */
   finish(J) {
@@ -412,8 +446,8 @@ export class CityGymWorld {
       if (!PAD_KIND[L.k]) continue;
       pads++;
       // a pad in every cell its disc touches (at most 4)
-      const i0 = Math.floor((L.x - PAD_R - G.x0) / CELL), i1 = Math.floor((L.x + PAD_R - G.x0) / CELL);
-      const j0 = Math.floor((L.z - PAD_R - G.z0) / CELL), j1 = Math.floor((L.z + PAD_R - G.z0) / CELL);
+      const i0 = Math.floor((L.x - L.R - G.x0) / CELL), i1 = Math.floor((L.x + L.R - G.x0) / CELL);
+      const j0 = Math.floor((L.z - L.R - G.z0) / CELL), j1 = Math.floor((L.z + L.R - G.z0) / CELL);
       for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
         if (ii < 0 || jj < 0 || ii >= GRID || jj >= GRID || G.n >= G.next.length) continue;
         const cell = jj * GRID + ii;

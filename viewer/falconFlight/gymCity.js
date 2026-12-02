@@ -58,8 +58,8 @@ export class CityGymFlight extends GymFlight {
     }
     if (best) { o.x = best.x; o.y = best.y; o.z = best.z; o.yaw = best.yaw; o.name = best.kind; return o; }
     for (let d = 10; d <= 25; d += 3) {
-      const x = p.x + hx * d, z = p.z + hz * d, f = w.column(x, z, p.y).floor;
-      if (p.y - f < 1 || p.y - f > 30) continue;
+      const x = p.x + hx * d, z = p.z + hz * d, c = w.column(x, z, p.y), f = c.floor;
+      if (p.y - f < 1 || p.y - f > 30 || c.noland) continue;            // (round 6: a drawn top only)
       if (Math.abs(w.column(x + 0.8, z, p.y).floor - f) > 0.3 || Math.abs(w.column(x - 0.8, z, p.y).floor - f) > 0.3 || Math.abs(w.column(x, z + 0.8, p.y).floor - f) > 0.3 || Math.abs(w.column(x, z - 0.8, p.y).floor - f) > 0.3) continue;
       o.x = x; o.y = f; o.z = z; o.yaw = this.heading;
       if (!this.clearLine(p, o)) continue;

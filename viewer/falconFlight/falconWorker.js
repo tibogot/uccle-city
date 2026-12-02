@@ -4,7 +4,7 @@
 //           there (the same files the tile worker reads), the roof-part edges whose two ends are at the building's top,
 //           a point every 1.1 m (as cityWorld.js roosts() in the lab), 1.5 m off the ridge's ends (the chimneys stand
 //           there) -> Float32Array [x, y, z, yaw] per point
-//   raster  a landmark's height proxy from its own drawn mesh (world-space triangles of its lowest LOD): the highest
+//   raster  a landmark's height proxy from its own drawn mesh (world-space triangles of its NEAR LOD, round 6; its drawn meshes only): the highest
 //           surface per cell (1 m): cell centres inside each triangle (interpolated height) + every triangle edge
 //           sampled each half cell (walls, railings, spires: the thin parts), -1e9 where nothing is; with `under`
 //           also the LOWEST surface per cell (a bridge's arch: the underside the falcon can fly beneath)
@@ -28,7 +28,7 @@ async function ridges({ tiles, place, R, lift = 0.02 }) {
   return new Float32Array(out);
 }
 
-function raster({ pos, step = 1, under = false }) {
+function raster({ pos, step = 1, under = false, flat = false }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = -Infinity;
   for (let i = 0; i < pos.length; i += 3) {
     x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); top = Math.max(top, pos[i + 1]);
@@ -64,6 +64,42 @@ function raster({ pos, step = 1, under = false }) {
       if (low && low[k] > y) low[k] = y;
     }
   }
+  // (round 6, `flat`) where a landing is true: the drawn top at 5 points of each cell (its centre and 4 at 0.2 / 0.8 of
+  // it), the highest triangle over each; a cell is FLAT when all 5 have a top within 3 cm of each other and of the cell's
+  // highest point (no edge, spire or railing in it); LAND = a flat cell whose 4 neighbours are flat at its height (no
+  // edge within a cell: the falcon's feet ON the drawn top within 3 cm wherever it touches down there)
+  let land = null;
+  if (flat) {
+    const SUB = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]], sub = new Float32Array(nx * nz * 5).fill(-1e9);
+    for (let t = 0; t + 8 < pos.length; t += 9) {
+      const ax = pos[t], ay = pos[t + 1], az = pos[t + 2], bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5], cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8];
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(det) < 1e-6) continue;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / step)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / step));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / step)), j1 = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / step));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let q = 0; q < 5; q++) {
+        const px = x0 + (i + SUB[q][0]) * step, pz = z0 + (j + SUB[q][1]) * step;
+        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det, l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det, l3 = 1 - l1 - l2;
+        if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+        const y = l1 * ay + l2 * by + l3 * cy, k = (j * nx + i) * 5 + q;
+        if (sub[k] < y) sub[k] = y;
+      }
+    }
+    const fl = new Uint8Array(nx * nz);
+    for (let k = 0; k < nx * nz; k++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let q = 0; q < 5; q++) { const v = sub[k * 5 + q]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      fl[k] = lo > -1e8 && hi - lo < 0.03 && data[k] - hi < 0.03 ? 1 : 0;
+    }
+    land = new Uint8Array(nx * nz);
+    for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i;
+      if (!fl[k]) continue;
+      let ok = 1;
+      for (const n of [k - 1, k + 1, k - nx, k + nx]) if (!fl[n] || Math.abs(data[n] - data[k]) > 0.03) ok = 0;
+      land[k] = ok;
+    }
+  }
   // the footprint, dilated by `grow` cells (where the city's roof grid gives way to the model)
   const grow = 2, cover = new Uint8Array(nx * nz);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -75,7 +111,7 @@ function raster({ pos, step = 1, under = false }) {
   }
   // the model's highest cell (the replaced UrbIS envelope's top is read from the roof grid there)
   let hi = 0; for (let k = 1; k < data.length; k++) if (data[k] > data[hi]) hi = k;
-  return { x0, z0, nx, nz, step, data, cover, low, top, hx: x0 + ((hi % nx) + 0.5) * step, hz: z0 + (Math.floor(hi / nx) + 0.5) * step };
+  return { x0, z0, nx, nz, step, data, cover, low, land, top, hx: x0 + ((hi % nx) + 0.5) * step, hz: z0 + (Math.floor(hi / nx) + 0.5) * step };
 }
 
 // the vendor's variant per tree index (vendor/stylized-trees: rng(i * 7919 + 13) -> floor(x * variants))
@@ -113,7 +149,7 @@ self.onmessage = async (e) => {
   const { id, kind } = e.data;
   try {
     if (kind === "ridges") { const r = await ridges(e.data); self.postMessage({ id, r }, [r.buffer]); }
-    else if (kind === "raster") { const r = raster(e.data); self.postMessage({ id, r }, [r.data.buffer, r.cover.buffer, ...(r.low ? [r.low.buffer] : [])]); }
+    else if (kind === "raster") { const r = raster(e.data); self.postMessage({ id, r }, [r.data.buffer, r.cover.buffer, ...(r.low ? [r.low.buffer] : []), ...(r.land ? [r.land.buffer] : [])]); }
     else if (kind === "trees") { const r = trees(e.data); self.postMessage({ id, r }, [r.T.buffer, r.start.buffer, r.idx.buffer]); }
     else throw new Error(`unknown job ${kind}`);
   } catch (err) { self.postMessage({ id, error: err.message }); }

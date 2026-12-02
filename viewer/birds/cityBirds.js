@@ -468,18 +468,12 @@ export const cityBirds = {
     h.flyer.groundThreats = () => (this.on ? this.groundThreats() : null);
     h.flyer.birdsQuiet = () => (this.on && this._S ? this._S.e < -6 : false);
     // the lamps' lantern caps as pigeon perches (cityStream.js lampRoosts): the cap's top in the lamp's frame, from the model
-    if (this.on && h.flyer.w) import("../lampModel.js").then(({ loadLampModel }) => loadLampModel()).then((m) => {
+    if (this.on && h.flyer.w) Promise.all([import("../lampModel.js").then(({ loadLampModel }) => loadLampModel()), import("../falconFlight/cityStream.js")]).then(([m, { lampTopOf }]) => {
       if (!m?.lods?.[0]) return;
-      const glass = m.lods[0].glass, iron = m.lods[0].iron;
-      glass.computeBoundingBox();
-      const gb = glass.boundingBox, gx = (gb.min.x + gb.max.x) / 2, gz = (gb.min.z + gb.max.z) / 2;
-      const P = iron.attributes.position;
-      let top = gb.max.y;
-      let cap = gb.max.y;
-      for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getX(i) - gx, P.getZ(i) - gz); if (r < 0.12) top = Math.max(top, P.getY(i)); if (r < 0.03) cap = Math.max(cap, P.getY(i)); }
-      // (cap: the top ON the lantern's axis, where the falcon's feet stand: cityGymWorld.js; the 12 cm one takes the crown)
-      h.flyer.w.lampTop = { x: gx, y: top + 0.005, z: gz, n: 1, cap };
-      this.log(`birds: lamp perches at the lantern cap (${gx.toFixed(2)}, ${top.toFixed(2)}, ${gz.toFixed(2)}) m in the lamp's frame`);
+      // (cap: the top ON the lantern's axis, where the falcon's feet stand: cityGymWorld.js; the 12 cm one takes the crown;
+      // round 6: the drawn triangle over the axis, cityStream.js lampTopOf)
+      const L = h.flyer.w.lampTop = lampTopOf(m, h.flyer.w.landOld);
+      this.log(`birds: lamp perches at the lantern cap (${L.x.toFixed(2)}, ${(L.y - 0.005).toFixed(2)}, ${L.z.toFixed(2)}) m in the lamp's frame, the falcon's on its knob at ${L.cap.toFixed(3)} m`);
     }).catch(() => {});
   },
 

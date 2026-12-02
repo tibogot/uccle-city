@@ -110,7 +110,8 @@ const { placedLampSites } = await imp("viewer/streets/lampPlace.js");
 const { streetFit } = await imp("viewer/streets/fitCore.js");
 const { loadLampModel } = await imp("viewer/lampModel.js");
 const LM = await loadLampModel().catch(() => null);
-let LAMP_TOP = null, LAMP_V = null;
+let LAMP_TOP = null, LAMP_V = null, LAMP_G = null;
+const { lampTopOf } = await imp("viewer/falconFlight/cityStream.js");
 if (LM?.lods?.[0]) {
   const glass = LM.lods[0].glass, iron = LM.lods[0].iron;
   glass.computeBoundingBox();
@@ -120,6 +121,10 @@ if (LM?.lods?.[0]) {
   for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getX(i) - gx, P.getZ(i) - gz); if (r < 0.12) top = Math.max(top, P.getY(i)); if (r < 0.03) cap = Math.max(cap, P.getY(i)); }
   LAMP_TOP = { x: gx, y: top + 0.005, z: gz, n: 1, cap };
   LAMP_V = [iron.attributes.position, glass.attributes.position];
+  // (round 6) the falcon's lamp perch: the drawn top ON the axis (cityStream.js lampTopOf; round 5's highest vertex within
+  // 3 cm was the arm's hook beside the knob, 2.6 cm over it), measured below on the lamp's triangles
+  LAMP_TOP = lampTopOf(LM);
+  LAMP_G = [iron, glass];
 }
 for (const t of tiles) {
   const d = t.d, fit = d.road?.surfaceData ? streetFit(d.road.surfaceData) : null;
@@ -133,8 +138,21 @@ function lampTruth(l) {
   const c = Math.cos(best.yaw), sn = Math.sin(best.yaw), dx = l.x - best.x, dz = l.z - best.z;
   const lx = dx * c - dz * sn, lz = dx * sn + dz * c;            // (the inverse of x' = x c + z s, z' = -x s + z c)
   if (process.env.DEBUGLAMP) log0("lamp", lx.toFixed(3), lz.toFixed(3), JSON.stringify(LAMP_TOP));
-  let top = -Infinity;
-  for (const P of LAMP_V) for (let i = 0; i < P.count; i++) if (Math.hypot(P.getX(i) - lx, P.getZ(i) - lz) < 0.03) top = Math.max(top, P.getY(i));
+  // (round 6) the lamp's own triangles over the point: the one nearest the perch's height (round 5: the highest vertex
+  // within 3 cm, the same rule as the perch's: it could not see the float)
+  let top = -Infinity, bd2 = Infinity;
+  for (const g of LAMP_G) {
+    const A = g.attributes.position, I = g.index, n = I ? I.count : A.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const a = I ? I.getX(t) : t, b = I ? I.getX(t + 1) : t + 1, c = I ? I.getX(t + 2) : t + 2;
+      const ax = A.getX(a), az = A.getZ(a), bx = A.getX(b), bz = A.getZ(b), cx = A.getX(c), cz = A.getZ(c);
+      const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(den) < 1e-12) continue;
+      const w1 = ((bz - cz) * (lx - cx) + (cx - bx) * (lz - cz)) / den, w2 = ((cz - az) * (lx - cx) + (ax - cx) * (lz - cz)) / den, w3 = 1 - w1 - w2;
+      if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue;
+      const h = w1 * A.getY(a) + w2 * A.getY(b) + w3 * A.getY(c), d = Math.abs(best.y + h - l.y);
+      if (d < bd2) { bd2 = d; top = h; }
+    }
+  }
   return best.y + top;
 }
 for (const R of TR) for (const t of R.tris) {
