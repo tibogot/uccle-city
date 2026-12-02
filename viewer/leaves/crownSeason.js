@@ -77,6 +77,54 @@ export const OWN = [196, 226];
 
 /** the per-card shifts (days) and constants, the shader's twin (crownLook.js cardNodes) */
 export const SHIFT = { tree: 10, expo: 12, thinTree: 6, thinExpo: 10, brownLate: 0.35, minerBrown: 0.6, lean: 0.4 };
+/** THE AUTUMN CROWNS WITHOUT BLOBS (claude/foliageblob, owner 2026-12-02 "moving blobs that appear", rules
+ *  crown-thin-by-leaf + crown-look-field). Each leaf card is a dense cluster of ~70 leaves (treesStylized.js leafMask)
+ *  about a pad wide; the November thinning dropped WHOLE cards, so a thinning crown was bare twigs with a few dense,
+ *  card-sized leaf blobs left in it, coloured by one random number per card, and the nested LODs (vendor stylizedTrees.js
+ *  lodMorph) grow a clump's kept cards over the ones they shrink away as the camera moves: the blobs moved, grew and
+ *  came and went. Now (1) a card loses its leaves a third at a time (THIN_LEVELS: the mask's leaf levels, each a random
+ *  subset of the one before, the leaves falling one by one) so neighbouring cards differ by a third of their leaves at
+ *  most, and (2) the turn, hue mix and leaf-miner browning come from a smooth patch field over the crown (value noise,
+ *  FIELD_CELL m cells, through its own CDF: the shares as before), read at the card's drawn corners: a card grown over
+ *  its neighbours shows the colour their place had. ?crownthin=old = whole cards + one hash per card (the blobs). */
+export const THIN_LEVELS = 3;
+export const FIELD_CELL = 3;
+const fr = (x) => x - Math.floor(x);
+/** the 4 channels of the lattice hash at integer point (x, y, z) (the shader's fieldHash) */
+export function fieldHash(x, y, z) {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7);
+  return [fr(s * 43758.5453), fr(s * 22578.1459), fr(s * 19642.349), fr(s * 47852.9127)];
+}
+const fade = (t) => t * t * (3 - 2 * t);
+/** trilinear value noise of iid uniform lattice values (smoothstep fade): 4 channels in [0, 1] at point p (cells) */
+export function fieldNoise(p, hash = fieldHash) {
+  const i = p.map(Math.floor), f = p.map((v, k) => fade(v - i[k])), out = [0, 0, 0, 0];
+  for (let c = 0; c < 8; c++) {
+    const o = [c & 1, (c >> 1) & 1, (c >> 2) & 1], w = o.reduce((a, b, k) => a * (b ? f[k] : 1 - f[k]), 1), h = hash(i[0] + o[0], i[1] + o[1], i[2] + o[2]);
+    for (let k = 0; k < 4; k++) out[k] += h[k] * w;
+  }
+  return out;
+}
+/** the noise's CDF at 17 knots (its quantiles 0, 1/16 .. 1; from iid uniform lattice values, a fixed stream): fieldU */
+export const FIELD_Q = (() => {
+  let sd = 20261202;
+  const rr = () => ((sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const M = 60000, v = new Float64Array(M);
+  for (let n = 0; n < M; n++) v[n] = fieldNoise([rr(), rr(), rr()], () => [rr(), 0, 0, 0])[0];
+  v.sort();
+  return Array.from({ length: 17 }, (_, q) => +(q === 0 ? 0 : q === 16 ? 1 : v[Math.round((q / 16) * (M - 1))]).toFixed(5));
+})();
+/** a noise value through its CDF: uniform in [0, 1] */
+export function fieldU(x) {
+  for (let q = 0; q < 16; q++) if (x <= FIELD_Q[q + 1] || q === 15) return Math.min(1, Math.max(0, (q + (x - FIELD_Q[q]) / Math.max(FIELD_Q[q + 1] - FIELD_Q[q], 1e-6)) / 16));
+  return 1;
+}
+/** the colour hashes { t, r, m, n } (timing, turn, hue mix, leaf miner) at a point of the crown (metres from the tree's
+ *  foot) of a tree (hash h1); the drop step k stays the card's own (a smooth k left whole regions leafy: one big blob) */
+export function crownField(p, h1 = 0.5) {
+  const o = 37 * h1, n = fieldNoise([(p[0] + o) / FIELD_CELL, (p[1] + o * 0.7) / FIELD_CELL, (p[2] - o) / FIELD_CELL]).map(fieldU);
+  return { t: n[0], r: n[1], m: n[2], n: n[3] };
+}
 /** a card's exposure (0 inner / low .. 1 outer / top) from its height in the crown hA and its occlusion ao */
 export const exposure = (hA, ao) => clamp01(hA * 0.55 + (ao - 0.35) * 0.65);
 
@@ -90,22 +138,27 @@ export const hueOf = (c) => c.map((v) => v / LUM_REF);
 /** a summer crown colour C (linear) through a card's look { G, t } (t < 0: twigs only, the bare crowns' C x WINTER_F) */
 export function applyLook(C, L) {
   if (L.t < 0) return C.map((v, i) => v * WINTER_F[i]);
-  const l = lum(C);
-  return C.map((v, i) => v + (L.G[i] * l - v) * L.t);
+  const l = lum(C), b = (L.level ?? 0) / THIN_LEVELS;
+  // (claude/foliageblob) a card with a part of its leaves gone: toward the twigs' colour by its level (what it shows)
+  return C.map((v, i) => { const t = v + (L.G[i] * l - v) * L.t; return t + (v * WINTER_F[i] - t) * b; });
 }
 
 /**
  * THE CARD MODEL (JS twin of crownLook.js): species code s, day d, the tree's hashes (h1 timing, h2 palette lean), the
  * card's height hA / occlusion ao and its hashes (t timing, r turn, m mix, k drop, n miner) -> { G: [r, g, b] the
  * turned hue, t: how far the card has turned (0..1; -1 = its leaves are gone: twigs only), tl: the turn its leaves
- * have (also when gone), leafy, turn, thin }
+ * have (also when gone), leafy, turn, thin, level (THIN_LEVELS: the card's leaf level, 0 all .. 3 twigs only), share (the
+ * leaves it still has: 1 - level / 3) }. byLeaf false (?crownthin=old): the whole card drops its leaves at once.
  */
-export function cardLook(s, d, tree, card) {
+export function cardLook(s, d, tree, card, byLeaf = true) {
   const T = timing(s), e = exposure(card.hA, card.ao);
   const shift = (tree.h1 - 0.5) * SHIFT.tree + (e - 0.5) * SHIFT.expo + (card.t - 0.5) * T.patch;
   const turn = s === OTHER ? 0 : turnOf(sm(T.turn[0], T.turn[1], d + shift), card.r);
   const thin = speciesThin(s, d, (tree.h1 - 0.5) * SHIFT.thinTree + (e - 0.5) * SHIFT.thinExpo);
-  const leafy = card.k >= thin && thin < 1 ? 1 : 0;
+  // (claude/foliageblob, rule crown-thin-by-leaf) a card loses its leaves a third at a time (the mask's leaf levels),
+  // its step by its hash: at any day the crown's cards are one level apart at most, the share kept = 1 - thin on average
+  const level = thin >= 1 ? THIN_LEVELS : byLeaf ? Math.min(THIN_LEVELS, Math.floor(THIN_LEVELS * thin + 1 - card.k)) : (card.k >= thin ? 0 : THIN_LEVELS);
+  const leafy = level < THIN_LEVELS ? 1 : 0;
   const mAB = card.m * (1 - SHIFT.lean) + tree.h2 * SHIFT.lean;
   let G = hueOf(T.A.map((a, i) => a + (T.B[i] - a) * mAB));
   const gd = hueOf(T.D);
@@ -116,7 +169,7 @@ export function cardLook(s, d, tree, card) {
   // the species' own summer colour under the turn (copper beech purple): mix(mix(C, Gb l, a), G l, t) = mix(C, G' l, t')
   const a = T.own * sm(OWN[0], OWN[1], d);
   if (a > 0) { const gb = hueOf(T.Gr), t2 = 1 - (1 - a) * (1 - t); G = G.map((v, i) => (gb[i] * a * (1 - t) + v * t) / Math.max(t2, 1e-6)); t = t2; }
-  return { G, t: leafy ? t : -1, tl: t, leafy, turn, thin };
+  return { G, t: leafy ? t : -1, tl: t, leafy, turn, thin, level, share: 1 - level / THIN_LEVELS };
 }
 /** a falling / ground leaf of species s on day d (leafSystem.js colour, its mean over the atlas detail): linear rgb */
 export function leafLook(s, d, r, m) {
@@ -131,22 +184,33 @@ export const IMP_SAMPLES = Array.from({ length: 8 }, (_, i) => {
   const f = (k) => (((i + 0.5) * k) % 1);
   return [(i + 0.5) / 8, 0.3 + 0.7 * f(0.618034), f(0.414214), f(0.732051), f(0.236068)].map((v) => +v.toFixed(4));
 });
+/** (claude/foliageblob) the share of a crown's cards that are twigs only (level 3; drawn in the twigs' colour) at its
+ *  thinning: the leaf levels drop a third of a card at a time, so only past 2/3 (?crownthin=old: whole cards, = thin) */
+/** the twigs' share of the colour a crown shows at its thinning (the cards' level / 3, by their coverage): with the leaf
+ *  levels a card is one of two adjacent levels (crownSeason.js cardLook), ?crownthin=old whole cards (= thin's twigs) */
+export function bareShare(thin, byLeaf = true) {
+  if (!byLeaf) return (thin * TWIG_COVER) / (1 - thin + thin * TWIG_COVER);
+  const x = Math.min(THIN_LEVELS, THIN_LEVELS * thin), l0 = Math.min(THIN_LEVELS, Math.floor(x)), f = x - l0;
+  const c = (l) => (l >= THIN_LEVELS ? TWIG_COVER : TWIG_COVER + (1 - TWIG_COVER) * (1 - l / THIN_LEVELS)), w = (l) => (c(l) * Math.min(l, THIN_LEVELS)) / THIN_LEVELS;
+  return ((1 - f) * w(l0) + f * w(l0 + 1)) / Math.max((1 - f) * c(l0) + f * c(l0 + 1), 1e-6);
+}
 export function treeMean(s, d, tree) {
   const Gt = [0, 0, 0];
-  let t = 0, thin = 0;
+  let t = 0, thin = 0, bare = 0;
   for (const [hA, ao, ct, r, m] of IMP_SAMPLES) {
     const c = cardLook(s, d, tree, { hA, ao, t: ct, r, m, k: 1, n: m });   // (k 1: the leafy look; the thinning by `thin`)
     for (let i = 0; i < 3; i++) Gt[i] += (c.G[i] * c.tl) / IMP_SAMPLES.length;
     t += c.tl / IMP_SAMPLES.length;
     thin += c.thin / IMP_SAMPLES.length;
+    bare += bareShare(c.thin) / IMP_SAMPLES.length;
   }
-  return { G: Gt.map((v) => v / Math.max(t, 1e-4)), t, thin };
+  return { G: Gt.map((v) => v / Math.max(t, 1e-4)), t, thin, bare };
 }
 /** the impostor's look for a tree: { G, t } on its leaves (the mean card), tw = the twig share of what is still drawn,
  *  alpha = its coverage x (the leafy share + the twigs' TWIG_COVER of the rest) */
 export function impostorLook(s, d, tree) {
-  const { G, t, thin } = treeMean(s, d, tree), leaf = 1 - thin, twc = thin * TWIG_COVER, a = leaf + twc;
-  return { G, t, tw: twc / a, alpha: a };
+  const { G, t, thin, bare } = treeMean(s, d, tree), a = 1 - thin + thin * TWIG_COVER;
+  return { G, t, tw: bare, alpha: a };
 }
 /** a summer crown colour through the impostor look (the leaves' share turned, the twigs' share x WINTER_F) */
 export function applyImpostor(C, L) {
@@ -220,3 +284,6 @@ export const CROWNS = typeof location !== "undefined" ? crownsMode() : crownsMod
 /** the autumn crowns are drawn: the city tree pool's path only (?treepool=old / ?prepass=0: the summer crowns) */
 const QS = typeof location !== "undefined" ? location.search : "";
 export const CROWNS_POOL = CROWNS.on && !/[?&]treepool=old(&|$)/.test(QS) && !/[?&]prepass=0(&|$)/.test(QS);
+/** (claude/foliageblob, rules crown-thin-by-leaf + crown-look-field) leaf levels + the patch field; ?crownthin=old = whole
+ *  cards and one hash per card (the moving blobs) */
+export const CROWN_FIELD = !/[?&]crownthin=old(&|$)/.test(QS);
