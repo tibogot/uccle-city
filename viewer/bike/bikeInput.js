@@ -23,7 +23,8 @@
 //   ground waits a moment for the hop, as the 180):
 //   F             tailwhip (a tap: the frame swings round under him)     J   barspin (a tap: the bars turn 360)
 //   U             no-hander (held: both hands off, arms out)             L   tabletop (held: the bike laid flat)
-//   (the lab: M the challenges - timed lines, trick attack; R restarts a run)
+//   (the lab: M the challenges - timed lines, trick attack; R restarts a run; Enter held / released builds a ramp,
+//   Backspace removes the nearest: claude/bikeprops)
 // Every key has ONE job in each riding state (ACTION_STATES; keyClashes() is the audit, tools/bike/trickTest.mjs).
 export const KEYS = {
   pedal: ["KeyW", "ArrowUp"], brakeR: ["KeyS", "ArrowDown"], left: ["KeyA", "ArrowLeft"], right: ["KeyD", "ArrowRight"],
@@ -86,10 +87,14 @@ export const CONTROLS = [
     { keys: ["brakeR"], label: "Hold at a stop: walk back", detail: "feet down; steer it; let go or pedal to stop" },
     { keys: ["left", "right"], label: "Rolling back (fakie): steer", detail: "fakie = rolling backward, e.g. stopped on a ramp" },
   ] },
+  { group: "Props & ramps", rows: [
+    { lab: ["Enter"], label: "Build a ramp: hold, then release", detail: "a plank on breeze blocks in front of you; hold longer = higher (3 heights)", isNew: true },
+    { lab: ["Backspace"], label: "Remove the nearest built ramp", detail: "at most 6 stand (the oldest goes); ride into one's side to knock it over", isNew: true },
+  ] },
   { group: "Camera & lab", advanced: true, rows: [
     { lab: ["KeyE"], label: "Get on / off the bike" },
     { lab: ["KeyM"], label: "Challenges: timed lines", detail: "street line, dirt line, trick attack; {KeyR} restarts a run", isNew: true },
-    { lab: ["KeyR"], label: "Reset at the spot" },
+    { lab: ["KeyR"], label: "Reset at the spot", detail: "the knocked props go back too" },
     { lab: ["KeyG"], label: "Get up after a crash" },
     { lab: ["KeyV"], label: "Camera view" },
     { lab: ["KeyO"], label: "Orbit camera (Esc: back)" },
@@ -143,7 +148,9 @@ export const TAP = { window: 0.28 };
 // (the BMX park, 2026-11-25: 0 = the park, N / B = the next / previous park spot)
 // (claude/bikegrind, the controls audit: F1 left - Chrome opens its help page on it; H opens the controls menu)
 // (claude/biketricks: M = the challenges menu)
-export const ONE_SHOT = ["KeyR", "KeyG", "KeyV", "KeyP", "Slash", "KeyH", ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`), "KeyE", "Digit0", "KeyN", "KeyB", "KeyO", "Escape", "KeyM"];
+// (claude/bikeprops: Enter = build a ramp (hold: higher), Backspace = remove the nearest; the only keys left free of every
+// riding / lab job on QWERTY and AZERTY alike, printed the same on both, no browser action)
+export const ONE_SHOT = ["KeyR", "KeyG", "KeyV", "KeyP", "Slash", "KeyH", ...Array.from({ length: 9 }, (_, i) => `Digit${i + 1}`), "KeyE", "Digit0", "KeyN", "KeyB", "KeyO", "Escape", "KeyM", "Enter", "Backspace"];
 export class BikeKeys {
   constructor({ active = () => true, onKey = null } = {}) {
     this.down = new Set(); this.onKey = onKey;

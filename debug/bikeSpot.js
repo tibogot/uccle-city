@@ -9,7 +9,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Panel } from "../viewer/panelUI.js";
 import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, BIKE_GRIND, BIKE_GRIND_RANGES, GRIND_KINDS, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../viewer/bike/bikeEnv.js";
-import { SPOT_SPOTS, spotDustKind, spotHeight, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay } from "../viewer/bike/bikeSpot.js";
+import { SPOT_SPOTS, spotDustKind, spotHeight, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay, spotSurface } from "../viewer/bike/bikeSpot.js";
 import { EDGE_NAMES } from "../viewer/bike/bikeEdges.js";
 import { soundGate } from "../viewer/audio/soundGate.js";
 import { BikeSound, SOUND, SOUND_RANGES } from "../viewer/bike/bikeAudio.js";
@@ -32,6 +32,9 @@ import { TRICKS, TRICKS_RANGES, TRICK_NAMES } from "../viewer/bike/bikeTricks.js
 import { createTrickPose } from "../viewer/kid/trickPose.js";
 import { mountTrickHud } from "./bikeTricksHud.js";
 import { mountChallenges } from "./bikeChallenges.js";
+// (claude/bikeprops) the loose props + the ramps the kid builds (viewer/bike/bikeProps.js; drawn by debug/bikeProps.js)
+import { createLabProps, BIKE_PROPS, BUILD } from "../viewer/bike/bikeProps.js";
+import { propsMaterial, createPool, mountBuild } from "./bikeProps.js";
 
 const qs = new URLSearchParams(location.search);
 Object.assign(RIDE, RIDE_KIDA);
@@ -61,7 +64,12 @@ const look = await buildSpotLook({ renderer, scene, camera, quality: qs.get("gra
 // ---------------------------------------------------------------- the world: ground, colliders, edges
 const CL = spotColliders(KIND);
 const COL = withOneWay(buildColliders(CL.polys, CL.circles, CL.bounds), CL);
-const W = { height: spotHeightRamped, ground: spotGround, edges: spotEdges, spots: SPOT_SPOTS };
+// (claude/bikeprops: with the props / building on, the height everything rides is the spot's + the built ramps' - the
+// bike's ground, the kid's, the camera's, the skid marks'; ?bikeprops=0&bikebuild=0: the spot's alone, as before)
+const PROPS_ON = BIKE_PROPS.on || BIKE_PROPS.build;
+let envRef = null;
+const LAB = PROPS_ON ? createLabProps({ base: spotHeightRamped, surface: spotSurface, sets: () => [COL], solidAt: (x, y, z) => envRef.solidAt(x, y, z) }) : null;
+const W = { height: LAB ? LAB.height : spotHeightRamped, ground: LAB ? LAB.ground : spotGround, edges: spotEdges, spots: SPOT_SPOTS };
 // the edge layer drawn (debug, off by default, depth tested: never through the kid)
 const EDGE_COL = [0x9a9a9a, 0xff9a2e, 0xc77a3a, 0xffb347, 0x4fb3ff, 0x5ad16a];
 const edgeLines = (() => {
@@ -80,9 +88,12 @@ const edgeLines = (() => {
 
 // ---------------------------------------------------------------- the bike + the kid
 // (claude/bikepolish) the marks laid on the DRAWN surface (the stairs' treads, not the wheels' ramp over them); the dust by the ground's paint
-const skidFx = createSkidFx(scene, spotHeight, { dustKind: spotDustKind });
+// (claude/bikeprops: on a built ramp the marks follow its boards; no dust off wood)
+const drawnH = LAB ? (x, z) => { const t = LAB.builtTop(x, z), h = spotHeight(x, z); return t > h ? t : h; } : spotHeight;
+const skidFx = createSkidFx(scene, drawnH, { dustKind: LAB ? (x, z) => (LAB.builtTop(x, z) > spotHeight(x, z) ? 0 : spotDustKind(x, z)) : spotDustKind });
 const grindFx = createGrindFx(scene);
 const env = createBikeEnv({ sets: () => [COL], ground: W.ground, edges: W.edges, wallrides: null });
+envRef = env;
 const model = createBikeModel(BIKE, { rider: false });
 scene.add(model.root, model.fallen);
 const groundAt = (x, z) => W.height(x, z);
@@ -138,7 +149,7 @@ const keys = new BikeKeys({ active: () => !(menu.isOpen && menu.el.contains(docu
   if (code === "KeyE") { K.e = true; return; }
   if (code === "KeyO" || (code === "Escape" && ORB.on)) { orbitToggle(code === "KeyO" ? !ORB.on : false); return; }
   if (CH.onKey(code)) return;
-  if (code === "KeyR" || code === "PadBack") { if (!CH.restart()) place(P.spot); }
+  if (code === "KeyR" || code === "PadBack") { if (!CH.restart()) place(P.spot); LAB?.reset(); }
   else if (code === "KeyV" || code === "PadY") banner(`camera: ${chase.next()}`);
   else if (code === "KeyP") P.pause = !P.pause;
   else if (code === "KeyG") { if (s.crashed) getUp(s, env); }
@@ -223,6 +234,21 @@ fr.add(P, "edges").name("debug: the grind lines").onChange((v) => { edgeLines.vi
 fr.buttons([["reset bike (R)", () => place(P.spot)], ["get up (G)", () => s.crashed && getUp(s, env)], ["camera (V)", () => banner(`camera: ${chase.next()}`)],
   ["constants to defaults", () => { Object.assign(BIKE, DEFAULTS0); Object.assign(BIKE_FLOW, FLOW_DEFAULTS); Object.assign(BIKE_GRIND, GRIND_DEFAULTS); applyFeel(P.feel); Object.assign(BIKE_PARK, PARK_DEFAULTS); SURFACES.forEach((x, i) => Object.assign(x, SURF_DEFAULTS[i])); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); }]], 2);
 fr.add(P, "info").name("state").listen();
+// (claude/bikeprops) the props + built ramps: ONE draw for all of them (debug/bikeProps.js), the build keys, a panel folder
+let propsDraw = null, builder = null;
+if (LAB) {
+  propsDraw = createPool(LAB.items, LAB.itemPose, propsMaterial());
+  scene.add(propsDraw.mesh);
+  builder = mountBuild({ lab: LAB, scene, capOf, banner: (t) => banner(t),
+    active: () => !(menu.isOpen && menu.el.contains(document.activeElement)) && !menu.listening && !CH.menu.el.contains(document.activeElement),
+    anchor: () => (K.on && K.tp && K.tp.on ? { x: K.tp.x, z: K.tp.z, heading: K.tp.body.root.rotation.y } : { x: s.x, z: s.z, heading: s.heading }) });
+  const fpr = ui.addFolder(`Props & ramps (${capOf("Enter")} / ${capOf("Backspace")})`, { id: "spot-props", open: false });
+  fpr.buttons([["reset props (R)", () => LAB.reset()], ["clear built ramps", () => { LAB.clearBuilt(); banner("built ramps cleared"); }],
+    ...[1, 2, 3].map((l) => [`build ${l} block${l > 1 ? "s" : ""} ahead`, () => { const p = LAB.planAhead(s, l); if (p.ok) { LAB.build(p); banner(`ramp built (${l})`); } else banner(`can't build here: ${p.why}`); }]),
+    ["knock the nearest over", () => { let best = null, bd = 1e9; for (const R of LAB.ramps) if (R.on && R.standing) { const d = Math.hypot(R.plan.x0 - s.x, R.plan.z0 - s.z); if (d < bd) { bd = d; best = R; } } if (best) LAB.knock(best, Math.sin(s.heading) * 3, Math.cos(s.heading) * 3); }]], 2);
+  P.props = "";
+  fpr.add(P, "props").name("state").listen();
+}
 const groups = {};
 // (claude/bikegrind) the grinds + the 180 (viewer/bike/bikePhysics.js BIKE_GRIND; ?grinds=old: on 0)
 { const ft = ui.addFolder("Bike: air tricks", { id: "spot-bike-tricks", open: false });
@@ -281,7 +307,7 @@ tele.innerHTML = `<div class="big" id="tv">0<small> km/h</small></div>
 <div class="col"><span><span class="k">lean</span> <b id="tl">0</b>° <span class="k">pitch</span> <b id="tp">0</b>°</span><span><span class="k">grade</span> <b id="tg">0</b> % <span class="k">fps</span> <b id="tfps">0</b></span></div>
 <div class="col"><span id="tst"></span><span id="tland" class="k"></span></div>`;
 const $ = (id) => document.getElementById(id);
-window.__bike = { fx: skidFx, grindFx, menu, BIKE_GRIND, TRICKS, trickHud, CH, placeAt, applyFeel, get state() { return s; }, renderer, camera, orbit,
+window.__bike = { get lab() { return LAB; }, get propsDraw() { return propsDraw; }, get builder() { return builder; }, fx: skidFx, grindFx, menu, BIKE_GRIND, TRICKS, trickHud, CH, placeAt, applyFeel, get state() { return s; }, renderer, camera, orbit,
   /** a fixed look (orbit on, the bike paused): view([x, y, z], [tx, ty, tz]) */
   view(p, t) { if (!ORB.on) orbitToggle(true); ORB.fixed = true; camera.position.set(...p); orbit.target.set(...t); orbit.update(); }, ORB, orbitToggle, orbitPreset, look, BIKE, env, chase, place, P, K, mount, SPOT_SPOTS };
 
@@ -337,8 +363,11 @@ renderer.setAnimationLoop(() => {
     }
   }
   const riding = !K.on || ridden(mount);
-  if (riding) advanceBike(s, !K.on || mount.state === "riding" ? stepInput : NO_INPUT, fdt, env, BIKE, SURFACES);
-  else parkStep(mount, s, fdt, W.height(s.x, s.z));
+  const bx0 = s.x, bz0 = s.z;
+  if (riding) {
+    if (LAB && fdt > 0 && LAB.guard(s, fdt)) banner("knocked the ramp over!");
+    advanceBike(s, !K.on || mount.state === "riding" ? stepInput : NO_INPUT, fdt, env, BIKE, SURFACES);
+  } else parkStep(mount, s, fdt, W.height(s.x, s.z));
   keys.apply(now);
   if (s.lastLanding && s.lastLanding.t !== landT) { landT = s.lastLanding.t; if (s.lastLanding.band === "sketchy") banner(`sketchy landing (${s.lastLanding.why})`); }
   snd.update(s, BIKE);
@@ -379,6 +408,16 @@ renderer.setAnimationLoop(() => {
   if (K.on) K.kid.autoLod(camera.position.distanceTo(K.tp.body.root.position));
   const fx = onFoot ? K.tp.x : pose.x, fy = onFoot ? K.tp.y : pose.y, fz = onFoot ? K.tp.z : pose.z;
   if (leaves) leaves.update(camera, fdt, leafMovers(onFoot, fdt), { x: fx, z: fz });
+  // (claude/bikeprops) the props: the bike (riding) or the kid on foot pushes them; then the moved ones drawn
+  if (LAB) {
+    if (fdt > 0) {
+      if (onFoot && K.tp) { const W2 = PW; const k = 1 / fdt; LAB.step(fdt, null, 0, 0, { x: K.tp.x, y: K.tp.y ?? W.height(K.tp.x, K.tp.z), z: K.tp.z, vx: (K.tp.x - W2.x) * k, vz: (K.tp.z - W2.z) * k }); W2.x = K.tp.x; W2.z = K.tp.z; }
+      else LAB.step(fdt, riding && (!K.on || mount.state === "riding") ? s : null, bx0, bz0, null);
+    }
+    builder.update(dt);
+    propsDraw.update();
+    if (frames % 15 === 0) P.props = `${LAB.world.nAwake} awake · ${LAB.count}/${BUILD.cap} built · ${LAB.stats.stepUs.toFixed(0)} us`;
+  }
   FOCUS.set(fx, fy, fz); look.update(dt, FOCUS, s); look.render();
   if (GPUTIME) renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then((ms) => { if (ms > 0) { const g = (window.__gpuTime ||= { n: 0, sum: 0, list: [] }); g.n++; g.sum += ms; g.list.push(ms); if (g.list.length > 3000) g.list.shift(); } });
   if (bannerT > 0 && (bannerT -= dt) <= 0) bannerEl.style.opacity = 0;
@@ -389,6 +428,7 @@ renderer.setAnimationLoop(() => {
   if (++frames % 6 === 0) writeTele();
 });
 const FLOWSEEN = { boosts: 0, spins: 0 };
+const PW = { x: 0, z: 0 };
 function writeTele() {
   $("tv").innerHTML = `${Math.abs(bikeSpeed(s) * 3.6).toFixed(0)}<small> km/h</small>`;
   $("tl").textContent = (s.lean * 57.3).toFixed(0); $("tp").textContent = (s.pitch * 57.3).toFixed(0); $("tg").textContent = (s.grade * 100).toFixed(0); $("tfps").textContent = fps.toFixed(0);

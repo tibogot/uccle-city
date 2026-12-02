@@ -328,6 +328,11 @@ export function pieceWidth(pc = GRAFFITI.piece) { return pc.text.length * pc.cap
 /** the cones (a slalom on the drift pad, two at the plaza) and the bins: [x, z] */
 export const CONES = [[29, -9.5], [29.6, -6.5], [29, -3.5], [29.6, -0.5], [-2.5, -15.5], [2.5, -15.5]];        // (a slalom on the pad's east side: the west is the drift's)
 export const BINS = [[-6.6, 11.2], [9.5, -17], [13, 10]];
+/** (claude/bikeprops, rules bike-props / bike-build-ramps) the loose props (viewer/bike/bikeProps.js: the cones above are
+ *  knocked over then, no longer posts) and the ramps the kid builds; ?bikeprops=0 / ?bikebuild=0: off (the cones posts again) */
+const PROPS_OFF = typeof location !== "undefined" && /[?&]bikeprops=0(&|$)/.test(location.search);
+const BUILD_OFF = typeof location !== "undefined" && /[?&]bikebuild=0(&|$)/.test(location.search);
+export const SPOT_PROPS = { on: !PROPS_OFF, build: !BUILD_OFF };
 /** the trees that stand in the riding area (trunk colliders); the rest are round it, far from the lines */
 export const NEAR_TREES = [[-8, 16], [12, 15], [-34, 14], [-40, -16], [-14, -16], [26.5, -25], [33, 8], [16, 24], [-30, 32], [-12, 32], [8, -24], [-24, -18]];
 
@@ -399,7 +404,7 @@ export function spotColliders(KIND) {
   polys.push(...CC.polys);
   const circles = [
     ...CC.circles,
-    ...CONES.map(([x, z]) => ({ x, z, r: 0.16, kind: KIND.post })),
+    ...(SPOT_PROPS.on ? [] : CONES.map(([x, z]) => ({ x, z, r: 0.16, kind: KIND.post }))),
     ...BINS.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.post })),
     ...NEAR_TREES.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.tree })),
   ];
