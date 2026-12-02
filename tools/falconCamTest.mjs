@@ -38,6 +38,9 @@ const BOX = [
   [60, -10, 68, -2, 0, 40],               // the tower
   [60, 3, 90, 13, 0, 9],                  // the wing's walls (the pitched roof on top: below)
   [100, -40, 140, -34, 5.5, 8.5],         // the rail bridge's deck (5.5 m clear, 3 m thick), across x 100-140 at z -40..-34
+  [200, 0, 230, 30, 0, 15],               // the recess block: its face at x = 200 (a sill perch INSIDE its 0.5 m roof-grid edge)
+  [199.6, 9.4, 200, 9.75, 0, 15],         //   the window's jambs, 0.4 m proud of the face, 0.55 m apart round z = 10
+  [199.6, 10.3, 200, 10.65, 0, 15],
 ];
 const WING = [[60, 3, 90, 13, 9, 14, "x"]]; // ridge along x at z = 8
 const CROWN = []; for (let k = 0; k < 10; k++) CROWN.push([160 + (k % 2 ? 2.5 : -2.5), -60 + k * 8, 8, 4.2]);
@@ -95,6 +98,7 @@ function run(name, T, path) {
     const d = C.distanceTo(b.pos), dd = d - prevD, sg = Math.abs(dd) > 0.002 ? Math.sign(dd) : 0;
     if (sg && prevSign && sg !== prevSign) S.rev++;
     if (sg) prevSign = sg;
+    if (i > 90) S.minD = Math.min(S.minD ?? Infinity, d);
     // the bird in view: the line lens -> bird clear (from 0.5 m off the bird), the lens >= 0.3 m off it
     let hid = d < 0.3;
     for (let s = 0; !hid && s < 1; s += 0.05) { const q = b.pos.clone().lerp(C, s); if (q.distanceTo(b.pos) > 0.5 && solidAt(q.x, q.y, q.z)) hid = true; }
@@ -124,12 +128,17 @@ const RUNS = {
   // under the bridge's deck (5.5 m clear) at 3.5 m, along -z through it
   bridge: [6, fly((t) => ({ x: 120, y: 3.5, z: -10 - t * 9, heading: 0, V: 9 }))],
   // perched on the street, 0.25 m off the façade, facing out (+x: heading -pi/2), then facing the wall
+  // (the city's sill in a window recess, 2026-12-02 browser look: the boom fell onto the bird's head) perched on a sill
+  // 4 m up, 0.15 m INSIDE the block's face (the roof grid's edge cell), between jambs, the façade over it to 15 m:
+  // facing out (-x), then along the wall
+  recess: [6, fly((t) => ({ x: 200.15, y: 4.35, z: 10, heading: t < 3 ? Math.PI / 2 : 0, V: 0.1, perched: true, perchYaw: t < 3 ? Math.PI / 2 : 0 }))],
   perched: [6, fly((t) => ({ x: 0.25, y: 0, z: 50, heading: t < 3 ? -Math.PI / 2 : Math.PI / 2, V: 0.1, perched: true, perchYaw: t < 3 ? -Math.PI / 2 : Math.PI / 2 }))],
 };
 const R = {};
 for (const [k, [T, p]] of Object.entries(RUNS)) R[k] = run(k, T, p);
 const fmt = (S) => `${S.inside} frames inside${S.insideAt ? " (first " + S.insideAt + ")" : ""}, worst step ${S.jump.toFixed(2)} m (${S.jumpAt}), ${S.rev} reversals, bird hidden ${S.hidden} of ${S.frames}`;
 check("perched (against the wall, facing out and facing it): the camera comes to rest (< 0.1 mm over the last 0.8 s)", R.perched.spread < 1e-4, `spread ${(R.perched.spread * 1000).toFixed(4)} mm`);
+check("recess (a sill between jambs under the façade): the boom keeps >= 1 m off the bird (never on its head) and comes to rest", R.recess.minD >= 1 && R.recess.spread < 1e-4, `min ${R.recess.minD.toFixed(2)} m, spread ${(R.recess.spread * 1000).toFixed(4)} mm`);
 for (const [k, S] of Object.entries(R)) {
   check(`${k}: the lens never in a solid, no jump, no jitter, the bird in view`, S.inside === 0 && S.jump < 0.45 && S.rev <= 6 && S.hidden <= S.frames * 0.02, fmt(S));
 }

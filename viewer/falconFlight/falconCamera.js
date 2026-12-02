@@ -16,7 +16,7 @@ const _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3();
 const LIFTS = [1.5, 3, 5, 8], SIDES = [1, -1];
 const SUN_TIE = 0.15, SUN_INTO = [0, 0];     // (round 3 part B) the strike camera's side against the sun
 const _c = new THREE.Vector3(), _q = new THREE.Vector3(), _e = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _t = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
-const _pv = new THREE.Vector3(), _bd = new THREE.Vector3(), _ov = new THREE.Vector3();
+const _pv = new THREE.Vector3(), _bd = new THREE.Vector3(), _ov = new THREE.Vector3(), _ad = new THREE.Vector3(), _id = new THREE.Vector3();
 /** ?falconcam=old: the chase camera before round 6 (lifted over the floor at its spot, eased through walls) */
 export const CAM_OLD = typeof location !== "undefined" && /[?&]falconcam=old(&|$)/.test(location.search);
 // (round 6, rule falcon-cam-collide) THE BOOM: a sphere cast from the bird (its pivot, a little over it) toward the eased
@@ -36,7 +36,8 @@ export class FalconCamera {
     this.fix = new THREE.Vector3();                   // the clearance offset on the eased chase position (keepClear)
     this.ceil = Infinity;
     this.strikeT = -1; this.strikeSide = 0; this.strikeW = 0;   // (round 3) the strike camera
-    this.boom = -1; this.swing = 0; this.boomInfo = { L: 0, hard: 0, soft: 0, len: 0, swing: 0 };   // (round 6) the boom
+    this.boom = -1; this.swing = 0; this.boomInfo = { L: 0, hard: 0, soft: 0, len: 0, swing: 0, alt: 0 };   // (round 6) the boom
+    this.alt = 0; this.altDir = new THREE.Vector3(); this.altOk = false;   // (round 6) the way out of a recess
     // (fovV / streakV / vigV: the airspeeds (m/s) over which the FOV widens, the streaks and the vignette come in; the
     // falcon fun sets falconFun.js CAM_FUN: earlier, so a 150 km/h stoop feels fast)
     this.params = { fov0: 58, fov1: 82, dist: 1.0, shake: 1, streaks: true, vignette: true, fovV: [18, 90], streakV: [32, 85], vigV: [35, 95] };
@@ -146,6 +147,9 @@ export class FalconCamera {
     }
     if (hard < 0) hard = L;
     if (soft < 0 || soft > hard) soft = hard;
+    // (the soft limit starts the pull-in AHEAD of the hard one: never more than the two radii's difference short of it;
+    // a jamb beside the pivot (a sill in a window recess) touched the soft sphere at once and held the boom at 0)
+    soft = Math.max(soft, hard - (B.soft - B.hard));
     out[0] = hard; out[1] = soft;
     return out;
   }
@@ -174,10 +178,26 @@ export class FalconCamera {
     const kS = still ? 3 : 1;
     this.swing += (need - this.swing) * (1 - Math.exp(-(need > this.swing ? B.swingUp : B.swingDown) * kS * dt));
     if (still && Math.abs(need - this.swing) < 2e-3) this.swing = need;
+    _id.copy(_bd);
     if (this.swing > 1e-3) {
       if (pl > 1e-3) _ov.set(px / pl * 0.35, 1, pz / pl * 0.35); else _ov.set(-this.dir.x * 0.35, 1, -this.dir.z * 0.35);
       _ov.normalize().lerp(_bd, 1 - this.swing).normalize();
       _bd.copy(_ov);
+      this.cast(o, _pv.x, _pv.y, _pv.z, _bd.x, _bd.y, _bd.z, L, C);
+      hard = C[0]; soft = C[1];
+    }
+    // a recess (a sill between jambs, the façade over it: the city's column is the building's solid up to its roof): the
+    // wall behind AND over the bird, the swing finds no room either. The boom takes the freest way out instead (16
+    // headings x 3 pitches, the ideal side and the open side preferred), searched once and kept while it stays free,
+    // eased in and out like the swing (2026-12-02 browser look: perched in a window, the lens fell onto the bird's head)
+    const stuck = Math.min(hard, soft) < minD * 0.9 && this.swing > 0.9 ? 1 : 0;
+    if (stuck && this.altOk) { this.cast(o, _pv.x, _pv.y, _pv.z, this.altDir.x, this.altDir.y, this.altDir.z, L, C); if (C[0] < minD) this.altOk = false; }
+    if (stuck && !this.altOk) this.altOk = this.findOut(o, L, minD, pl > 1e-3 ? px / pl : 0, pl > 1e-3 ? pz / pl : 0, C);
+    const altT = stuck && this.altOk ? 1 : 0;
+    this.alt += (altT - this.alt) * (1 - Math.exp(-(altT > this.alt ? B.swingUp : B.swingDown) * kS * dt));
+    if (still && Math.abs(altT - this.alt) < 2e-3) this.alt = altT;
+    if (this.alt > 1e-3) {
+      _bd.lerp(this.altDir, this.alt).normalize();
       this.cast(o, _pv.x, _pv.y, _pv.z, _bd.x, _bd.y, _bd.z, L, C);
       hard = C[0]; soft = C[1];
     }
@@ -187,8 +207,24 @@ export class FalconCamera {
     if (still && Math.abs(this.boom - soft) < 2e-3) this.boom = soft;
     this.boom = Math.min(this.boom, hard);
     P.copy(_pv).addScaledVector(_bd, this.boom);
-    I.L = L; I.hard = hard; I.soft = soft; I.len = this.boom; I.swing = this.swing;
+    I.L = L; I.hard = hard; I.soft = soft; I.len = this.boom; I.swing = this.swing; I.alt = this.alt;
     return P;
+  }
+  /** (round 6) the freest boom direction from the pivot (_pv) into this.altDir: 16 headings x 3 pitches cast to L, the
+   *  free length first, then toward the ideal boom (_id) and the open side (ox, oz); false when none reaches minD */
+  findOut(o, L, minD, ox, oz, C) {
+    let best = -Infinity;
+    for (let e = 0; e < 3; e++) {
+      const el = [0.12, 0.45, 0.85][e], ce = Math.cos(el), se = Math.sin(el);
+      for (let k = 0; k < 16; k++) {
+        const a = k * Math.PI / 8, dx = Math.cos(a) * ce, dz = Math.sin(a) * ce;
+        this.cast(o, _pv.x, _pv.y, _pv.z, dx, se, dz, L, C);
+        if (C[0] < minD) continue;
+        const sc = Math.min(C[1], L) / L + 0.5 * (dx * _id.x + se * _id.y + dz * _id.z) + 0.4 * (dx * ox + dz * oz);
+        if (sc > best) { best = sc; this.altDir.set(dx, se, dz); }
+      }
+    }
+    return best > -Infinity;
   }
   /** P (a copy of the eased position) moved clear of the bird; returns P */
   keepClear(b, o, span, P) {
