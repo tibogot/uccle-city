@@ -14,7 +14,7 @@ import { CHALLENGES, CHALLENGE, createRun, restartRun, stepRun, loadBest, saveBe
 import { capOf, onKeyCaps, trickHelpText } from "./bikeControls.js";
 
 const CSS = `
-#chud { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); display: none; gap: 14px; align-items: center; padding: 7px 14px; border-radius: 12px;
+#chud { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); display: none; gap: 14px; align-items: center; padding: 7px 14px; border-radius: 12px;
   background: rgba(18, 22, 28, .8); color: #f2f4f7; font: 600 13px/1.25 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,.35); pointer-events: none; white-space: nowrap; }
 #chud.on { display: flex; }
 #chud .cn { font: 800 13px/1 system-ui, sans-serif; color: #f2c12e; letter-spacing: .08em; text-transform: uppercase; }
@@ -22,7 +22,7 @@ const CSS = `
 #chud .ct.ready { color: #8fd694; font-size: 15px; font-family: system-ui, sans-serif; }
 #chud .cs { display: grid; gap: 2px; } #chud .k { color: #b4bec9; font-weight: 600; } #chud .nx { color: #fff; }
 #chud kbd { font: 700 12px ui-monospace, Consolas, monospace; color: #fff; padding: 0 5px; border: 1px solid #667; border-radius: 4px; background: #2e3641; }
-#cflash { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); font: 900 20px/1.2 system-ui, sans-serif; color: #8fd694; letter-spacing: .05em;
+#cflash { position: fixed; left: 50%; bottom: 132px; transform: translateX(-50%); font: 900 20px/1.2 system-ui, sans-serif; color: #8fd694; letter-spacing: .05em;
   text-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; opacity: 0; transition: opacity .2s; }
 .chpill { position: fixed; left: 150px; bottom: 14px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px;
   background: rgba(18, 22, 28, .78); color: #f2f4f7; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.45);

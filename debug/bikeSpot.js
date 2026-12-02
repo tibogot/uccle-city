@@ -24,7 +24,7 @@ import { loadBmx } from "../viewer/kid/bmxModel.js";
 import { buildSpotLook } from "./bikeSpotLook.js";
 import { createSkidFx } from "./bikeSpotFx.js";
 import { applyFeel, FEEL } from "../viewer/bike/bikeFeel.js";
-import { mountControls, grindHelpText, onKeyCaps } from "./bikeControls.js";
+import { mountControls, grindHelpText, onKeyCaps, capOf } from "./bikeControls.js";
 import { createGrindFx } from "./bikeGrindFx.js";
 import { TAP } from "../viewer/bike/bikeInput.js";
 // (claude/biketricks) the air tricks (viewer/bike/bikeTricks.js) on the rig (viewer/kid/trickPose.js), their HUD, the challenges
@@ -39,7 +39,9 @@ Object.assign(RIDE, RIDE_KIDA);
 const FEELN = qs.get("feel") === "old" ? "old" : "new";
 applyFeel(FEELN);
 const DEFAULTS0 = { ...BIKE }, FLOW_DEFAULTS = { ...BIKE_FLOW }, GRIND_DEFAULTS = { ...BIKE_GRIND }, PARK_DEFAULTS = { ...BIKE_PARK }, SURF_DEFAULTS = SURFACES.map((s) => ({ ...s }));
-document.getElementById("title").innerHTML = `<b>Bike Lab</b> <small>the BMX spot · ? controls · M challenges · <a href="?lab=old" style="color:#8fb8ff">old lab</a></small>`;
+// (claude/biketricks: the challenges' key from the controls menu's lookup, rule hud-keys-from-menu: "," on an AZERTY)
+const setTitle = () => { document.getElementById("title").innerHTML = `<b>Bike Lab</b> <small>the BMX spot · ? controls · ${capOf("KeyM")} challenges · <a href="?lab=old" style="color:#8fb8ff">old lab</a></small>`; };
+setTitle(); onKeyCaps(setTitle);
 // ?gputime=1: GPU timestamps per frame -> window.__gpuTime (the kid look A/B, docs/KIDCHAR.md phase 6)
 const GPUTIME = new URLSearchParams(location.search).get("gputime") === "1";
 const renderer = new THREE.WebGPURenderer({ antialias: true, reversedDepthBuffer: true, trackTimestamp: GPUTIME });
