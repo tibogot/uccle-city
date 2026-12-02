@@ -1,25 +1,51 @@
-// THE SKID'S MARKS AND DUST (bike lab 2, round 2: "that brutal BMX drift"). Fixed pools, made once (no light, no mesh
-// added at runtime, no DynamicDrawUsage: the instance buffers are static and only the instances written this frame are
-// uploaded on the frames they change):
-//   marks  400 dark rubber / scraped-dirt streaks laid behind the locked rear wheel (a ring buffer: the oldest goes),
-//          1.2 cm over the ground with a polygon offset (decals, never coplanar with it), lighter scrapes on dirt
-//   dust   48 puffs thrown up from the rear wheel while it slides (gravel-brown on loose ground, a thin grey smoke on
-//          asphalt), growing, rising and FADING out (round 3, owner: "too solid": a per-puff opacity, faint and soft-edged,
-//          0.3-0.8 s)
-// (round 3, owner: "skid marks lying flat on slopes") each streak is laid IN the ground's plane: its along axis from the
-// two ends' heights, its across axis from the ground either side, 1.2 cm off along the normal (streakBasis, tested by
-// tools/bike/spotTest.mjs)
+// THE BIKE'S GROUND FX: tyre marks and dust (bike lab 2, round 2 "that brutal BMX drift"; claude/bikepolish 2026-12-02,
+// rule bike-ground-fx). Fixed pools made once: no light, no mesh added at runtime, no allocation per frame, no
+// DynamicDrawUsage (static buffers; only what changed is uploaded, by update ranges).
+//   MARKS (?skids=0: none)  a RIBBON of 512 quads behind the locked rear wheel: a ring buffer (the oldest quad is the next
+//          one written). Each quad's corners are laid ON the drawn surface: each corner at its own ground point + 1.2 cm
+//          along the normal there (on a ramp, a roller, the berm, the hill, across a cross slope); a segment spanning a
+//          crease (a ramp's foot, a kicker's lip) is split until its middle is within ~6 mm of the ground. Each corner
+//          carries its birth time and its sequence number, so the FADE is in the shader (no re-upload as marks age): full
+//          for fadeStart s, gone by fadeEnd s, and the oldest ringFade quads fade out before the ring writes over them (no
+//          pop). Laying one quad uploads that quad (48 + 64 bytes, addUpdateRange), never the whole buffer.
+//   DUST  (?bikedust=0: none)  64 pooled puffs from the rear wheel ON LOOSE GROUND (dirt / gravel: brown / grey-brown;
+//          concrete a faint grey at most; asphalt, wood, grass: none): while skidding, at a landing (a burst at both
+//          wheels, with the impact) and when pedalling hard (roost thrown back). Each puff fades in and out (a per-puff
+//          opacity: a static instance attribute re-sent only on the frames puffs live).
 // The skid's sound is the bike's own (viewer/bike/bikeAudio.js reads s.skid; off by default, the speaker button).
 import * as THREE from "three/webgpu";
-import { float, normalView, pow, abs, instancedBufferAttribute } from "three/tsl";
+import { float, normalView, pow, abs, instancedBufferAttribute, attribute, uniform, smoothstep, clamp, mix, color } from "three/tsl";
 
-const MARKS = 400, PUFFS = 48;
-/** a streak's frame on the ground from (ax, az) to (bx, bz): fills X (across), Y (the normal), Z (along, with its
- *  slope), P (the centre, 1.2 cm off the ground along the normal); returns the streak's length in 3D */
+/** the tunables */
+export const FX = {
+  marks: 512, puffs: 64,
+  step: 0.12,             // m between ribbon corners
+  lift: 0.012,            // m off the surface along its normal
+  crease: 0.006,          // m: a segment whose middle is further than this off the ground is split (<= 4 parts)
+  wHard: 0.055, wLoose: 0.09,
+  opacity: 0.55, fadeStart: 25, fadeEnd: 70, ringFade: 96,
+  // dust per kind of ground (0 none, 1 concrete, 2 dirt, 3 gravel): puffs a second sliding, peak opacity x, colour, size
+  dust: [null,
+    { rate: 4, peak: 0.4, col: 0xc4c4bf, r0: 0.08, r1: 0.05, life: 0.35 },
+    { rate: 26, peak: 1, col: 0xc2ab88, r0: 0.16, r1: 0.12, life: 0.55 },
+    { rate: 20, peak: 0.85, col: 0xb3a994, r0: 0.14, r1: 0.1, life: 0.5 }],
+  landMin: 1.3,           // m/s down at touch-down from which a landing throws dust
+  roostAcc: 1.0,          // m/s^2 forward from which pedalling hard throws roost
+};
+const off = (k) => typeof location !== "undefined" && new RegExp(`[?&]${k}=0(&|$)`).test(location.search);
+/** the switches (viewer/features.js rows bikedust / skids) */
+export const FX_SWITCH = { dust: !off("bikedust"), skids: !off("skids") };
+
+/** the plain fallback when the page gives no dustKind: the physics' surface under the rear (dirt / sand / roots / mud) */
+const kindOfSurf = (sf) => (sf === 2 || sf === 4 || sf === 5 || sf === 6 ? 2 : 0);
+
+/**
+ * a streak's frame on the ground from (ax, az) to (bx, bz) (round 3's flat streak; kept for the lab tools): fills X
+ * (across), Y (the normal), Z (along), P (the centre, 1.2 cm off along the normal); returns the length in 3D
+ */
 export function streakBasis(groundAt, ax, az, bx, bz, X, Y, Z, P) {
   const ay = groundAt(ax, az), by = groundAt(bx, bz), cx = (ax + bx) / 2, cz = (az + bz) / 2;
   Z.set(bx - ax, by - ay, bz - az); const L = Z.length(); Z.multiplyScalar(1 / (L || 1));
-  // across: the ground 6 cm either side of the centre, square to the streak in plan
   const hx = Z.z, hz = -Z.x, hl = Math.hypot(hx, hz) || 1, ux = hx / hl * 0.06, uz = hz / hl * 0.06;
   X.set(ux * 2, groundAt(cx + ux, cz + uz) - groundAt(cx - ux, cz - uz), uz * 2).normalize();
   Y.crossVectors(Z, X).normalize(); if (Y.y < 0) Y.negate();
@@ -27,97 +53,222 @@ export function streakBasis(groundAt, ax, az, bx, bz, X, Y, Z, P) {
   P.set(cx, (ay + by) / 2, cz).addScaledVector(Y, 0.012);
   return L;
 }
-export function createSkidFx(scene, groundAt) {
-  // ---- marks: a unit quad on the ground (x across, z along), one instance per streak
-  const mg = new THREE.PlaneGeometry(1, 1); mg.rotateX(-Math.PI / 2);
-  const mm = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  // (a colour per instance: rubber black on hard ground, a darker scrape on dirt)
-  // (the instance colour multiplies the material colour: three's InstanceNode)
-  const marks = new THREE.InstancedMesh(mg, mm, MARKS);
-  marks.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  marks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MARKS * 3), 3);
-  const hide = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (let i = 0; i < MARKS; i++) marks.setMatrixAt(i, hide);
-  marks.frustumCulled = false; marks.renderOrder = 2; marks.name = "skid-marks";
+
+/**
+ * createSkidFx(scene, groundAt, { dustKind(x, z) -> 0 none | 1 concrete | 2 dirt | 3 gravel })
+ * -> { S, marks, dust, alpha, update(s, dt), clear(), markAlpha(q), corner(x, z, out) }
+ */
+export function createSkidFx(scene, groundAt, opt = {}) {
+  const MARKS = FX.marks, PUFFS = FX.puffs, dustKind = opt.dustKind || null;
+  // ---------------------------------------------------------------- the marks: one ribbon geometry, 4 corners a quad
+  const pos = new Float32Array(MARKS * 12), mk = new Float32Array(MARKS * 16), idx = new Uint16Array(MARKS * 6);
+  for (let q = 0; q < MARKS; q++) {
+    const v = q * 4, o = q * 6;
+    idx[o] = v; idx[o + 1] = v + 2; idx[o + 2] = v + 1; idx[o + 3] = v + 1; idx[o + 4] = v + 2; idx[o + 5] = v + 3;
+    for (let k = 0; k < 4; k++) { const m = (v + k) * 4; mk[m] = -1e9; mk[m + 1] = -1e9; mk[m + 2] = 0; mk[m + 3] = k & 1 ? 1 : -1; }
+  }
+  const mg = new THREE.BufferGeometry();
+  const posA = new THREE.BufferAttribute(pos, 3), mkA = new THREE.BufferAttribute(mk, 4);
+  posA.setUsage(THREE.StaticDrawUsage); mkA.setUsage(THREE.StaticDrawUsage);
+  mg.setAttribute("position", posA); mg.setAttribute("mark", mkA); mg.setIndex(new THREE.BufferAttribute(idx, 1));
+  mg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  const uTime = uniform(0), uHead = uniform(0);
+  const mm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  {
+    const a = attribute("mark", "vec4"), age = uTime.sub(a.x), back = uHead.sub(a.y);
+    const fade = float(1).sub(smoothstep(FX.fadeStart, FX.fadeEnd, age));
+    const ring = clamp(float(MARKS).sub(back).div(FX.ringFade), 0, 1);
+    const edge = float(1).sub(smoothstep(0.55, 1.0, abs(a.w)));            // (a soft rim across the strip)
+    mm.colorNode = mix(color(0x141414), color(0x3b2c1e), a.z);
+    mm.opacityNode = float(FX.opacity).mul(fade).mul(ring).mul(edge.mul(0.6).add(0.4));
+  }
+  const marks = new THREE.Mesh(mg, mm);
+  marks.frustumCulled = false; marks.renderOrder = 2; marks.name = "skid-marks"; marks.castShadow = false; marks.receiveShadow = false;
   scene.add(marks);
-  // ---- dust: a low icosphere, lit, see-through
+  // ---------------------------------------------------------------- the dust: a low icosphere, lit, see-through
   const dg = new THREE.IcosahedronGeometry(1, 3);
-  // (round 3: a little emissive - dust scatters the sky: in a shadow a puff is a pale haze, not a dark disc)
+  // (a little emissive: dust scatters the sky; in a shadow a puff is a pale haze, not a dark disc)
   const dm = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 1, emissive: 0x3a3630 });
-  // (a soft puff: see-through at its rim, thicker at its middle - no hard silhouette; round 3: fainter (0.14 at its
-  // thickest), the rim falls off faster, and each puff fades in and out with its own opacity - a static instance
-  // attribute re-sent on the frames puffs live, 48 floats)
   const alpha = new THREE.InstancedBufferAttribute(new Float32Array(PUFFS), 1);
+  alpha.setUsage(THREE.StaticDrawUsage);
   dm.opacityNode = float(0.2).mul(pow(abs(normalView.z), float(2.8))).mul(instancedBufferAttribute(alpha));
   const dust = new THREE.InstancedMesh(dg, dm, PUFFS);
   dust.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   dust.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PUFFS * 3), 3);
+  dust.instanceColor.setUsage(THREE.StaticDrawUsage);
+  const hide = new THREE.Matrix4().makeScale(0, 0, 0);
   for (let i = 0; i < PUFFS; i++) dust.setMatrixAt(i, hide);
   dust.frustumCulled = false; dust.castShadow = false; dust.name = "skid-dust";
   scene.add(dust);
-  const P = Array.from({ length: PUFFS }, () => ({ t: 9, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.2 }));
+  // the puffs' state: flat typed lists (no object per puff)
+  const PT = new Float32Array(PUFFS).fill(9), PL = new Float32Array(PUFFS).fill(1), PR = new Float32Array(PUFFS), PK = new Float32Array(PUFFS);
+  const PX = new Float32Array(PUFFS), PY = new Float32Array(PUFFS), PZ = new Float32Array(PUFFS), VX = new Float32Array(PUFFS), VY = new Float32Array(PUFFS), VZ = new Float32Array(PUFFS);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Vp = new THREE.Vector3(), Vs = new THREE.Vector3(), C = new THREE.Color();
-  const BX = new THREE.Vector3(), BY = new THREE.Vector3(), BZ = new THREE.Vector3();
-  let mi = 0, pi = 0, last = null, acc = 0;
-  const S = { on: true, marks: 0, puffs: 0 };
+  // ---------------------------------------------------------------- state
+  const S = { on: true, dust: FX_SWITCH.dust, skids: FX_SWITCH.skids, marks: 0, puffs: 0, landBursts: 0, roost: 0, splits: 0, upMarks: 0, upDust: 0, frames: 0 };
+  // the ribbon's pen: has 0 up, 1 a start point only, 2 drawing (L / Rt: the last quad's end corners); the frame's dirty range
+  const R = { has: 0, lx: 0, lz: 0, h: 0, L: new Float64Array(3), Rt: new Float64Array(3), lo: -1, hi: -1, wrapLo: -1, wrapHi: -1 };
+  let head = 0, seq = 0, T = 0, pi = 0, acc = 0, prevAir = false, prevVy = 0, prevV = 0, prevOk = false;
+  /** a corner on the surface: (x, z), its ground height + lift along the ground's normal there -> out[0..2] */
+  const corner = (x, z, out) => {
+    const e = 0.03, h = groundAt(x, z), gx = (groundAt(x + e, z) - groundAt(x - e, z)) / (2 * e), gz = (groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e);
+    const inv = 1 / Math.sqrt(1 + gx * gx + gz * gz);
+    out[0] = x - gx * inv * FX.lift; out[1] = h + FX.lift * inv; out[2] = z - gz * inv * FX.lift;
+    return out;
+  };
+  const C0 = new Float64Array(3), C1 = new Float64Array(3);
+  const markRange = (q) => {
+    if (R.lo < 0) { R.lo = q; R.hi = q; }
+    else if (q === R.hi + 1) R.hi = q;
+    else { R.wrapLo = R.lo; R.wrapHi = R.hi; R.lo = q; R.hi = q; }        // (the ring wrapped this frame: two ranges)
+  };
+  /** lay one quad from the previous end corners to the corners at (x, z) */
+  function lay(x, z, w, shade) {
+    const dx = x - R.lx, dz = z - R.lz, L = Math.sqrt(dx * dx + dz * dz) || 1, ax = dz / L * w * 0.5, az = -dx / L * w * 0.5;
+    if (R.has === 1) { corner(R.lx + ax, R.lz + az, R.L); corner(R.lx - ax, R.lz - az, R.Rt); }    // (a streak's first quad)
+    corner(x + ax, z + az, C0); corner(x - ax, z - az, C1);
+    const q = head, p = q * 12, m = q * 16;
+    pos[p] = R.L[0]; pos[p + 1] = R.L[1]; pos[p + 2] = R.L[2];
+    pos[p + 3] = R.Rt[0]; pos[p + 4] = R.Rt[1]; pos[p + 5] = R.Rt[2];
+    pos[p + 6] = C0[0]; pos[p + 7] = C0[1]; pos[p + 8] = C0[2];
+    pos[p + 9] = C1[0]; pos[p + 10] = C1[1]; pos[p + 11] = C1[2];
+    for (let k = 0; k < 4; k++) { mk[m + k * 4] = T; mk[m + k * 4 + 1] = seq; mk[m + k * 4 + 2] = shade; }
+    R.L[0] = C0[0]; R.L[1] = C0[1]; R.L[2] = C0[2]; R.Rt[0] = C1[0]; R.Rt[1] = C1[1]; R.Rt[2] = C1[2];
+    R.lx = x; R.lz = z; R.has = 2;
+    markRange(q);
+    head = (head + 1) % MARKS; seq++; S.marks++;
+  }
+  // the span laid since the last upload: three uploads updateRanges and clears them at the next render, so while ranges are
+  // still pending (several updates between renders) the new quads extend the span instead of replacing it
+  let pS = -1, pN = 0;
+  function flushMarks() {
+    if (R.lo < 0) return;
+    const s0 = R.wrapLo >= 0 ? R.wrapLo : R.lo, n = (R.hi - R.lo + 1) + (R.wrapLo >= 0 ? R.wrapHi - R.wrapLo + 1 : 0);
+    if (pS < 0 || posA.updateRanges.length === 0) { pS = s0; pN = n; } else pN = Math.min(MARKS, pN + n);
+    S.upMarks += n * 112;
+    posA.clearUpdateRanges(); mkA.clearUpdateRanges();
+    if (pN >= MARKS) { posA.addUpdateRange(0, MARKS * 12); mkA.addUpdateRange(0, MARKS * 16); }
+    else {
+      const n1 = Math.min(pN, MARKS - pS), n2 = pN - n1;
+      posA.addUpdateRange(pS * 12, n1 * 12); mkA.addUpdateRange(pS * 16, n1 * 16);
+      if (n2 > 0) { posA.addUpdateRange(0, n2 * 12); mkA.addUpdateRange(0, n2 * 16); }
+    }
+    posA.needsUpdate = true; mkA.needsUpdate = true;
+    R.lo = -1; R.hi = -1; R.wrapLo = -1; R.wrapHi = -1;
+  }
+  /** a puff of kind k at (x, y, z) moving (vx, vy, vz), its size x sc, its life x lf */
+  function puff(k, x, y, z, vx, vy, vz, sc, lf) {
+    const D = FX.dust[k], i = pi; pi = (pi + 1) % PUFFS;
+    PT[i] = 0; PL[i] = D.life * lf * (0.8 + Math.random() * 0.5); PK[i] = D.peak;
+    PX[i] = x; PY[i] = y; PZ[i] = z; VX[i] = vx; VY[i] = vy; VZ[i] = vz;
+    PR[i] = (D.r0 + Math.random() * D.r1) * sc;
+    C.set(D.col); dust.instanceColor.setXYZ(i, C.r, C.g, C.b);
+    dust.instanceColor.needsUpdate = true;
+    S.puffs++;
+  }
+  const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   return {
-    S, marks, dust, alpha,
+    S, FX, marks, dust, alpha, uTime, uHead, pos, mk, posA, mkA, puffLife: PT, puffEnd: PL,
+    get head() { return head; }, get seq() { return seq; }, get time() { return T; },
+    /** the shader's opacity of quad q now, before the rim (its CPU twin, for the tests) */
+    markAlpha(q) {
+      const a = mk[q * 16], back = seq - mk[q * 16 + 1];
+      return FX.opacity * (1 - sm(FX.fadeStart, FX.fadeEnd, T - a)) * Math.min(1, Math.max(0, (MARKS - back) / FX.ringFade));
+    },
+    corner,
     update(s, dt) {
-      if (!S.on) return;
-      // ---- marks: behind the locked rear wheel, every 12 cm
-      const rx = s.wheelPos[2], rz = s.wheelPos[3], down = s.contact[1] && s.skid && !s.crashed;
-      const loose = s.surf[1] >= 2;
-      if (down) {
-        if (last) {
-          const dx = rx - last.x, dz = rz - last.z, L = Math.hypot(dx, dz);
+      S.frames++;
+      T += dt; uTime.value = T;
+      if (!S.on) { prevOk = false; R.has = 0; return; }
+      const rx = s.wheelPos[2], rz = s.wheelPos[3], rear = s.contact[1] && !s.crashed;
+      const kind = dustKind ? dustKind(rx, rz) : kindOfSurf(s.surf[1]);
+      const loose = kind >= 2;
+      const down = rear && s.skid;
+      // ---- marks: behind the locked rear wheel
+      if (S.skids && down) {
+        if (R.has) {
+          const dx = rx - R.lx, dz = rz - R.lz, L = Math.sqrt(dx * dx + dz * dz);
           // (a jump of more than 1 m in a frame is a reset / a spot change, not a slide: start the streak over)
-          if (L > 1) last = { x: rx, z: rz };
-          else if (L > 0.12) {
-            // (round 3: in the ground's plane - on a ramp, a roller, the hill - not flat)
-            const L3 = streakBasis(groundAt, last.x, last.z, rx, rz, BX, BY, BZ, Vp), w = loose ? 0.09 : 0.055;
-            M.makeBasis(BX.multiplyScalar(w), BY, BZ.multiplyScalar(L3 + 0.03)).setPosition(Vp);
-            marks.setMatrixAt(mi, M);
-            C.set(loose ? 0x3b2c1e : 0x141414); marks.instanceColor.setXYZ(mi, C.r, C.g, C.b);
-            // (the whole small buffer re-sent on the frames a streak is laid: 25 kB; a range upload left the first
-            // streaks unseen on screen)
-            marks.instanceMatrix.needsUpdate = true; marks.instanceColor.needsUpdate = true;
-            mi = (mi + 1) % MARKS; S.marks++;
-            last = { x: rx, z: rz };
+          if (L > 1) { R.has = 1; R.lx = rx; R.lz = rz; R.h = groundAt(rx, rz); }
+          else if (L > 0.04) {
+            const mx = (R.lx + rx) / 2, mz = (R.lz + rz) / 2, dev = Math.abs(groundAt(mx, mz) - (groundAt(R.lx, R.lz) + groundAt(rx, rz)) / 2);
+            let n = L > FX.step ? Math.ceil(L / FX.step) : 0;
+            if (dev > FX.crease) { n = Math.max(n, Math.min(4, Math.ceil(dev / FX.crease) + 1)); S.splits++; }
+            if (n > 0) {
+              const x0 = R.lx, z0 = R.lz, w = loose ? FX.wLoose : FX.wHard, shade = loose || s.surf[1] === 3 ? 1 : 0;
+              for (let k = 1; k <= n; k++) {
+                const x = x0 + dx * k / n, z = z0 + dz * k / n, h = groundAt(x, z);
+                // (a STEP in the surface - a solid's 2 cm toe plate, a kerb: the ground jumps more than a slope would - breaks
+                // the ribbon: a quad across it would be buried at its foot; the next quad starts on the far side)
+                if (Math.abs(h - R.h) > 0.008 + 1.2 * L / n) { R.has = 1; R.lx = x; R.lz = z; }
+                else lay(x, z, w, shade);
+                R.h = h;
+              }
+            }
           }
-        } else last = { x: rx, z: rz };
-      } else last = null;
-      // ---- dust: thrown while sliding (more on loose ground, with the speed)
-      const v = Math.hypot(s.vx, s.vz);
-      if (down && v > 1.5) {
-        acc += dt * (loose ? 26 : 9) * Math.min(1.5, v / 5);
-        while (acc >= 1) {
-          acc -= 1;
-          const p = P[pi]; pi = (pi + 1) % PUFFS;
-          p.t = 0; p.life = loose ? 0.5 + Math.random() * 0.3 : 0.3 + Math.random() * 0.2;
-          p.x = rx + (Math.random() - 0.5) * 0.2; p.z = rz + (Math.random() - 0.5) * 0.2; p.y = groundAt(rx, rz) + 0.1;
-          p.vx = -s.vx * 0.15 + (Math.random() - 0.5) * 0.8 + s.slip * Math.cos(s.heading) * 0.2; p.vz = -s.vz * 0.15 + (Math.random() - 0.5) * 0.8 - s.slip * Math.sin(s.heading) * 0.2; p.vy = 0.4 + Math.random() * 0.5;
-          p.r = loose ? 0.16 + Math.random() * 0.12 : 0.1 + Math.random() * 0.06;
-          C.set(loose ? 0xc2ab88 : 0xc9c9c4); dust.instanceColor.setXYZ(P.indexOf(p), C.r, C.g, C.b);
-          dust.instanceColor.needsUpdate = true;
-          S.puffs++;
+        } else { R.has = 1; R.lx = rx; R.lz = rz; R.h = groundAt(rx, rz); }
+      } else R.has = 0;
+      flushMarks();
+      uHead.value = seq;
+      // ---- dust
+      const v = Math.hypot(s.vx, s.vz), fx = Math.sin(s.heading), fz = Math.cos(s.heading), vF = s.vx * fx + s.vz * fz;
+      if (S.dust && kind > 0) {
+        const D = FX.dust[kind], gy = groundAt(rx, rz);
+        // (1) sliding
+        if (down && v > 1.5) {
+          acc += dt * D.rate * Math.min(1.5, v / 5);
+          while (acc >= 1) {
+            acc -= 1;
+            puff(kind, rx + (Math.random() - 0.5) * 0.2, gy + 0.1, rz + (Math.random() - 0.5) * 0.2,
+              -s.vx * 0.15 + (Math.random() - 0.5) * 0.8 + s.slip * fz * 0.2, 0.4 + Math.random() * 0.5, -s.vz * 0.15 + (Math.random() - 0.5) * 0.8 - s.slip * fx * 0.2, 1, 1);
+          }
+        }
+        // (2) a landing: a burst at both wheels with the impact (concrete: a third, faint)
+        if (prevOk && prevAir && !s.air && (s.contact[0] || s.contact[1])) {
+          const imp = -prevVy;
+          if (imp > FX.landMin) {
+            const n = Math.round(Math.min(10, Math.max(2, (imp - 1) * 3)) * (kind === 1 ? 0.3 : 1));
+            S.landBursts++;
+            for (let j = 0; j < n; j++) {
+              const wi = j & 1, wx = s.wheelPos[wi * 2], wz = s.wheelPos[wi * 2 + 1], a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 0.9 * Math.min(1.5, imp / 3);
+              puff(kind, wx + Math.cos(a) * 0.15, groundAt(wx, wz) + 0.08, wz + Math.sin(a) * 0.15, Math.cos(a) * sp + s.vx * 0.2, 0.25 + Math.random() * 0.4, Math.sin(a) * sp + s.vz * 0.2, 1.25, 1.5);
+            }
+          }
+        }
+        // (3) pedalling hard (a sprint off the line on dirt): roost thrown back off the rear tyre
+        if (prevOk && rear && !s.skid && s.pedalling > 0.5 && vF > 0.3 && vF < 7) {
+          const a = (vF - prevV) / Math.max(1e-4, dt);
+          if (a > FX.roostAcc) {
+            acc += dt * D.rate * 0.4 * Math.min(1, a / 2.5);
+            while (acc >= 1) {
+              acc -= 1; S.roost++;
+              puff(kind, rx - fx * 0.15 + (Math.random() - 0.5) * 0.15, gy + 0.08, rz - fz * 0.15 + (Math.random() - 0.5) * 0.15,
+                -fx * (0.9 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.4, 0.35 + Math.random() * 0.45, -fz * (0.9 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.4, 0.8, 0.8);
+            }
+          }
         }
       }
+      prevAir = s.air; prevVy = s.vy; prevV = vF; prevOk = true;
+      // ---- the puffs: grow, rise, slow, fade in over 12 % of their life and out over the rest
       let any = false;
+      const drag = Math.exp(-2.5 * dt);
       for (let i = 0; i < PUFFS; i++) {
-        const p = P[i];
-        if (p.t >= p.life) { if (alpha.array[i] !== 0) { alpha.array[i] = 0; any = true; } continue; }
-        p.t += dt; any = true;
-        const k = p.t / p.life, drag = Math.exp(-2.5 * dt);
-        p.vx *= drag; p.vz *= drag; p.vy = p.vy * drag + 0.15 * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-        const r = p.t >= p.life ? 0 : p.r * (0.7 + 1.6 * k);
-        // (in over the first 12 %, out over the rest: a puff never pops in or out)
-        alpha.array[i] = p.t >= p.life ? 0 : Math.min(1, k / 0.12) * Math.pow(1 - Math.min(1, k), 1.5);
-        M.compose(Vp.set(p.x, p.y, p.z), Q.identity(), Vs.set(r, r * 0.75, r));
+        if (PT[i] >= PL[i]) { if (alpha.array[i] !== 0) { alpha.array[i] = 0; dust.setMatrixAt(i, hide); any = true; } continue; }
+        PT[i] += dt; any = true;
+        const k = Math.min(1, PT[i] / PL[i]);
+        VX[i] *= drag; VZ[i] *= drag; VY[i] = VY[i] * drag + 0.15 * dt;
+        PX[i] += VX[i] * dt; PY[i] += VY[i] * dt; PZ[i] += VZ[i] * dt;
+        const dead = PT[i] >= PL[i], r = dead ? 0 : PR[i] * (0.7 + 1.6 * k);
+        alpha.array[i] = dead ? 0 : PK[i] * Math.min(1, k / 0.12) * Math.pow(1 - k, 1.5);
+        M.compose(Vp.set(PX[i], PY[i], PZ[i]), Q.identity(), Vs.set(r, r * 0.75, r));
         dust.setMatrixAt(i, M);
       }
-      if (any) { dust.instanceMatrix.needsUpdate = true; alpha.needsUpdate = true; }
+      if (any) { dust.instanceMatrix.needsUpdate = true; alpha.needsUpdate = true; S.upDust += PUFFS * 68; }
     },
-    clear() { for (let i = 0; i < MARKS; i++) marks.setMatrixAt(i, hide); marks.instanceMatrix.needsUpdate = true; },
+    clear() {
+      for (let i = 0; i < MARKS * 4; i++) { mk[i * 4] = -1e9; mk[i * 4 + 1] = -1e9; }
+      posA.clearUpdateRanges(); mkA.clearUpdateRanges(); mkA.needsUpdate = true;
+      R.has = 0; pS = -1; pN = 0;
+    },
   };
 }

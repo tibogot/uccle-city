@@ -14,6 +14,9 @@
 //   - THE DRIFT: in a skid the steer asks a slide angle (driftAngle at full lock: a tap a small slide, held the full one), let go
 //     and the bike straightens; a clean exit after driftMinT of sliding gives driftBoost
 //   - THE HOP on ramps: a charged release (preload > chargedPop) pops on a back slope too (not a pump)
+// (claude/bikepolish, rule bike-ramp-hop) THE RAMP HOP: Space released on a ramp's face pops AT THE LIP (rampPop, timed:
+// full within rampSweet of the lip, less early / late) instead of the flat hop's full impulse on top of the ramp's throw
+// (+1.6 m: a rocket); ?ramphop=old keeps the flat pop on ramps
 import { BIKE, BIKE_FLOW } from "./bikePhysics.js";
 
 export const FEEL = {
@@ -27,8 +30,12 @@ export const FEEL = {
     transGain: 2.0, flatLoss: 0.12, flatH: 0.5, flatWobble: 0.45, chargedPop: 0.35,
     pumpPush: 7, pumpFace: 0.35, pumpVmax: 9,
     driftAngle: 0.8, driftLean: 0, driftBoost: 1.3, driftMinT: 0.45,
+    // claude/bikepolish (BIKE_FLOW)
+    rampHop: 1,
   },
 };
+// ?ramphop=old (viewer/features.js): the flat pop on ramps too, as before claude/bikepolish
+if (typeof location !== "undefined" && /[?&]ramphop=old(&|$)/.test(location.search)) FEEL.new.rampHop = 0;
 const isFlow = (k) => k in BIKE_FLOW;
 const OLD = Object.fromEntries(Object.keys(FEEL.new).map((k) => [k, isFlow(k) ? BIKE_FLOW[k] : BIKE[k]]));
 FEEL.old = OLD;
