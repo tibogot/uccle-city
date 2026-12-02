@@ -25,6 +25,8 @@ export const BUSH_OLD = typeof location !== "undefined" && /[?&]bushes=old(&|$)/
 /** the shrub types drawn as bushes (kind = index + 1; kind 0 = a tree in the shared pool) */
 export const BUSH_KINDS = ["box_ball", "laurel", "rhododendron", "hydrangea", "rose", "lavender"];
 export const BUSH_SEED = 7001;
+/** ?bushtop=old: the top clump as before claude/bushblob (no neck: on the tall shapes a ball floating over the bush) */
+export const BUSH_TOP_OLD = (typeof location !== "undefined" && /[?&]bushtop=old(&|$)/.test(location.search)) || (typeof process !== "undefined" && process.env?.BUSH_TOP_OLD === "1");
 /** no LOD dither / fade may start nearer than this (m, the gate's near range) */
 export const BUSH_NEAR = 30;
 /** the far end (m) per instance: base x (0.8 + 0.25 x min(2, height)), clamped to [END_MIN, END_MAX]; faded over its last 20 % */
@@ -33,7 +35,7 @@ export const BUSH_END_MIN = 50, BUSH_END_MAX = 95, BUSH_END_BAND = 0.2;
 /** sun shadows cast to `end`, dithered out over `band` (m, the view camera) */
 export const BUSH_SHADOW = { end: 32, band: 8 };
 /** triangle budget per bush and LOD (the gate; the clipped shapes' dense crowns are the most) */
-export const BUSH_TRIS = [260, 130];
+export const BUSH_TRIS = [280, 140];   // (claude/bushblob: + the top's neck clump, rule bush-top-attached)
 /** the sunlit tips: the bushes' light through the leaves and fill (emissive) x this (the trees' x 1: the bushes' tips
  *  read yellow-white next to the tree crowns at full strength) */
 export const BUSH_GLOW = 0.55;
@@ -122,12 +124,28 @@ export function bushShape(r, lod, seed) {
     }
   }
   if (S.top) clumps.push({ c: V((r() - 0.5) * 0.1 * S.w, h - cr * 0.95, (r() - 0.5) * 0.1 * S.w), r: cr * (0.95 + r() * 0.2) });
-  clumps.push({ c: V(0, h * 0.42, 0), r: Math.min(h * 0.45, R * 0.6) });           // the core (fills the middle)
+  const core = { c: V(0, h * 0.42, 0), r: Math.min(h * 0.45, R * 0.6) };           // the core (fills the middle)
+  if (S.top && !BUSH_TOP_OLD) clumps.push(...topNeck(clumps[clumps.length - 1], core, cr));
+  clumps.push(core);
   return {
     crown: V(0, h * 0.48, 0), rad: V(R, h * 0.5, R), clumps,
     cards: S.cards, cardScale: S.cardScale, trunk: emptyTrunk,
     aoOverhead: S.clipped ? 0.78 : 0.85, aoFloor: S.aoFloor ?? 0.28, crownNormal: S.clipped ? 0.6 : 0.45,
   };
+}
+
+/** (claude/bushblob, rule bush-top-attached) the clumps that join a top clump to the core: on the axis between them,
+ *  spaced so each overlaps the next by more than half its radius (no random draw: the other clumps keep their cards).
+ *  At least one, also where the top sits in the core: the core's few random cards can leave the top's cards (which
+ *  lean up, out of the crown) without a touching card under them (the low shape, seen from above). */
+function topNeck(top, core, cr) {
+  const d = top.c.distanceTo(core.c);
+  const n = Math.max(1, Math.ceil(d / (0.75 * cr)) - 1), out = [];
+  for (let i = 1; i <= n; i++) {
+    const t = i / (n + 1);
+    out.push({ c: core.c.clone().lerp(top.c, t), r: (core.r + (top.r - core.r) * t) * 0.85 });
+  }
+  return out;
 }
 
 /** a built bush's extent from its leaf cards (centre +- 0.7 x the half size: the mask's round cluster): { top, foot,
