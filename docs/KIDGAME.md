@@ -27,6 +27,7 @@ Real places, FICTIONAL people: no real family, house or resident is marked or na
 
 ## First milestone: one playable summer afternoon
 1. The kid walks and rides a bike: very good feel on streets, hills and forest paths (a bike lab first, own UI, no lil-gui).
+   The bike lab (2026-12-02, claude/biketricks, docs/BIKE.md round 6): four air tricks (tailwhip, barspin, no-hander, tabletop) with a score HUD, and three light challenges (the street line, the dirt line, 60 s trick attack: start gates, a timer, best times). The challenges are the template for the game's "race down the Kauwberg" later.
 2. One friend calls; you meet at the Kauwberg, race down, find one strange thing.
 3. Get home before dark: the day ends.
 Later (owner 2026-11-18): the kid's ROOM as an interior (the day starts there; 90s posters, landline in the hall, bike in the garden shed). Then: the Kauwberg made for bikes (bumps, roots, sand quarries, ground detail at bike height), the bike park, more friends and days.

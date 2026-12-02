@@ -30,6 +30,7 @@ export const SOUND = {
   thud: 0.9,           // landings, crashes
   knock: 0.7,          // a tyre into a kerb face (a block, a rear bonk, a kerb catch)
   clank: 0.6,          // pegs onto an edge
+  trick: 0.4,          // (claude/biketricks) an air trick's whoosh (the frame / the bars swung) and the catch's click
 };
 export const SOUND_RANGES = Object.fromEntries(Object.keys(SOUND).map((k) => [k, k === "teeth" ? [12, 120, 1] : k === "rollV" ? [2, 15, 0.5] : [0, 1.5, 0.01]]));
 
@@ -54,12 +55,12 @@ export function createSoundParams() {
   return {
     roll: new Float32Array(6), rollRate: new Float32Array(6), tickRate: 0, tickGain: 0, chain: 0, chainRate: 1,
     skid: 0, skidF: 2000, scrape: new Float32Array(3), scrapeRate: 1,
-    land: 0, landGain: 0, knock: 0, clank: -1, clankGain: 0, crash: 0,
+    land: 0, landGain: 0, knock: 0, clank: -1, clankGain: 0, crash: 0, whoosh: 0, catchGain: 0,
   };
 }
 /** the counters the events are found from (allocated once; sync() it to the state when the sound is switched on) */
-export function createSoundMem(s) { const m = { ref: null, landings: 0, blocked: 0, bonks: 0, catches: 0, grinds: 0, crashes: 0 }; if (s) syncSoundMem(m, s); return m; }
-export function syncSoundMem(m, s) { m.ref = s; m.landings = s.landings; m.blocked = s.blocked; m.bonks = s.bonks; m.catches = s.catches || 0; m.grinds = s.grinds || 0; m.crashes = s.crashes; }
+export function createSoundMem(s) { const m = { ref: null, landings: 0, blocked: 0, bonks: 0, catches: 0, grinds: 0, crashes: 0, tStarts: 0, tCatches: 0 }; if (s) syncSoundMem(m, s); return m; }
+export function syncSoundMem(m, s) { m.ref = s; m.landings = s.landings; m.blocked = s.blocked; m.bonks = s.bonks; m.catches = s.catches || 0; m.grinds = s.grinds || 0; m.crashes = s.crashes; m.tStarts = s.flow?.k?.starts || 0; m.tCatches = s.flow?.k?.catches || 0; }
 
 /**
  * PURE: the bike state s (bikePhysics) -> out (createSoundParams). mem holds the counters seen last time.
@@ -92,7 +93,7 @@ export function soundParams(s, B, mem, out, S = SOUND) {
   if (grinding) out.scrape[mat] = S.scrape * Math.pow(clamp((s.grindV || 0) / 4, 0, 1), 0.7);
   out.scrapeRate = clamp(0.6 + (s.grindV || 0) / 5, 0.5, 2);
   // ---- events (once each; a new state object (the lab's reset / a spot) is synced first: its counters are not events)
-  out.land = LAND.none; out.landGain = 0; out.knock = 0; out.clank = -1; out.clankGain = 0; out.crash = 0;
+  out.land = LAND.none; out.landGain = 0; out.knock = 0; out.clank = -1; out.clankGain = 0; out.crash = 0; out.whoosh = 0; out.catchGain = 0;
   if (mem.ref !== s) syncSoundMem(mem, s);
   if (s.landings !== mem.landings) {
     const L = s.lastLanding, band = L ? L.band : "clean";
@@ -103,6 +104,10 @@ export function soundParams(s, B, mem, out, S = SOUND) {
   if (knocks > 0) out.knock = S.knock * clamp(v / 5, 0.3, 1);
   if ((s.grinds || 0) !== mem.grinds) { out.clank = mat; out.clankGain = S.clank * clamp(0.5 + Math.abs(s.vy || 0) / 3 + v / 10, 0.4, 1); }
   if (s.crashes !== mem.crashes && out.land !== LAND.bail) out.crash = S.thud * clamp(v / 6, 0.4, 1);
+  // (claude/biketricks) the air tricks: a whoosh as one starts, a click as the hands / feet catch the bike again
+  const tk = s.flow?.k;
+  if (tk && tk.starts !== mem.tStarts) out.whoosh = S.trick;
+  if (tk && tk.catches !== mem.tCatches && !s.crashed) out.catchGain = S.trick * 0.8;
   syncSoundMem(mem, s);
   return out;
 }
@@ -204,6 +209,13 @@ export const RECIPES = {
   clankMetal: { seconds: 0.6, opts: { peak: 0.8 }, fill([d], sr) { modal(d, sr, 0, [[1930, 0.35, 1], [3310, 0.25, 0.7], [5170, 0.15, 0.5], [210, 0.06, 0.6]], 1, false); } },
   clankStone: { seconds: 0.25, opts: { peak: 0.8 }, fill([d], sr, rand) { modal(d, sr, 0, [[900, 0.03, 1], [2300, 0.015, 0.6], [180, 0.05, 0.5]], 1, false); grains(d, sr, rand, 300, 0.08, 2000, 6000, 0.003, 0.3); } },
   clankWood: { seconds: 0.25, opts: { peak: 0.8 }, fill([d], sr) { modal(d, sr, 0, [[420, 0.06, 1], [1150, 0.025, 0.5], [160, 0.05, 0.6]], 1, false); } },
+  // (claude/biketricks; appended: the recipes before keep their seeds) the trick's whoosh: air past the spinning frame,
+  // a band of noise swept up and back down; the catch: the grips / the pedals taken again, a soft rubber + metal tick
+  whoosh: { seconds: 0.5, opts: { peak: 0.7 }, fill([d], sr, rand) {
+    const bp = new Biquad("bandpass", 600, 1.2, sr), n = d.length;
+    for (let i = 0; i < n; i++) { const u = i / n, env = Math.sin(Math.PI * u) ** 2; bp.set("bandpass", 500 + 1800 * Math.sin(Math.PI * u), 1.2, sr); d[i] = bp.run(rand() * 2 - 1) * env; }
+  } },
+  trickCatch: { seconds: 0.18, opts: { peak: 0.6 }, fill([d], sr) { modal(d, sr, 0, [[240, 0.03, 1], [1900, 0.008, 0.35], [3600, 0.004, 0.2]], 1, false); } },
 };
 /** bake one recipe (its seed from its place in RECIPES: the same buffer however it is baked) */
 export function bakeOne(ctx, name, seed = 7) {
@@ -310,5 +322,7 @@ export class BikeSound {
     if (p.crash) this.fire(this.buf.bail, p.crash, 0.9);
     if (p.knock) this.fire(this.buf.knock, p.knock);
     if (p.clank >= 0) this.fire(this.buf[CLANK_NAMES[p.clank]], p.clankGain);
+    if (p.whoosh > 0) this.fire(this.buf.whoosh, p.whoosh);
+    if (p.catchGain > 0) this.fire(this.buf.trickCatch, p.catchGain);
   }
 }

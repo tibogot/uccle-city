@@ -9,7 +9,7 @@
 // Toggle: ? or H, a click on the pill, Esc closes. Open / closed remembered (localStorage, wrapped).
 import { KEYS, PAD, CONTROLS, remapKey, resetKeys, saveKeys, loadKeys } from "../viewer/bike/bikeInput.js";
 
-const OPEN_KEY = "bikeMenu.open.v1", SEEN_KEY = "bikeMenu.seen.v1", FOLD_KEY = "bikeMenu.fold.v1";
+const OPEN_KEY = "bikeMenu.open.v1", SEEN_KEY = "bikeMenu.seen.v2", FOLD_KEY = "bikeMenu.fold.v1";
 const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked: defaults */ } } };
 const CSS = `
 .bkm, .bkpill { --g-bg: rgba(18, 22, 28, .78); --g-fg: #f2f4f7; --g-muted: #b4bec9; --g-line: rgba(255,255,255,.12); --g-accent: #f2c12e;
@@ -85,6 +85,12 @@ export const grindHelpText = () => {
   return `${c("left")} / ${c("right")}: keep the balance · hold ${c("leanFwd")} feeble · ${c("leanBack")} smith · ${c("hop")}: pop`;
 };
 
+/** (claude/biketricks) the air tricks' hint (the trick HUD's tip, the challenges card), the same lookup */
+export const trickHelpText = () => {
+  const c = (a) => capOf(KEYS[a][0]);
+  return `in the air: ${c("trick")} tailwhip · ${c("barspin")} barspin · hold ${c("nohand")} no-hander · hold ${c("table")} tabletop · ${c("spin")} 180`;
+};
+
 /** mount the menu: { setOpen, isOpen, el, pill, render }. opts.onOpen(open) */
 export function mountControls({ onOpen = null } = {}) {
   loadKeys();
@@ -113,7 +119,7 @@ export function mountControls({ onOpen = null } = {}) {
       <button type="button" class="x" aria-label="close the controls menu" title="close (Esc)">×</button></header>
       <div class="body">${CONTROLS.map((g, gi) => `<details ${(S.fold[g.group] ?? !g.advanced) ? "open" : ""} data-g="${g.group}"><summary>${g.group}${g.rows.some((r) => r.isNew) && !S.seen ? ` <span class="dot" aria-label="new"></span>` : ""}<span class="chev">›</span></summary>
         ${g.rows.map((r, ri) => `<div class="row"><button type="button" class="keys${S.listen === `${gi}.${ri}` ? " listen" : ""}" data-r="${gi}.${ri}" ${r.keys && !r.combo && !S.pad ? `aria-label="change the key for: ${r.label}" title="click, then press a key"` : "disabled"}>${S.listen === `${gi}.${ri}` ? "press a key…" : rowKeys(r)}</button>
-          <div><div class="lbl">${r.label} ${newDot(r)}</div>${r.detail ? `<div class="det">${r.detail.replace(/\{(\w+)\}/g, (_, k) => (KEYS[k] ? capOf(KEYS[k][0]) : k))}</div>` : ""}</div></div>`).join("")}</details>`).join("")}</div>
+          <div><div class="lbl">${r.label} ${newDot(r)}</div>${r.detail ? `<div class="det">${r.detail.replace(/\{(\w+)\}/g, (_, k) => (KEYS[k] ? capOf(KEYS[k][0]) : /^(Key|Digit)/.test(k) ? capOf(k) : k))}</div>` : ""}</div></div>`).join("")}</details>`).join("")}</div>
       <footer><span class="msg${S.warn ? " warn" : ""}" role="status" aria-live="polite">${S.msg || (S.pad ? "Standard gamepad mapping." : "Click a key to change it.")}</span><button type="button" class="reset">Reset keys</button></footer>`;
     pill.innerHTML = `<span class="q">?</span>Controls${!S.seen ? ` <span class="dot" aria-label="new controls"></span>` : ""}`;
     pill.setAttribute("aria-expanded", String(S.open));

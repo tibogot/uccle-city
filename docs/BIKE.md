@@ -75,7 +75,8 @@ Kid numbers (a ~11 year old, 40 kg + an 11 kg BMX): flat 25 km/h seated, 30.6 km
 | lean forward / back (manual, nose, air pitch) | Z / X (or I / K) | left stick Y |
 | crouch + hop (back slope: a tap pumps, a charged release still pops: round 3) | Space hold / release | A |
 | pump (round 3, feel new: press on the back side of a roller / berm, let go on the face; one press = a 0.6 s stroke) | C | B |
-| trick (air) | F | X |
+| air tricks (claude/biketricks, rule bike-tricks-air; in the air only, a press just before the hop waits for it): tailwhip / barspin / no-hander (held) / tabletop (held); steer left while pressing = the other way round | F / J / U held / L held | X / D-pad left / D-pad up / D-pad down |
+| the lab's challenges (street line, dirt line, trick attack) / restart a run | M / R | - / Back |
 | the 180 (claude/bikegrind: in the air, or just before the hop; lands fakie, then he turns round) | T, or a double tap of A / D (Left / Right) within 0.28 s | L3 |
 | on a grind: keep the balance / feeble / smith / pop off (claude/bikegrind) | A / D (press against the needle) / Z held / X held / Space | stick X / stick up / stick down / A |
 | the controls menu (claude/bikegrind; replaces the old card: F1 dropped, Chrome takes it) | H or ?; Esc closes | - |
@@ -625,7 +626,8 @@ on its face (the ledge rule) instead of a drop; the casual rider does not yet ri
 - One rigid body: no separate rider mass (pumping and the manual are helped: `pumpGain`, `manualAssist`).
 - No camber force (a cross slope does not push the bike sideways), no tyre pinch, no wheel-radius rounding of edges
   (small steps are rolled by the spring, not by the wheel's geometry).
-- The trick is a placeholder (a tabletop while held).
+- The trick is a placeholder (a tabletop while held). (Done 2026-12-02, claude/biketricks: four air tricks; the
+  placeholder kept as ?tricks=old.)
 - A heightfield face hit sideways at a lip can stall the bike for a moment (the ledge rule backs it out).
 
 ## Browser turn: what to try for feel (checklist)
@@ -721,3 +723,34 @@ dormers with windows (bikeSpotMeshes.js houseDetails: closed boxes sunk into the
   light text 12.2:1, muted 5.2:1, headings 5.8:1; keycaps 12-18:1.
 - **The WebGPU error at load** (MeshPhysicalNodeMaterial_111 = the kid's camera-fade twin): the kid's Nearest 1x1
   placeholders (unfilterable in r187: one binding) were replaced by filterable KTX2s (two): Linear placeholders now.
+
+### Round 6: air tricks, timed lines (2026-12-02, claude/biketricks, rule bike-tricks-air, gate rows `biketricks` + `kida`)
+Owner 2026-12-02: finish the bike lab before the bike goes into the city - BMX tricks and timed lines.
+- **The tricks** (viewer/bike/bikeTricks.js TRICKS, the lab's "Bike: air tricks" folder; state s.flow.k; ?tricks=old the
+  placeholder): F = TAILWHIP (0.7 s: the feet leave the pedals, the frame turns once round the steering axis under him,
+  the feet back on), J = BARSPIN (0.44 s: the hands let go, the bars turn once round the Steer node, the hands re-catch
+  the grips), U held = NO-HANDER (the hands off the grips, the arms out, back on as it is let go), L held = TABLETOP (the
+  bike laid flat beside him, 1.0 rad, turned 0.22 rad; his pelvis rolls with it and the feet stay on the pedals). Only
+  in the air (past minAir 0.03 s); a press on the ground waits buffer 0.22 s for the hop, a held key on the ground does
+  nothing; one trick at a time (a press while one runs waits). Points: tailwhip 500, barspin 300, no-hander 200,
+  tabletop 250 (+ holdPts 300 a second held past holdMin 0.2 s), the 180 200; a landing scores the air's tricks x their
+  number (the combo), x 1 clean / x 0.5 sketchy / 0 bailed. Still turning at touch-down: within the clean band
+  (trickSketchy 0.12) it counts and finishes on the ground (catchFast x4), past it = "trick not finished" (sketchy,
+  a bail past trickBail 0.35) - but off a drop under softH 1.25 m never worse than sketchy (no crash off low edges).
+  Tricks block a grind / wallride lock-on while on; a crash resets the pose at once.
+- **On the rig** (viewer/kid/trickPose.js on the BMX glb's own pivots, viewer/kid/riderIK.js RIDE whip* / tuck* / bar* /
+  arms* / table*): the tailwhip pitches the bike nose down (whipPitch 0.29) and drops it 12 cm under the kid, his hips
+  over the bars, the legs tucked high; the barspin's hands lift 15 cm over the bars; the no-hander's arms go out. The
+  hands / feet follow the grips / pedals again as the weights return (checked within 1 cm, no poke-through >= 5 mm:
+  tools/bike/trickPoseCheck.mjs in row kida).
+- **HUD** (debug/bikeTricksHud.js): a score pill (the session + the best landing), the trick names as they are done, the
+  landing (CLEAN / SKETCHY / BAILED + points, the combo, "tailwhip not finished"), a key tip for the first airs (the
+  menu's lookup: AZERTY + remaps). Sound hooks (silent by default): a whoosh as a trick starts, a click at the catch.
+- **Challenges** (viewer/bike/bikeChallenge.js pure, debug/bikeChallenges.js the gates / HUD / menu; M or the pill):
+  THE STREET LINE (through the start gate, grind a bench, hop the kerb run, the kinked rail, the finish), THE DIRT LINE
+  (the whoops, the berm, air the table, the finish), TRICK ATTACK (60 s of landed points). Start gates, checkpoint
+  gates (ridden through forward), flags over the "do it here" steps, the next one glowing (an emissive uniform, no light),
+  a timer + the next step + the best at the top, R restarts the run (the timer 0), best times / scores in localStorage
+  (bikeChallenges.v1). Riding through a line's start gate starts it without the menu.
+- **Keys**: F / J / U / L, M (all checked free in every riding state: bikeInput.js keyClashes(), ACTION_STATES); the
+  gamepad X / D-pad left / up / down. The controls menu's "Air tricks" group.

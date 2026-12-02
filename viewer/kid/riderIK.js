@@ -17,6 +17,7 @@
 // Off the bike: pushPose (walking beside the bike, hand on the grip and on the seat), clipPose (the crash tumble, the
 // get-up, sitting). All on three.js bones (a few small vectors a frame).
 import * as THREE from "three/webgpu";
+import { TRICKS } from "../bike/bikeTricks.js";
 
 /** The MPFB kid A (docs/KIDCHAR.md phase 2) on the same BMX: his real-proportioned torso is longer from the hips to the
  *  shoulders, so at the default seat the spine's full bend left his shoulders 8 cm short of the grips and the body slid
@@ -72,6 +73,15 @@ export const RIDE = {
   weightMaxY: 0.07, weightMaxF: 0.06, weightMaxL: 0.04,   // m, soft limits
   torsoHz: 1.6, torsoPitch: 0.03, torsoRoll: 0.02,   // the upper body's spring; rad per m/s^2 (fore-aft / lateral)
   headTime: 0.12, headLead: 0.35, headRoll: 0.15, headSlope: 0.4,   // s smoothing; s of yaw rate looked ahead; x lean; x the path's dip
+  // THE AIR TRICKS (claude/biketricks, viewer/bike/bikeTricks.js s.flow.k + viewer/kid/trickPose.js E.hold):
+  whipUp: 0.25, whipFwd: 0.35,               // m: a tailwhip lifts the hips up and over the bars (frame axes): the frame swings under him
+  whipReach: 0.97,                           // x the arm: the arms straight in a tailwhip (reachArm otherwise)
+  tuckToe: 0.3,                              // rad: the toes relaxed down off the pedals
+  tuckDown: 0.12, tuckFwd: 0, tuckOut: 0.3,  // m from the hip joint: the feet off the pedals, knees up, out of the frame's path
+  barUp: 0.15, barOut: 0.05,                 // m: a barspin's hands over their grips (clear of the bars' sweep)
+  armsOut: 0.46, armsUp: 0.06, armsFwd: 0.14,  // m from the shoulder: a no-hander's arms out wide
+  nohandSpine: 0.12,                         // rad: the back nearly upright with no hands on the bars
+  tableRoll: 0.45, tableHip: 0.08,           // a tabletop: the pelvis rolls with the bike laid flat (rad), the hips to the high side (m)
 };
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -202,6 +212,10 @@ export class RiderIK {
     this.model.updateMatrixWorld(true);
     // 1. the hips, in frame-local coordinates
     const legs = s.legs || 0, wob = s.wobbleNow || 0, wobW = s.wobbleW || 0;
+    // (claude/biketricks) the trick's weights (0 = riding as before) and the bike's HOLD points (trickPose.js: the seat /
+    // crank / pedal at rest - the hips do not swing round with a tailwhip's frame - the grips without the barspin)
+    const tk = s.flow?.k, tHands = tk ? tk.hands || 0 : 0, tFeet = tk ? tk.feet || 0 : 0, tLift = tk ? tk.lift || 0 : 0, tArms = tk ? tk.armsOut || 0 : 0, tTable = tk ? tk.table || 0 : 0;
+    const H = E.holdOn && E.hold ? E.hold : null;
     const onEdge = (s.grindSeg ?? -1) >= 0, bal = onEdge ? s.grindBal || 0 : 0;
     const crouchT = Math.min(1, Math.max(0, -legs * 1.4, s.preload ? s.preload * 0.6 : 0, wobW * P.wobbleCrouch, onEdge ? P.grindCrouch : 0));
     const fdHip = Math.min(1, Math.max(0, ((s.footDown || 0) - 0.3) / 0.7));
@@ -216,9 +230,9 @@ export class RiderIK {
     sm.crouch += (crouchT - sm.crouch) * kS; sm.stand += (standT - sm.stand) * kS; sm.manual += (manualT - sm.manual) * kS;
     const crouch = sm.crouch, stand = sm.stand, manual = sm.manual;
     const wt = this.weight(s, dtS);
-    const seat = F.worldToLocal(E.seat.getWorldPosition(_a));
+    const seat = F.worldToLocal(H ? _a.copy(H.seat) : E.seat.getWorldPosition(_a));
     const hip = _b.set(
-      P.swayStand * stand * Math.sin(s.crank || 0) + P.wobbleHip * wob + P.grindHip * bal + wt.ox,
+      P.swayStand * stand * Math.sin(s.crank || 0) + P.wobbleHip * wob + P.grindHip * bal + wt.ox + P.tableHip * tTable,
       seat.y + P.hipUp + stand * P.standUp - crouch * P.crouchDown + wt.oy,
       seat.z - P.hipBack + stand * P.standFwd - crouch * P.crouchBack - manual * P.manualBack + wt.oz);
     // a foot down: the hips come down off the saddle as far as the left foot needs to reach the ground (world
@@ -232,15 +246,16 @@ export class RiderIK {
       if (dy > want) hip.y -= (dy - want) * fdHip / Math.max(0.5, _up.y);
     }
     // fitted to the legs: the hip joints within reachLeg of the farthest point of the ankles' circle
-    const bb = F.worldToLocal(E.bb.getWorldPosition(_c));
-    const pl = F.worldToLocal(E.pedal_L.getWorldPosition(_d));
+    const bb = F.worldToLocal(H ? _c.copy(H.bb) : E.bb.getWorldPosition(_c));
+    const pl = F.worldToLocal(H ? _d.copy(H.pedal_L) : E.pedal_L.getWorldPosition(_d));
+    const hipRawY = hip.y, hipRawZ = hip.z;
     const crank = Math.hypot(pl.y - bb.y, pl.z - bb.z) || 0.165;
     const cy = bb.y + P.ankleUp, cz = bb.z - P.ankleBack;
     let fitted = 0;
     // (kid A polish: the fit used the hip joints' REST offset, but the pelvis is pitched forward / rolled right after:
     // the real hip joints ended closer to the pedals and the seated legs never opened past 85-88 %: knees up at 41 deg
     // at the top of the stroke. The offsets turned by the pelvis' coming pitch + roll first)
-    const rollF = -(s.lean || 0) * P.leanExtra - wob * P.wobbleRoll - bal * P.grindRoll;
+    const rollF = -(s.lean || 0) * P.leanExtra - wob * P.wobbleRoll - bal * P.grindRoll - tTable * P.tableRoll;
     const pitchF = P.pelvisPitch + stand * P.standPitch - manual * 0.15;
     _q.setFromAxisAngle(_Z, rollF); _q2.setFromAxisAngle(_X, pitchF); _q.multiply(_q2);
     for (let k = 0; k < 2; k++) {
@@ -253,17 +268,21 @@ export class RiderIK {
       if (dl > lim) { const f = lim / dl; hip.y = cy + dy * f - off.y; hip.z = cz + dz * f - off.z; fitted = Math.max(fitted, dl - lim); }
     }
     M.fitted = fitted; M.slid = 0;
+    // (claude/biketricks) the feet off the pedals (a tailwhip): the legs' fit let go of, the hips up over the bike
+    if (tFeet > 0) { hip.y += (hipRawY - hip.y) * tFeet; hip.z += (hipRawZ - hip.z) * tFeet; }
+    if (tLift > 0) { hip.y += P.whipUp * tLift; hip.z += P.whipFwd * tLift; }
     // 2. the pelvis: placed + turned with the frame, pitched forward, leaning into the turn
     // (a sketchy landing: the body counter-rolls against the bike's wobble: the save shows)
-    const roll = -(s.lean || 0) * P.leanExtra - wob * P.wobbleRoll - bal * P.grindRoll;
+    const roll = -(s.lean || 0) * P.leanExtra - wob * P.wobbleRoll - bal * P.grindRoll - tTable * P.tableRoll;
     const pitch = P.pelvisPitch + stand * P.standPitch - manual * 0.15;
     F.localToWorld(_p.copy(hip));
     setWorldPos(b.pelvis, _p);
     _q.setFromAxisAngle(_Z, roll); _q2.setFromAxisAngle(_X, pitch);
     setWorldQuat(b.pelvis, _q3.copy(_qF).multiply(_q).multiply(_q2).multiply(this.mq.pelvis));
     // 3. the spine: bent until the shoulders are within reach of the grips
-    const gL = E.grip_L.getWorldPosition(new THREE.Vector3()), gR = E.grip_R.getWorldPosition(new THREE.Vector3());
-    const want = P.reachArm * Math.min(this.arm[0], this.arm[1]);
+    const gL = H ? H.grip_L.clone() : E.grip_L.getWorldPosition(new THREE.Vector3()), gR = H ? H.grip_R.clone() : E.grip_R.getWorldPosition(new THREE.Vector3());
+    // (claude/biketricks: a tailwhip's arms long - he holds the bike out under him at arm's length)
+    const want = (P.reachArm + (P.whipReach - P.reachArm) * tFeet) * Math.min(this.arm[0], this.arm[1]);
     // (kid look round 3, rule kid-back-natural: crouched over the bars (grind, wobble, a landing) an athletic rider
     // HINGES at the hips with a long, flat back and the chest up; the bend was spread 30 / 35 / 35 % over spine_01..03
     // in every pose, so the crouch rounded the upper back (4.8 cm in a grind). Under the crouch weight the bend moves
@@ -320,6 +339,8 @@ export class RiderIK {
         else { for (let i = 0; i < 10; i++) { const mid = (a + z) / 2; if (bend(mid) + want < minD) z = mid; else a = mid; } hi = a; }
       }
     }
+    // (claude/biketricks) a no-hander: no bars to reach for, the back comes up
+    if (tArms > 0) hi += (P.nohandSpine - hi) * tArms;
     bend(hi); M.spine = hi; b.spine_01.updateMatrixWorld(true);
     // 4. the head: level, looking ahead (the heading's yaw, half the bike's lean)
     // (feel round 4: stabilised - its own smoothed yaw along the bike's path and into the turn (wt.hy), the eyes nearly
@@ -332,6 +353,13 @@ export class RiderIK {
       const ua = k === 0 ? b.upperarm_l : b.upperarm_r, la = k === 0 ? b.lowerarm_l : b.lowerarm_r, ha = k === 0 ? b.hand_l : b.hand_r;
       const sh = ua.getWorldPosition(new THREE.Vector3());
       const T = new THREE.Vector3().subVectors(sh, g).normalize().multiplyScalar(P.wristBack).add(g).addScaledVector(_up, 0.012);
+      // (claude/biketricks) the hands OFF the bars: a no-hander's arms out wide, a barspin's hands up over their grips
+      // (clear of the bars' sweep); back on the grips (the catch) as the weight returns to 0
+      if (tHands > 0) {
+        const free = tArms > 0 ? _e.copy(sh).addScaledVector(_left, side * P.armsOut).addScaledVector(_up, P.armsUp).addScaledVector(_fwd, P.armsFwd)
+          : _e.copy(T).addScaledVector(_up, P.barUp).addScaledVector(_left, side * P.barOut);
+        T.lerp(free, tHands);
+      }
       const pole = _d.copy(sh).addScaledVector(_left, side * 0.35).addScaledVector(_fwd, -0.25).addScaledVector(_up, -0.15);
       M.armRatio[k] = twoBone(ua, la, ha, T, pole.clone(), 0.999);
       M.armErr[k] = ha.getWorldPosition(_e).distanceTo(T);
@@ -358,14 +386,21 @@ export class RiderIK {
         T.lerp(down, fd);
       }
       const hipW = th.getWorldPosition(new THREE.Vector3());
-      const pole = _d.copy(hipW).addScaledVector(_fwd, 0.6).addScaledVector(_up, 0.15).addScaledVector(_left, side * 0.1);
+      // (claude/biketricks) a tailwhip: the feet off the pedals, the knees up and out, the frame swinging under them;
+      // back on the pedals (the catch) as the weight returns to 0
+      if (tFeet > 0) T.lerp(_e.copy(hipW).addScaledVector(_up, -P.tuckDown).addScaledVector(_fwd, P.tuckFwd).addScaledVector(_left, side * P.tuckOut), tFeet);
+      const pole = _d.copy(hipW).addScaledVector(_fwd, 0.6).addScaledVector(_up, 0.15 + 0.3 * tFeet).addScaledVector(_left, side * (0.1 + 0.25 * tFeet));
       M.legRatio[k] = twoBone(th, ca, ft, T, pole.clone(), 0.999);
       M.legErr[k] = ft.getWorldPosition(_e).distanceTo(T);
       // the foot along the frame, ankling with the crank (toes down at the bottom / back of the stroke)
       const ang = (s.crank || 0) + (k === 0 ? 0 : Math.PI);
       // (photos: heels DOWN - a little seated, clearly standing / crouched / landing: the weight through the pedals)
-      _q.setFromAxisAngle(_X, 0.08 - (P.heelDrop || 0) - (P.heelDropStand || 0) * Math.min(1, stand + crouch) + 0.16 * Math.sin(ang - 0.4) * (1 - fd));
-      setWorldQuat(ft, _q3.copy(_qF).multiply(_q).multiply(k === 0 ? this.mq.foot_l : this.mq.foot_r));
+      // (claude/biketricks: the feet off the pedals in a tailwhip, the toes relaxed by tuckToe)
+      _q.setFromAxisAngle(_X, 0.08 - (P.heelDrop || 0) - (P.heelDropStand || 0) * Math.min(1, stand + crouch) + 0.16 * Math.sin(ang - 0.4) * (1 - fd) + (P.tuckToe || 0) * tFeet);
+      // (claude/biketricks: a tabletop's feet turn with the bike laid flat - bikeModel.js's yaw x roll - on its pedals)
+      _q3.copy(_qF);
+      if (tTable > 0) _q3.multiply(_q2.setFromAxisAngle(_Y, TRICKS.tableYaw * tTable)).multiply(_qY.setFromAxisAngle(_Z, -TRICKS.tableRoll * tTable));
+      setWorldQuat(ft, _q3.multiply(_q).multiply(k === 0 ? this.mq.foot_l : this.mq.foot_r));
     }
     return M;
   }

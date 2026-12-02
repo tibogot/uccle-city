@@ -11,6 +11,7 @@
 // hides the placeholder kid (the real one rides).
 import * as THREE from "three/webgpu";
 import { BIKE } from "./bikePhysics.js";
+import { TRICKS } from "./bikeTricks.js";
 
 const mat = (color, rough = 0.6, metal = 0) => new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: metal });
 const M = {
@@ -125,7 +126,8 @@ export function createBikeModel(B = BIKE, { rider = true } = {}) {
       const legs = s.legs * B.legRange;
       root.position.set(pose.x, pose.y - H, pose.z);
       root.rotation.y = pose.heading;
-      const tricked = s.trick;
+      // (claude/biketricks: the tabletop's weight - s.flow.k.table; ?tricks=old: the placeholder's s.trick)
+      const tricked = TRICKS.on && s.flow?.k ? s.flow.k.table : s.trick;
       leanG.rotation.z = -pose.lean;
       // (wheels-on-ground, owner 2026-11-26: "the BMX wheels are inside the ground". The physics' contacts are springs:
       // each wheel PENETRATES the ground by its compression (2.9 cm static sag, more on a landing). The drawn bike is
@@ -149,9 +151,12 @@ export function createBikeModel(B = BIKE, { rider = true } = {}) {
       const zF = yh * sa + (L / 2) * ca, zR = yh * sa - (L / 2) * ca;
       const dd = (cR - cF) / (zF - zR), lift = (cF + zF * dd) / Math.max(0.2, ca);
       pitchG.rotation.x = a0 + dd;
-      bikeG.position.y = -legs + lift;
-      // the trick (placeholder tabletop): the bike laid flat to one side under the kid
-      bikeG.rotation.z = -tricked * 0.9;
+      // (set whole: viewer/kid/trickPose.js turns / moves this group after us - the tailwhip - so nothing may carry over)
+      bikeG.position.set(0, -legs + lift, 0);
+      // the TABLETOP: the bike laid flat to one side under the kid (claude/biketricks: ~63 deg + a little yaw, the
+      // bars toward him; ?tricks=old: the placeholder's 0.9 rad roll)
+      if (TRICKS.on) bikeG.rotation.set(0, TRICKS.tableYaw * tricked, -TRICKS.tableRoll * tricked);
+      else bikeG.rotation.set(0, 0, -tricked * 0.9);
       frontG.rotation.y = s.steerAngle;
       wr.rotation.x = s.spin[1]; wf.rotation.x = s.spin[0];
       crank.rotation.x = s.crank;
