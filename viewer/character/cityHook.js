@@ -22,6 +22,7 @@ import { carFleet } from "../carFleet.js";
 import { heroBVH } from "../heroBVH.js";
 import { parkedCarRing } from "../drive/driveMode.js";
 import { PROPS_ON, cityProps } from "../props/cityProps.js";
+import { traceCol } from "../tileTrace.js";
 
 const DATA = new URL("../../data/tiles/", import.meta.url);
 // instanced props by mesh name: "mesh" = its real triangles into the BVH (open shapes), "prop" = a box for body +
@@ -63,12 +64,20 @@ carFleet.onChange((c) => {
  * once a second; every landmark / bridge adds its LOD0 triangles (viewer/heroColliders.js), and the UrbIS solids they
  * replace (world.hide) are left out of the footprint prisms.
  */
-export function cityCollision({ scene, world, log = console.log }) {
-  return (shared ??= buildCityCollision({ scene, world, log }));
+// claude/policespawn (rule spawn-boot-lazy, ?spawnboot=old): `lazy` = the world is returned at once (the heightfield in),
+// the tiles' colliders are built in the background NEAREST FIRST round focus() (the camera's target: a teleport's
+// destination as soon as it jumps), one build at a time; the caller waits for the place it needs with
+// collidersNear(x, z, r) (the play loader's teleport does, after its area hold). The old path built EVERY loaded tile
+// (every loaded tile, one after another; only the spawn's are needed) before returning: 5.2 s of a 8.4 s police spawn boot.
+// `manifest`: the viewer's own (no second fetch).
+export function cityCollision({ scene, world, log = console.log, lazy = false, manifest = null, focus = null }) {
+  return (shared ??= buildCityCollision({ scene, world, log, lazy, manifest, focus }));
 }
 
-async function buildCityCollision({ scene, world, log }) {
-  const manifest = await (await fetch(new URL("manifest.json", DATA))).json();
+async function buildCityCollision({ scene, world, log, lazy = false, manifest: man = null, focus = null }) {
+  const T = (globalThis.__gameTimes ||= []); let tt = performance.now();   // (claude/policespawn: the collision world's parts)
+  const mark = (k) => { const n = performance.now(); T.push([`col ${k}`, Math.round(n - tt)]); tt = n; };
+  const manifest = man ?? await (await fetch(new URL("manifest.json", DATA))).json();
   const cw = new CollisionWorld();
   const tiles = world.tiles;
   const heroes = new Map();                          // landmark / bridge name -> its TriBVH (in cw)
@@ -79,6 +88,7 @@ async function buildCityCollision({ scene, world, log }) {
     return tiles[0].hm.surface(x, z);
   };
   cw.add(new Heightfield(heightAt));
+  mark("manifest");
   const built = new Map();                           // tile name -> { sets: [...], tile } (or "pending")
   const worker = new Worker(new URL("./colliderWorker.js", import.meta.url), { type: "module" });
   const pending = new Map();
@@ -175,7 +185,9 @@ async function buildCityCollision({ scene, world, log }) {
 
   async function buildTile(t) {
     built.set(t.name, "pending");
+    const tw = performance.now();
     const g = await gather(t);
+    const tg = performance.now();
     const mainMs = g.busy;
     const entry = manifest.tiles.find((m) => m.name === t.name);
     const id = ++reqId;
@@ -201,6 +213,8 @@ async function buildCityCollision({ scene, world, log }) {
     const sets = [bvh, buildings, props, posts];
     for (const s of sets) cw.add(s);
     built.set(t.name, { sets, tile: t });
+    (globalThis.__gameTimes ||= []).push([`col tile ${t.name}`, Math.round(performance.now() - tw), Math.round(tg - tw), Math.round(mainMs), r.ms.bvh, r.ms.prisms]);
+    traceCol(t.name, tw, performance.now(), { gather: Math.round(tg - tw), main: Math.round(mainMs), bvh: r.ms.bvh, prisms: r.ms.prisms, loader: !!window.__playLoader?.active });   // (claude/tilespeed)   // (wall, gather wall, gather busy, worker bvh, prisms)
     log(`third person: tile ${t.name} colliders: ${r.counts.tris} road + platform + shelter triangles, ${r.counts.buildings} footprints, ${r.counts.props} parked cars, ${r.counts.posts} posts; main thread ${mainMs.toFixed(1)} ms in slices of <= 4 ms, worker BVH ${r.ms.bvh} ms + prisms ${r.ms.prisms} ms`);
   }
   // (claude/xmasreview, rule walker-statics) colliders of layers placed after the tiles (the Christmas firs' planter +
@@ -215,8 +229,30 @@ async function buildCityCollision({ scene, world, log }) {
     for (const t of tiles) if (!built.has(t.name)) await buildTile(t);
     for (const [name, s] of built) if (s !== "pending" && !tiles.includes(s.tile)) { for (const x of s.sets) cw.remove(x); built.delete(name); }
   }
-  await sync();
-  setInterval(sync, 1000);
+  // (lazy) one sync at a time; each step takes the unbuilt loaded tile nearest focus() (re-read after every tile)
+  const dTile = (t, x, z) => Math.hypot(Math.max(t.bounds.x0 - x, 0, x - t.bounds.x1), Math.max(t.bounds.z0 - z, 0, z - t.bounds.z1));
+  const LAZY_HELD_R = 150;                            // (= the teleport's collidersNear radius, main.js)
+  let syncing = null;
+  const syncNear = () => (syncing ??= (async () => {
+    takeExtras();
+    for (;;) {
+      const f = focus?.() ?? null;
+      let best = null, bd = Infinity;
+      for (const t of tiles) if (!built.has(t.name)) { const d = f ? dTile(t, f.x, f.z) : 0; if (d < bd) { bd = d; best = t; } }
+      if (!best) break;
+      // under the play loader only the spawn's (what collidersNear waits for): the rest after it lifts, so the
+      // collider worker and the gathers do not compete with the ring's tiles the loader is waiting for
+      if (f && bd > LAZY_HELD_R && window.__playLoader?.active) break;
+      await buildTile(best);
+    }
+    for (const [name, s] of built) if (s !== "pending" && !tiles.includes(s.tile)) { for (const x of s.sets) cw.remove(x); built.delete(name); }
+  })().catch((e) => log(`third person: colliders: ${e.message}`)).finally(() => { syncing = null; }));
+  if (lazy) { syncNear(); setInterval(syncNear, 1000); mark("lazy start"); }
+  else {
+    await sync();
+    mark(`first sync (${built.size} tiles)`);
+    setInterval(sync, 1000);
+  }
   // the landmarks' and bridges' own triangles (built in the collider worker, no hitch)
   const addHero = async (name, tris) => {
     if (heroes.has(name)) return;
@@ -228,16 +264,39 @@ async function buildCityCollision({ scene, world, log }) {
     cw.add(bvh); heroes.set(name, bvh);
     log(`collisions on foot: ${name} by its LOD0, ${bvh.count} triangles`);
   };
-  for (let i = 0; i < 100 && !window.__heroCols; i++) await new Promise((r) => setTimeout(r, 100));
-  window.__heroCols?.onTriangles((name, tris) => addHero(name, tris));
+  const hook = async () => {
+    for (let i = 0; i < 100 && !window.__heroCols; i++) await new Promise((r) => setTimeout(r, 100));
+    window.__heroCols?.onTriangles((name, tris) => addHero(name, tris));
+  };
+  if (lazy) hook(); else { await hook(); mark("hero hook"); }
   /** Are the tile's colliders in, and every landmark / bridge whose car colliders are built (heroColliders.js) in too? */
   const ready = (name) => { const b = built.get(name); if (!b || b === "pending") return false; for (const n of window.__heroCols?.done.keys() ?? []) if (!heroes.get(n)) return false; return true; };
-  return { cw, sync, heroes, heightAt, ready };
+  /** (lazy) resolves once every loaded tile within r of (x, z) has its colliders in; false at the time limit. Kicks a build at once (no wait for the next second's sync). */
+  const collidersNear = async (x, z, r = 150, limitMs = 30000) => {
+    const t0 = performance.now();
+    // The tiles' own colliders only (what the old path's first sync guaranteed before the spawn): the landmarks' BVHs
+    // (addHero) come as before when heroColliders hands their triangles over; waiting for them too held two of four
+    // measured police starts to the 30 s limit (a landmark on the spawn's tiles never reported in; 2026-11-29)
+    const done = () => {
+      for (const t of tiles) if (dTile(t, x, z) <= r) { const b = built.get(t.name); if (!b || b === "pending") return false; }
+      return true;
+    };
+    while (!done()) {
+      if (performance.now() - t0 > limitMs) { log(`third person: colliders near ${x.toFixed(0)}, ${z.toFixed(0)} not in after ${limitMs} ms`); return false; }
+      if (lazy) syncNear();                                  // (the old path: its own sync every second)
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    return true;
+  };
+  return { cw, sync, heroes, heightAt, ready, collidersNear };
 }
 
-export async function startThirdPerson({ scene, camera, renderer, controls, world, start, setView, log = console.log }) {
+export async function startThirdPerson({ scene, camera, renderer, controls, world, start, setView, log = console.log, lazy = false, manifest = null }) {
   const qp = new URLSearchParams(location.search);
-  const { cw } = await cityCollision({ scene, world, log });
+  const t0 = performance.now();
+  const col = await cityCollision({ scene, world, log, lazy, manifest, focus: () => controls.target });
+  const { cw } = col;
+  (globalThis.__gameTimes ||= []).push(["third collision world", Math.round(performance.now() - t0)]);
   const heightAt = (x, z) => world.walkY(x, z);
 
   const tp = new ThirdPerson({ scene, camera, dom: renderer.domElement, world: cw });
@@ -252,6 +311,8 @@ export async function startThirdPerson({ scene, camera, renderer, controls, worl
   };
   const api = {
     tp, world: cw, on: false, character: "capsule",
+    /** (claude/policespawn) the colliders round (x, z) are in (cityCollision collidersNear) */
+    collidersNear: (x, z, r, limitMs) => col.collidersNear(x, z, r, limitMs),
     /** (Re)start: at the last place the character stood, else at the start point. */
     resume() {
       if (api.on) return;

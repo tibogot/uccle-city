@@ -168,7 +168,7 @@ for (const p of places) {
 const main = text("viewer/main.js"), prompt = text("viewer/enterPrompt.js");
 const CODE = [
   ["viewer/main.js", "?place resolved first (placeLink) and the boot tile from bootTile", main, (s) => /const PLACE = await placeLink\(params\)/.test(s) && /const BOOT_TILE = bootTile\(params\)/.test(s)],
-  ["viewer/main.js", "?at=..&view=third starts third person AT ?at (thirdPerson(at)), not at the boot tile's road start", main, (s) => /if \(v0 === "third"\) thirdPerson\(AT0 && params\.get\("atthird"\) !== "old" \? \{ x: AT0\[0\], z: AT0\[1\]/.test(s) && /const thirdPerson = async \(at = null\)/.test(s) && /start: st, setView/.test(s)],
+  ["viewer/main.js", "?at=..&view=third starts third person AT ?at (thirdPerson(at)), not at the boot tile's road start", main, (s) => /if \(v0 === "third"\) thirdPerson\(AT0 && params\.get\("atthird"\) !== "old" \? \{ x: AT0\[0\], z: AT0\[1\]/.test(s) && /const thirdPerson = async \(at = null(, \{ lazy = false \} = \{\})?\)/.test(s) && /start: st, setView/.test(s)],
   ["viewer/main.js", "an ?at outside the loaded tiles streams it in (teleport mode third)", main, (s) => /pendingThirdAt = o/.test(s) && /teleportFn = teleport/.test(s)],
   ["viewer/main.js", "the teleport into third person works before it was ever started", main, (s) => /if \(!third\) await thirdPerson\(\{ x, z, bearing: b \}\)/.test(s)],
   ["viewer/main.js", "the Walk in prompt started (startEnterPrompt) and the map's onEnter", main, (s) => /startEnterPrompt\(\{/.test(s) && /enter: \(id\) => window\.__enterPlace\(id\)/.test(s)],

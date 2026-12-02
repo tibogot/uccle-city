@@ -10,7 +10,7 @@ const KINDS = { Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, U
 const T = "\u0000t", N = "\u0000n", M = "\u0000m", S = "\u0000s", U = "\u0000u", I = "\u0000i", V = "\u0000v", R = "\u0000r";
 const isBin = (v) => ArrayBuffer.isView(v) || v instanceof ArrayBuffer;
 
-export function packTile(root) {
+export function packTile(root, { old = false } = {}) {   // old: ?tilepack=old, the layout before claude/tilespeed (empty buffers took no room)
   // pass 1: how many times each container is reached
   const count = new Map();
   const walk = (v) => {
@@ -35,7 +35,10 @@ export function packTile(root) {
       // each ArrayBuffer once, whole; views keep their offset into it (two views of one buffer stay one buffer)
       const buf = v instanceof ArrayBuffer ? v : v.buffer;
       let o = bin.get(buf);
-      if (o === undefined) { off = (off + 7) & ~7; o = off; bufs.push([off, new Uint8Array(buf)]); off += buf.byteLength; bin.set(buf, o); }
+      // (claude/tilespeed, rule tile-cache-roundtrip) every buffer its OWN offset: an empty one took no room, so the next
+      // buffer got the same offset and the reader handed the empty one to its views ("Invalid typed array length"): 6 of
+      // the police ring's 9 full tiles never read back, rebuilt on every visit (13-34 s of worker each)
+      if (o === undefined) { off = (off + 7) & ~7; o = off; bufs.push([off, new Uint8Array(buf)]); off += old ? buf.byteLength : Math.max(1, buf.byteLength); bin.set(buf, o); }
       if (views.has(v)) return views.get(v);
       const ref = v instanceof ArrayBuffer ? { [T]: "ArrayBuffer", o, n: buf.byteLength } : { [T]: v.constructor.name, o, n: v.length, bo: v.byteOffset, bl: buf.byteLength, w: views.size };
       views.set(v, ref);
@@ -61,7 +64,7 @@ export function packTile(root) {
   return out;
 }
 
-export function unpackTile(ab) {
+export function unpackTile(ab, { old = false } = {}) {   // old: ?tilepack=old, the reader before claude/tilespeed too (keyed on the offset only)
   const u8 = new Uint8Array(ab), len = new DataView(ab).getUint32(0, true);
   const skel = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + len)));
   const head = (4 + len + 7) & ~7;
@@ -81,8 +84,9 @@ export function unpackTile(ab) {
     if (T in v) {
       // the buffer once (its own copy: transferable), each view on it as it was
       const bl = v[T] === "ArrayBuffer" ? v.n : v.bl;
-      let buf = made.get(v.o);
-      if (!buf) { buf = ab.slice(head + v.o, head + v.o + bl); made.set(v.o, buf); }
+      const bk = old ? v.o : `${v.o}:${bl}`;          // (claude/tilespeed: offset AND length: an older blob's empty buffer never stands in for its neighbour)
+      let buf = made.get(bk);
+      if (!buf) { buf = ab.slice(head + v.o, head + v.o + bl); made.set(bk, buf); }
       if (v[T] === "ArrayBuffer") return buf;
       if (!viewsMade.has(v.w)) viewsMade.set(v.w, new KINDS[v[T]](buf, v.bo, v.n));   // (the same view object twice: one)
       return viewsMade.get(v.w);

@@ -273,7 +273,9 @@ export class GameKit {
       if (Math.cos(yaw) * dx + Math.sin(yaw) * dz < 0) yaw += Math.PI;
     }
     mark("snap / route");
-    if (mode === "third" && !this.host.getThird()) { await this.host.thirdPerson(); mark("third person boot"); }
+    // (claude/policespawn, ?spawnboot=old in main.js) lazy: no wait for every loaded tile's colliders, the teleport's hold
+    // below waits for the spawn's (main.js teleport collidersNear)
+    if (mode === "third" && !this.host.getThird()) { await this.host.thirdPerson(null, { lazy: true }); mark("third person boot"); }
     this.hud.toast({ title: "On your way", text: `Going to ${p.name}…` }, 0);
     try { await this.host.teleport({ x, z, yaw, exact: true, mode }); } finally { this.hud.toast(null); }
     mark("teleport (+ area)");
