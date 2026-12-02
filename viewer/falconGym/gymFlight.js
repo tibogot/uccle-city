@@ -272,7 +272,8 @@ export class GymFlight {
     const vn = -(this.va.x * H.nx + this.va.y * H.ny + this.va.z * H.nz);
     if (vn <= 0) return;
     // touch-down: a top face, slow enough, not diving hard
-    if (H.ny > 0.7 && this.V < 11 && this.va.y > -4) {
+    // (round 6, the city) not on a floor that is no drawn top (H.noland: a bare crown, a trunk, a bench's box, ...)
+    if (H.ny > 0.7 && this.V < 11 && this.va.y > -4 && !H.noland) {
       this.say("touchdown", "touched down");
       this.placeOnGround(this.pos.x, this.pos.y - P.radius, this.pos.z, this.heading);
       this.stats.landings++; return;
@@ -310,7 +311,7 @@ export class GymFlight {
     // any level top surface ahead (10-25 m on)
     for (let d = 10; d <= 25; d += 3) {
       const x = p.x + hx * d, z = p.z + hz * d, c = w.column(x, z, p.y), f = c.floor;
-      if (p.y - f < 1 || p.y - f > 30) continue;
+      if (p.y - f < 1 || p.y - f > 30 || c.noland) continue;
       let flat = true;
       for (const [a, b] of [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) if (Math.abs(w.column(x + a, z + b, p.y).floor - f) > 0.3) flat = false;
       if (flat && this.clearLine(p, { x, y: f, z })) return { x, y: f, z, yaw: this.heading, name: f > (w.ground ? w.ground(x, z) : w.Y0) + 1 ? "roof" : "ground" };

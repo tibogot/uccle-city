@@ -29,7 +29,7 @@ import { ThermalHints } from "./hints.js";
 import { FalconBird } from "./falconBird.js";
 import { FALCON_CTL, FALCON_MODEL, V2_AT_BOOT } from "./gymCity.js";
 import { FalconInput } from "./falconInput.js";
-import { FalconCamera } from "./falconCamera.js";
+import { FalconCamera, CAM_OLD } from "./falconCamera.js";
 import { FalconAudio } from "./falconAudio.js";
 import { FalconGame } from "./falconGame.js";
 import { FUN_OLD, CAM_FUN } from "./falconFun.js";
@@ -209,7 +209,15 @@ export class CityFlyer {
     const w = this.w;
     // the church (its proxy, perches, roosts): viewer/stjobModel.js (cached load)
     if ((this.opts.hide || []).length && this.params.get("stjob") !== "0") {
-      try { const { loadStJob } = await import("../stjobModel.js"); const m = await loadStJob(); w.setChurch(m.placement); } catch (e) { this.log(`falcon flight: church ${e.message}`); }
+      try {
+        const { loadStJob } = await import("../stjobModel.js"); const m = await loadStJob(); w.setChurch(m.placement);
+        // (round 6) the church as DRAWN near (LOD0, until 170 m: the landing distance), placed as main.js places it; its
+        // proxy replaces church.js's analytic one (flat 14.7 m wing tops over the drawn pitched wing roofs)
+        if (!w.landOld) {
+          const g = m.make(0); g.position.copy(m.placement.position); g.rotation.y = m.placement.rotationY;
+          await w.addProxy("stjob", g);
+        }
+      } catch (e) { this.log(`falcon flight: church ${e.message}`); }
     }
     // the ridges round the Place (worker), then the pigeons once the Place's tile is in
     try {
@@ -231,19 +239,22 @@ export class CityFlyer {
     // the falcon family (the eyrie: perches, delivering prey)
     for (let i = 0; i < 300 && !window.__falcons; i++) await new Promise((r) => setTimeout(r, 200));
     if (window.__falcons) this.setFamily(window.__falcons);
-    // the landmarks' height proxies, from their own lowest LOD, one at a time as they load
+    // the landmarks' height proxies, one at a time as they load: (round 6) from the LOD drawn at landing distance (levels[0],
+    // the near one; round 5 rasterised the FAR LOD: coarser, its roofs up to a metre off the drawn ones); ?falconland=old
+    // the far LOD
+    const lod = (L) => L[w.landOld ? L.length - 1 : 0];
     const heroes = ["townhall", "observatory", "stpierre", "stalle", "vanbuuren", "wolvendael", "police", "calevoet", "papenkasteel", "augustin", "russian", "rosaire", "sacrecoeur", "saintmarc", "latourdefrein", "heros"];
     const done = new Set();
     for (let round = 0; round < 120 && done.size < heroes.length + 3; round++) {
       for (const h of heroes) {
         const L = window[h]; if (done.has(h) || !L?.levels?.length) continue;
         done.add(h);
-        await w.addProxy(h, L.levels[L.levels.length - 1]).catch((e) => this.log(`falcon flight: ${h} proxy ${e.message}`));
+        await w.addProxy(h, lod(L.levels)).catch((e) => this.log(`falcon flight: ${h} proxy ${e.message}`));
       }
       for (const [name, b] of Object.entries(window.__bridges || {})) {
         if (done.has(`bridge:${name}`) || !b.pb?.levels?.length) continue;
         done.add(`bridge:${name}`);
-        await w.addProxy(`bridge ${name}`, b.pb.levels[b.pb.levels.length - 1], { mask: false, under: true }).catch((e) => this.log(`falcon flight: bridge ${name} proxy ${e.message}`));
+        await w.addProxy(`bridge ${name}`, lod(b.pb.levels), { mask: false, under: true }).catch((e) => this.log(`falcon flight: bridge ${name} proxy ${e.message}`));
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
@@ -268,6 +279,10 @@ export class CityFlyer {
     this.panel?.domElement.style.setProperty("display", "");
     this.buildPanel();
     this.lastSync = -1;
+    // (round 6, rule falcon-cam-collide) the near plane at 0.1 m while the falcon flies (as the walker's camera,
+    // character/cityHook.js): at the city's 0.3 m its corners reach 0.6 m off the lens and cut into a wall the boom keeps
+    // the lens 0.25 m from
+    if (!CAM_OLD && this.camera.near > 0.1) { this.near0 = this.camera.near; this.camera.near = 0.1; this.camera.updateProjectionMatrix(); }
   }
   /** free flight from (x, z), heading yaw (rad, the old Flyer's convention: forward = -sin, -cos), height y (m TAW;
    *  default 45 m over the floor), airspeed (m/s), path angle (rad) */
@@ -309,6 +324,7 @@ export class CityFlyer {
     if (L?.uFogDensity && this._fog) { if (L.uFogDensity.value === this._fog.set) L.uFogDensity.value = this._fog.base; this._fog = null; }
     // the camera's field of view back to the city's
     if (this.fovCity) { this.camera.fov = this.fovCity; this.camera.updateProjectionMatrix(); }
+    if (this.near0) { this.camera.near = this.near0; this.near0 = null; this.camera.updateProjectionMatrix(); }
   }
 
   // ---------------------------------------------------------------------------------------------- the intro
@@ -488,7 +504,7 @@ export class CityFlyer {
     const aim = inp.mouseAim && inp.mouse.locked && g.mode === "fly" ? (this._aim ??= new THREE.Vector3()).set(-Math.sin(inp.aim.yaw) * Math.cos(inp.aim.pitch), Math.sin(inp.aim.pitch), -Math.cos(inp.aim.yaw) * Math.cos(inp.aim.pitch)) : null;
     this.fovCity ??= this.camera.fov;
     this.fcam.update(dt, { pos: g.pos, va: f.va, V: g.mode === "fly" ? f.V : Math.max(f.V, 0.1), phi: f.phi, heading: f.heading, gamma: f.gamma, span: g.span, stun: f.stun, liftRate: f.lift, fold: f.fold, n: f.n },
-      { aim, sun: this.opts.lighting?.sunDir ?? null, steady: (!!g.assist || !!g.gw) && f.assisted, look: inp.look, zoom: inp.zoom, perched: g.mode === "perch", perchYaw: g.perch?.camYaw ?? g.perch?.yaw ?? 0, floor: (x, z) => w.floor(x, z), col: (this._colFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true)), sight: (this._sightFn ??= (x, z) => w.column(x, z, this.game.f.pos.y).floor), sightWhole: (this._sightWFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true).floor) });
+      { aim, sun: this.opts.lighting?.sunDir ?? null, steady: (!!g.assist || !!g.gw) && f.assisted, look: inp.look, zoom: inp.zoom, perched: g.mode === "perch", perchYaw: g.perch?.camYaw ?? g.perch?.yaw ?? 0, floor: (x, z) => w.floor(x, z), col: (this._colFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true)), colY: (this._colYFn ??= (x, z, y) => w.column(x, z, y, true)), sight: (this._sightFn ??= (x, z) => w.column(x, z, this.game.f.pos.y).floor), sightWhole: (this._sightWFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true).floor) });
     this.audio?.update(dt, { V: g.mode === "fly" ? f.V : 0, phi: f.phi, fold: f.fold, lift: f.lift, downstroke: this.bird.downstroke, flapLevel: f.flapLevel }, this.camera);
     const t6 = performance.now();
     c.game = t3 - t2; c.hints = t5 - t4; c.camera = t6 - t5;

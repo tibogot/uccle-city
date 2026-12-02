@@ -36,10 +36,26 @@
 import { Vector3, Matrix4 } from "three/webgpu";
 import { driveHeight, gather, pointInBuilding } from "../drive/colliders.js";
 import { PLACE, churchTop } from "./church.js";
+import { SEASON } from "../seasons/seasonMode.js";
+import { CROWNS, CROWNS_POOL, speciesThin, speciesAt } from "../leaves/crownSeason.js";
 
 /** ?falconperch=old: the falcon's world before round 5 (the DTM ground, no furniture, the nearest roof sample; the perch
  *  pool unchecked): the owner's "it's floating" A/B */
 export const PERCH_OLD = typeof location !== "undefined" && /[?&]falconperch=old(&|$)/.test(location.search);
+/** ?falconland=old (round 6, falconfixA, owner 2026-12-02: "the falcon lands on a not visible mesh making it look he's
+ *  floating"): the world before round 6: every floor a landing (the bare crowns' leafy cores, the trunks' tops, the
+ *  hedges', gates' and benches' collision boxes, the landmarks' 1 m height rasters of their FAR LOD, Saint-Job's analytic
+ *  proxy), the 0.35 m pad discs round the sills / railings / lamps / ridges. ?falconperch=old (round 4) implies it. */
+export const LAND_OLD = PERCH_OLD || (typeof location !== "undefined" && /[?&]falconland=old(&|$)/.test(location.search));
+/** (round 6) the trees as drawn today: BARE (the winter season's twig crowns, treesStylized.js BARE: SEASON.winter and
+ *  not ?baretrees=0) or the autumn crowns' thinning (crownSeason.js, the tree pool's path); a crown thinned past half is
+ *  twigs: no floor, no perch (the bird flies through it, brushed) */
+export const BARE_TREES = SEASON.winter && !(typeof location !== "undefined" && /[?&]baretrees=0(&|$)/.test(location.search));
+export function crownThin(x, z, bare = BARE_TREES) {
+  if (bare) return 1;
+  if (!CROWNS_POOL) return 0;
+  return speciesThin(speciesAt(x, z), CROWNS.day);
+}
 const HEAT = { pitch: 0.85, playground: 0.8, grass: 0.7, park: 0.65, meadow: 0.7, garden: 0.55, recreation_ground: 0.75, wood: 0.35, scrub: 0.5, farmland: 0.7 };
 const SLOTS = 12;
 const LIFT = { step: 4, half: 400, rebuild: 140, rad: 3 };
@@ -78,6 +94,9 @@ export class CityFalconWorld {
     this.furnList = [];            // the tiles' furniture sets with a grid
     this.furnStats = { boxes: 0, maxWork: 0 };
     this._M = new Matrix4(); this._W = new Matrix4(); this._fv = new Vector3();
+    // (round 6) the world before it (?falconland=old); bare: the crowns drawn as twigs today (BARE_TREES); stjob: Saint-Job's
+    // drawn LOD0 as a proxy (addProxy "stjob"), which replaces church.js's analytic one
+    this.landOld = LAND_OLD; this.bare = BARE_TREES; this.stjob = null;
   }
   get tiles() { return this.city.tiles; }
 
@@ -186,6 +205,9 @@ export class CityFalconWorld {
     // into the church frame (rotation y about the placement)
     return ch.y0 + churchTop(dx * ch.c - dz * ch.s, dx * ch.s + dz * ch.c);
   }
+  /** (round 6) the church as a solid: its drawn LOD0 proxy when it is in (then church.js's analytic one is out: its flat
+   *  14.7 m wing tops stood metres over the drawn pitched wing roofs), else the analytic */
+  churchSolid(x, z) { return this.stjob && !this.landOld ? -1e9 : this.churchFloor(x, z); }
   proxyAt(x, z) {
     let h = -1e9;
     for (const p of this.proxies) {
@@ -200,7 +222,7 @@ export class CityFalconWorld {
     const t = this.tileAt(x, z) || this.nearest(x, z);
     let h = t ? t.hm.ground(x, z) : 0;
     const r = this.roof(x, z); if (r > h) h = r;
-    const c = this.churchFloor(x, z); if (c > h) h = c;
+    const c = this.churchSolid(x, z); if (c > h) h = c;
     if (this.proxies.length) { const p = this.proxyAt(x, z); if (p > h) h = p; }
     if (this.city.decks?.length) { const d = this.city.deckY(x, z); if (d != null && d > h) h = d; }
     return h;
@@ -211,11 +233,17 @@ export class CityFalconWorld {
    *  a bridge) }. outer: the crowns' whole volume is solid (the camera: never inside the leaves). One shared object. */
   column(x, z, y, outer = false) {
     const o = this._col;
-    o.ceil = Infinity; o.brush = 0; o.tree = null; o.ceilTree = null; o.open = false; o.furn = -1;
+    o.ceil = Infinity; o.brush = 0; o.tree = null; o.ceilTree = null; o.open = false; o.furn = -1; o.noland = 0;
     const t = this.tileAt(x, z) || this.nearest(x, z);
     let h = t ? this.drawnGround(x, z) : 0;
-    const r = this.roof(x, z); if (r > h) h = r;
-    const c = this.churchFloor(x, z); if (c > h) h = c;
+    const r = this.roof(x, z), LO = this.landOld;
+    // (round 6; noland: 0 = a drawn top, 1 = the roof grid off a plane (a touch-down no, a perch checked by perchOK on its
+    // own: an edge, a ridge), 2 = no drawn top (a bare crown, a trunk, a prop's box, a landmark raster's sloped cell))
+    // a touch-down on a roof only where the drawn roof grid round the point is ONE plane (its 4 x 4 samples
+    // within 2 cm of it): by an edge, a ridge, a step to a higher part, a stamped stack the grid's value is not the drawn
+    // triangle's (up to 1.5 m over it beside a step, 16 cm under a ridge's crest)
+    if (r > h) { h = r; o.noland = !LO && !roofPlane(t, x, z) ? 1 : 0; }
+    const c = this.churchSolid(x, z); if (c > h) { h = c; o.noland = 0; }
     for (const p of this.proxies) {
       if (x < p.bx0 || x > p.bx1 || z < p.bz0 || z > p.bz1) continue;
       const i = Math.floor((x - p.x0) / p.step), j = Math.floor((z - p.z0) / p.step);
@@ -224,9 +252,12 @@ export class CityFalconWorld {
       if (v < -1e8) continue;
       // a bridge's arch: its lowest surface well over the ground here, the bird under it
       if (p.low) { const u = p.low[k]; if (u > h + 2.5 && y < u) { if (u < o.ceil) { o.ceil = u; o.ceilTree = null; } o.open = true; continue; } }
-      if (v > h) h = v;
+      // (round 6) a landing only on the raster's FLAT cells (the drawn top within 3 cm over the cell and its 4
+      // neighbours: a flat roof, a terrace, a deck); a cell over a slope or an edge holds its highest point (up to ~1 m
+      // over the drawn roof, out past the eaves): solid, no landing
+      if (v > h) { h = v; o.noland = !LO && !!p.land && !p.land[k] ? 2 : 0; }
     }
-    if (this.city.decks?.length && !(o.open && y < o.ceil)) { const d = this.city.deckY(x, z); if (d != null && d > h) h = d; }
+    if (this.city.decks?.length && !(o.open && y < o.ceil)) { const d = this.city.deckY(x, z); if (d != null && d > h) { h = d; o.noland = 0; } }
     // (round 5) the furniture: a box's drawn top is a floor under y (or the bird inside its height: its top, a wall), a box
     // over y a ceiling
     for (let f = 0, nf = PERCH_OLD ? 0 : this.furnList.length; f < nf; f++) {
@@ -240,7 +271,7 @@ export class CityFalconWorld {
         if (u < -B[b + 4] || u > B[b + 4] || v < -B[b + 5] || v > B[b + 5]) continue;
         const top = B[b + 6] + (B[b + 7] - B[b + 6]) * (0.5 + 0.5 * u / Math.max(B[b + 4], 1e-4)), base = B[b + 8];
         if (base > y + 0.05) { if (base < o.ceil) o.ceil = base; continue; }
-        if (top > h) { h = top; o.furn = G.idx[k]; o.furnSet = F; }
+        if (top > h) { h = top; o.furn = G.idx[k]; o.furnSet = F; o.noland = !LO && FURN_NOLAND[B[b + 9]] === 1 ? 2 : 0; }
       }
     }
     // the trees' crowns and trunks
@@ -252,15 +283,19 @@ export class CityFalconWorld {
       for (let k = td.start[q], e = td.start[q + 1]; k < e; k++) {
         const b = td.idx[k] * 8, cy = T[b + 2], Rh = T[b + 3], Rv = T[b + 4];
         const tx = x - T[b + 5], tz = z - T[b + 6], tr = T[b + 7];
-        if (tx * tx + tz * tz < tr * tr && cy > h) { h = cy; o.tree = td.idx[k]; o.treeTile = td; }   // the trunk (up into the crown)
+        // (round 6) a crown is a floor only while it is drawn leafy (td.solid: not bare, not thinned past half); the
+        // trunk's top (its crown's centre, in the limbs) is never a landing
+        const leafy = LO || !td.solid || td.solid[td.idx[k]] === 1;
+        if (tx * tx + tz * tz < tr * tr && cy > h) { h = cy; o.tree = td.idx[k]; o.treeTile = td; o.noland = LO ? 0 : 2; }   // the trunk (up into the crown)
         const dx = x - T[b], dz = z - T[b + 1], d2 = dx * dx + dz * dz;
         if (d2 >= Rh * Rh) continue;
         const dy = (y - cy) / Rv, q2 = d2 / (Rh * Rh) + dy * dy;
-        if (q2 < 1 && 1 - Math.sqrt(q2) > o.brush) o.brush = 1 - Math.sqrt(q2);
+        if (q2 < 1 && 1 - Math.sqrt(q2) > o.brush) o.brush = leafy ? 1 - Math.sqrt(q2) : 0.3 * (1 - Math.sqrt(q2));
+        if (!leafy && !outer) continue;                            // (twigs: brushed through, no core)
         const a = Rh * cf, s2 = d2 / (a * a);
         if (s2 >= 1) continue;
         const hv = Rv * cv * Math.sqrt(1 - s2), lo = cy - hv, hi = cy + hv;
-        if (y >= lo) { if (hi > h) { h = hi; o.tree = td.idx[k]; o.treeTile = td; } }
+        if (y >= lo) { if (hi > h) { h = hi; o.tree = td.idx[k]; o.treeTile = td; o.noland = leafy ? 0 : 2; } }
         else if (lo < o.ceil) { o.ceil = lo; o.ceilTree = td.idx[k]; }
       }
     }
@@ -285,7 +320,7 @@ export class CityFalconWorld {
       const t0 = performance.now();
       work({ kind: "trees", pts, V: dims.V, nVar: dims.nVar, H: dims.H, x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, [pts.buffer]).then((r) => {
         if (!this.trees.has(t)) return;
-        r.name = t.name; this.trees.set(t, r);
+        r.name = t.name; r.solid = crownSolid(r, this.bare); this.trees.set(t, r);
         this.treeList = [...this.trees.values()].filter(Boolean);
         this.treeStats = { tiles: this.treeList.length, trees: this.treeList.reduce((n, d) => n + d.n, 0), lastMs: performance.now() - t0 };
       }).catch((e) => this.log(`falcon flight: trees ${t.name}: ${e.message}`));
@@ -307,6 +342,7 @@ export class CityFalconWorld {
           // a tree in several cells: only from the cell its crown centre is in
           if (Math.floor((cx - td.x0) / td.cell) !== i || Math.floor((cz - td.z0) / td.cell) !== j) continue;
           if ((cx - x) ** 2 + (cz - z) ** 2 > R * R) continue;
+          if (!this.landOld && td.solid && td.solid[n] !== 1) continue;          // (round 6: bare twigs, no perch)
           td.perch ??= new Map();
           let p = td.perch.get(n);
           if (!p) td.perch.set(n, (p = { name: "tree", pos: new Vector3(cx, td.T[b + 2] + td.T[b + 4] * 0.85, cz), yaw: 0, tree: true }));
@@ -394,15 +430,19 @@ export class CityFalconWorld {
   /** a landmark's height proxy from its drawn mesh (root: an Object3D in the scene; mask: its footprint overrides the
    *  roof grid's envelope). Main thread: the world positions of its triangles (timed); the raster in the worker. */
   async addProxy(name, root, { mask = true, under = false } = {}) {
-    const t0 = performance.now();
+    let t1 = performance.now(), mainMs = 0;
     root.updateMatrixWorld(true);
     const parts = [];
     let n = 0;
+    // (round 6) only what is DRAWN: no hidden mesh under the level (a helper, a collision box, an occluder: visible
+    // false, or a material that draws nothing)
+    const drawn = (o) => { for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false; const M = Array.isArray(o.material) ? o.material : [o.material]; return M.some((m) => m && m.visible !== false && m.colorWrite !== false); };
     root.traverse((o) => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
+      if (!this.landOld && !drawn(o)) return;
       const g = o.geometry, P = g.attributes.position, I = g.index;
       const tris = I ? I.count / 3 : P.count / 3;
-      parts.push({ o, P, I, tris }); n += tris;
+      parts.push({ o, P, I, tris }); n += tris * (o.isInstancedMesh ? o.count : 1);
     });
     const pos = new Float32Array(n * 9);
     let k = 0;
@@ -411,18 +451,23 @@ export class CityFalconWorld {
       const mats = o.isInstancedMesh ? Array.from({ length: o.count }, (_, i) => { const m = o.matrixWorld.clone(); const mi = m.clone(); o.getMatrixAt(i, mi); return m.multiply(mi); }) : [o.matrixWorld];
       for (const M of mats) {
         e.length = 0; for (let q = 0; q < 16; q++) e.push(M.elements[q]);
-        for (let t = 0; t < tris; t++) for (let c = 0; c < 3; c++) {
+        for (let t = 0; t < tris; t++) {
+          // (round 6: the near LOD has more triangles: a pause every 20k, no main-thread spike)
+          if (t % 20000 === 19999) { mainMs += performance.now() - t1; await new Promise((r) => setTimeout(r, 0)); t1 = performance.now(); }
+          for (let c = 0; c < 3; c++) {
           const v = I ? I.getX(t * 3 + c) : t * 3 + c, x = P.getX(v), y = P.getY(v), z = P.getZ(v);
           if (k + 3 > pos.length) break;
           pos[k++] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[k++] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[k++] = e[2] * x + e[6] * y + e[10] * z + e[14];
+          }
         }
       }
     }
-    const mainMs = performance.now() - t0;
-    const r = await work({ kind: "raster", pos: pos.subarray(0, k), step: 1, under }, [pos.buffer]);
+    mainMs += performance.now() - t1;
+    const r = await work({ kind: "raster", pos: pos.subarray(0, k), step: 1, under, flat: !this.landOld }, [pos.buffer]);
     Object.assign(r, { name, mask, bx0: r.x0, bz0: r.z0, bx1: r.x0 + r.nx * r.step, bz1: r.z0 + r.nz * r.step, env: mask ? undefined : 0 });
     if (mask) r.env = undefined;
     this.proxies.push(r);
+    if (name === "stjob") this.stjob = r;
     this.log(`falcon flight: ${name} proxy ${r.nx} x ${r.nz} m, top ${r.top.toFixed(1)} m TAW, ${n | 0} triangles (main thread ${mainMs.toFixed(1)} ms)`);
     return r;
   }
@@ -616,8 +661,63 @@ export class CityFalconWorld {
 export const FURN_RE = /^furniture-(gardenwall|gardenpillar|gardengate|gardenhedge|bench|shelter|adpanel|bikebox|bin|glassbank|fuel|terrace|villo|streetprop|twowheel)$/;
 /** floats a furniture box: cx, cz, ux, uz (its length axis), half length, half width, top at -u, top at +u, base, kind */
 export const FB = 10;
-export const FURN_KINDS = ["wall", "pillar", "gate", "hedge", "furniture"];
-const FURN_KIND = (n) => (/gardenwall/.test(n) ? 0 : /gardenpillar/.test(n) ? 1 : /gardengate/.test(n) ? 2 : /gardenhedge/.test(n) ? 3 : 4);
+export const FURN_KINDS = ["wall", "pillar", "gate", "hedge", "furniture", "prop"];
+/** (round 6) the stand-ins whose box top is NOT the drawn top under every point of it: a gate (bars), a hedge (leaves), a
+ *  "prop" (a bench's box over its seat at the backrest's height, a cafe terrace's chairs, parked two-wheelers, a Villo
+ *  dock, a petrol pump, a round bin or glass bubble, a street prop): solid, no landing on them. A garden wall's coping, a
+ *  pillar's cap, a shelter's roof slab, an ad panel's top, a bike box: the box top is drawn there */
+export const FURN_NOLAND = [0, 0, 1, 1, 0, 1];
+const FURN_KIND = (n) => (/gardenwall/.test(n) ? 0 : /gardenpillar/.test(n) ? 1 : /gardengate/.test(n) ? 2 : /gardenhedge/.test(n) ? 3 : /-(shelter|adpanel|bikebox)$/.test(n) ? 4 : 5);
+/** (round 6) per crown of a tile's tree set: 1 = drawn leafy today (a floor, a perch), 0 = bare / thinned twigs */
+export function crownSolid(td, bare) {
+  const s = new Uint8Array(td.n);
+  for (let i = 0; i < td.n; i++) s[i] = crownThin(td.T[i * 8], td.T[i * 8 + 1], bare) < 0.5 ? 1 : 0;
+  return s;
+}
+
+/** the lamp model's perches in the lamp's frame (viewer/lampModel.js LOD0: iron + glass): y = the pigeons' (the highest iron
+ *  within 12 cm of the lantern's axis + 5 mm), cap = the falcon's: (round 6) the DRAWN top ON the axis (the highest
+ *  triangle over it: the finial's knob; round 5 took the highest vertex within 3 cm, the arm's hook rising beside the knob,
+ *  2.6 cm over the knob: the falcon floated), the old with landOld */
+export function lampTopOf(m, landOld = LAND_OLD) {
+  const glass = m.lods[0].glass, iron = m.lods[0].iron;
+  glass.computeBoundingBox();
+  const gb = glass.boundingBox, gx = (gb.min.x + gb.max.x) / 2, gz = (gb.min.z + gb.max.z) / 2, P = iron.attributes.position;
+  let top = gb.max.y, cap = gb.max.y;
+  for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getX(i) - gx, P.getZ(i) - gz); if (r < 0.12) top = Math.max(top, P.getY(i)); if (r < 0.03) cap = Math.max(cap, P.getY(i)); }
+  if (!landOld) {
+    let h = -Infinity;
+    for (const g of [iron, glass]) {
+      const A = g.attributes.position, I = g.index, n = I ? I.count : A.count;
+      for (let t = 0; t + 2 < n; t += 3) {
+        const a = I ? I.getX(t) : t, b = I ? I.getX(t + 1) : t + 1, c = I ? I.getX(t + 2) : t + 2;
+        const ax = A.getX(a), az = A.getZ(a), bx = A.getX(b), bz = A.getZ(b), cx = A.getX(c), cz = A.getZ(c);
+        const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(den) < 1e-12) continue;
+        const w1 = ((bz - cz) * (gx - cx) + (cx - bx) * (gz - cz)) / den, w2 = ((cz - az) * (gx - cx) + (ax - cx) * (gz - cz)) / den, w3 = 1 - w1 - w2;
+        if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue;
+        h = Math.max(h, w1 * A.getY(a) + w2 * A.getY(b) + w3 * A.getY(c));
+      }
+    }
+    if (h > -Infinity) cap = h;
+  }
+  return { x: gx, y: top + 0.005, z: gz, n: 1, cap };
+}
+
+/** (round 6) is the drawn roof grid round (x, z) one plane? its 4 x 4 samples round the point all roof and within 2 cm of
+ *  the plane of the middle 2 x 2 (a flat roof, one pitched face); false off the grid (the old flat grid: true) */
+function roofPlane(t, x, z) {
+  const sf = t?.roofs?.surf;
+  if (!sf) return true;
+  const fx = (x - sf.x0) / sf.step - 0.5, fz = (z - sf.z0) / sf.step - 0.5, i = Math.floor(fx), j = Math.floor(fz), D = sf.data, nx = sf.nx;
+  if (i < 1 || j < 1 || i + 2 >= nx || j + 2 >= sf.nz) return false;
+  const a = D[j * nx + i], b = D[j * nx + i + 1], c = D[(j + 1) * nx + i], d = D[(j + 1) * nx + i + 1];
+  const gu = (b - a + d - c) / 2, gw = (c - a + d - b) / 2, v0 = (a + b + c + d) / 4 - (gu + gw) / 2, tol = 0.02 * sf.q;
+  for (let q = -1; q <= 2; q++) for (let p = -1; p <= 2; p++) {
+    const v = D[(j + q) * nx + i + p];
+    if (!v || Math.abs(v - (v0 + gu * p + gw * q)) > tol) return false;
+  }
+  return true;
+}
 
 function rawRoof(t, x, z) {
   const rf = t.roofs, sf = rf?.surf;
