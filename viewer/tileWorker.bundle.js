@@ -24966,7 +24966,7 @@ function packTile(root, { old = false } = {}) {
   for (const [o, b] of bufs) out.set(b, head + o);
   return out;
 }
-function unpackTile(ab) {
+function unpackTile(ab, { old = false } = {}) {
   const u8 = new Uint8Array(ab), len = new DataView(ab).getUint32(0, true);
   const skel = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + len)));
   const head = 4 + len + 7 & ~7;
@@ -25000,7 +25000,7 @@ function unpackTile(ab) {
     if (Array.isArray(v)) return fill2(v, -1);
     if (T2 in v) {
       const bl = v[T2] === "ArrayBuffer" ? v.n : v.bl;
-      const bk = `${v.o}:${bl}`;
+      const bk = old ? v.o : `${v.o}:${bl}`;
       let buf = made.get(bk);
       if (!buf) {
         buf = ab.slice(head + v.o, head + v.o + bl);
@@ -25182,7 +25182,7 @@ async function capiGet(entry, lite, base) {
   }
   let r;
   try {
-    r = unpackTile(await res.arrayBuffer());
+    r = unpackTile(await res.arrayBuffer(), { old: entry.packOld === true });
   } catch (e) {
     say(entry, lite, `miss (unreadable: ${e?.message || e})`);
     if (!warnedBad) {
@@ -25355,4 +25355,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "1f5e29dc43758538";
+self.__TILE_CODE_HASH = "62587a6b4484b866";

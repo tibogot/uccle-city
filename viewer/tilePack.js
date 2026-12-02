@@ -64,7 +64,7 @@ export function packTile(root, { old = false } = {}) {   // old: ?tilepack=old, 
   return out;
 }
 
-export function unpackTile(ab) {
+export function unpackTile(ab, { old = false } = {}) {   // old: ?tilepack=old, the reader before claude/tilespeed too (keyed on the offset only)
   const u8 = new Uint8Array(ab), len = new DataView(ab).getUint32(0, true);
   const skel = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + len)));
   const head = (4 + len + 7) & ~7;
@@ -84,7 +84,7 @@ export function unpackTile(ab) {
     if (T in v) {
       // the buffer once (its own copy: transferable), each view on it as it was
       const bl = v[T] === "ArrayBuffer" ? v.n : v.bl;
-      const bk = `${v.o}:${bl}`;                     // (claude/tilespeed: offset AND length: an older blob's empty buffer never stands in for its neighbour)
+      const bk = old ? v.o : `${v.o}:${bl}`;          // (claude/tilespeed: offset AND length: an older blob's empty buffer never stands in for its neighbour)
       let buf = made.get(bk);
       if (!buf) { buf = ab.slice(head + v.o, head + v.o + bl); made.set(bk, buf); }
       if (v[T] === "ArrayBuffer") return buf;

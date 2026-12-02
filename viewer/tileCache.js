@@ -141,7 +141,7 @@ async function capiGet(entry, lite, base) {
   // (claude/tilespeed, rule tile-cache-roundtrip) a blob that does not read back is said (once a session) and dropped:
   // the silent miss rebuilt the same tiles on every visit and stored them broken again
   let r;
-  try { r = unpackTile(await res.arrayBuffer()); }
+  try { r = unpackTile(await res.arrayBuffer(), { old: entry.packOld === true }); }
   catch (e) {
     say(entry, lite, `miss (unreadable: ${e?.message || e})`);
     if (!warnedBad) { warnedBad = true; console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: the stored tile does not read back (${e?.message || e}): dropped, rebuilt`); }
