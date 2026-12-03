@@ -103,7 +103,11 @@ function save(req, res, u) {
 
 function serveFile(req, res, file) {
   fs.stat(file, (err, st) => {
-    if (err || !st.isFile()) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    if (err || !st.isFile()) {
+      // (claude/tourpeds) a missing file is printed: a boot that asks for one shows it here (rule boot-no-404)
+      console.log(`[tour] 404 ${req.url}`);
+      res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found");
+    }
     const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}-${(st.ino || 0).toString(36)}"`;
     // (the tour page itself: no-store, so Chrome never keeps a finished tour in the back-forward cache: with its
     // views' memory that was 14 GB held after navigating away)
@@ -138,7 +142,8 @@ const server = http.createServer((req, res) => {
       res.end(req.method === "HEAD" ? undefined : b.code);
     });
   }
-  const base = OVERLAY.has(p) ? HERE : ROOT;
+  // (every tools/tour/views*.json comes from THIS repo too: a baseline of another checkout runs today's views + pins)
+  const base = OVERLAY.has(p) || /^\/tools\/tour\/views[A-Za-z0-9_-]*\.json$/.test(p) ? HERE : ROOT;
   const file = path.join(base, p);
   if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
   serveFile(req, res, file.endsWith(path.sep) ? path.join(file, "index.html") : file);
