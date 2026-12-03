@@ -259,11 +259,10 @@ function straight(steps, setup, each) {
     if (b - a < h1 - h0) { h0 = a; h1 = b; }
   }
   const per = (h1 - h0) / 18000;
+  // (the step's cost in node, for the record: no verdict on a wall time here, rule timing-rows)
+  const t0 = performance.now(); for (let k = 0; k < 6000; k++) round(k); const us = (performance.now() - t0) / 6;
   check(`no allocation: AlphaFlock.step (${ALPHA.n} young: cruise, a stoop, landings, idles, take-offs) < 96 B a frame over 18 000 frames`, per < 96,
-    `heap +${((h1 - h0) / 1024).toFixed(1)} KB (${per.toFixed(1)} B a frame); picks ${F.stats.picks}, lands ${F.stats.lands}, launches ${F.stats.launches}`);
-  // the cost: the flock's step in node
-  const t0 = performance.now(); for (let k = 0; k < 6000; k++) round(k); const ms = (performance.now() - t0) / 6000;
-  check("cost: AlphaFlock.step < 0.1 ms a frame in node", ms < 0.1, `${(ms * 1000).toFixed(1)} us a frame`);
+    `heap +${((h1 - h0) / 1024).toFixed(1)} KB (${per.toFixed(1)} B a frame); picks ${F.stats.picks}, lands ${F.stats.lands}, launches ${F.stats.launches}; ~${us.toFixed(1)} us a step in node`);
 }
 
 // ------------------------------------------------------------------------------------------------ the view (the real v2p rig)
