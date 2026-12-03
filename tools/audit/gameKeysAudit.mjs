@@ -77,12 +77,14 @@ for (const [state, mode] of STATES) {
   const allow = GK.allowedCodes(state, mode);
   for (const [ln, Lay] of Object.entries(LAYOUTS)) {
     fired.length = 0; reached.clear(); driveKeys.length = 0; dk.down.clear(); helps = 0;
-    let helpHits = 0;
+    let helpHits = 0, ownHelp = 0;
+    const hc = state === "free" ? [] : GK.helpCodes(state);   // (claude/falconB1: a game's own help codes, the falcon's H)
     for (const code of CODES) for (const shift of [false, true]) {
       const key = shift ? Lay.shift(code) : Lay.plain(code);
       const before = helps;
       dispatch(code, key, shift);
       if (key === "?" && helps > before) helpHits++;
+      else if (hc.includes(code) && helps > before) ownHelp++;
     }
     const devFired = [...new Set(fired)];
     if (state === "free") {
@@ -96,6 +98,7 @@ for (const [state, mode] of STATES) {
     check(`${label}: no mode / vehicle switch from any key`, devFired.length === 0, devFired.length ? `FIRED: ${devFired.join(", ")} (e.g. ${GK.DEV_KEYS.filter((d) => devFired.includes(d.act)).map((d) => `${d.code} -> ${d.act}`).join(", ")})` : `0 dev switches over ${CODES.length * 2} key presses`);
     check(`${label}: only the game's keys reach the city, all of them`, leaked.length === 0 && missing.length === 0, `${reached.size} reach (${[...reached].filter((c) => !GK.ALWAYS.has(c)).join(" ")}); leaked ${leaked.join(" ") || "none"}; missing ${missing.join(" ") || "none"}`);
     check(`${label}: "?" = the game's controls card`, OLD || helpHits === 1, `help opened ${helpHits} time(s) (${ln === "azerty" ? "Shift + KeyM" : "Shift + Slash"})`);
+    if (hc.length) check(`${label}: its own help key${hc.length > 1 ? "s" : ""} (${hc.join(" ")}) open the card too, never reach the city`, OLD || (ownHelp === hc.length * 2 && hc.every((c) => !reached.has(c))), `opened ${ownHelp} time(s) over ${hc.length * 2} presses; reached the city: ${hc.filter((c) => reached.has(c)).join(" ") || "none"}`);
     allPass.push(label);
   }
 }
@@ -111,7 +114,8 @@ for (const [state, mode] of STATES) {
 
 // ---------------------------------------------------------------- the menu = the registry
 for (const [state, mode] of STATES.filter(([s]) => s !== "free")) {
-  const menu = GK.keyMenu(state, mode), codes = new Set(menu.flatMap((g) => g.rows.flatMap((r) => r.codes)).filter((c) => c !== GK.HELP));
+  const hc = GK.helpCodes(state);       // (the card prints the help keys; the guard takes them, they never reach the city)
+  const menu = GK.keyMenu(state, mode), codes = new Set(menu.flatMap((g) => g.rows.flatMap((r) => r.codes)).filter((c) => c !== GK.HELP && !hc.includes(c)));
   const allow = [...GK.allowedCodes(state, mode)].filter((c) => !GK.ALWAYS.has(c));
   const extra = [...codes].filter((c) => !GK.ALWAYS.has(c) && !allow.includes(c)), miss = allow.filter((c) => !codes.has(c));
   check(`${state}${mode ? ` (${mode})` : ""}: the controls card = the keys it lets through`, extra.length === 0 && miss.length === 0 && menu.some((g) => g.rows.some((r) => r.codes.includes(GK.HELP))),

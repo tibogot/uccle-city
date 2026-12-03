@@ -33,6 +33,9 @@ import { FalconCamera, CAM_OLD } from "./falconCamera.js";
 import { FalconAudio } from "./falconAudio.js";
 import { FalconGame } from "./falconGame.js";
 import { FUN_OLD, CAM_FUN } from "./falconFun.js";
+import { DIVE, DIVE_OLD } from "./falconStoop.js";
+import { CATCH_OLD } from "./falconStrike.js";
+import { keyState } from "../game/gameKeys.js";
 import { FeatherPuff } from "./featherPuff.js";
 import { G } from "./flightModel.js";
 import { STREET } from "../treesStylized.js";
@@ -98,7 +101,8 @@ export class CityFlyer {
     addEventListener("keydown", (e) => {
       if (!this.on || e.repeat || e.target?.closest?.(".upanel") || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
       if (e.code === "Escape") this.onExit?.();
-      else if (e.code === "KeyG") this.debug.visible = !this.debug.visible;
+      // (claude/falconB1: in a game G drops the prey: the collider debug in free roam only)
+      else if (e.code === "KeyG" && (CATCH_OLD || keyState() === "free")) this.debug.visible = !this.debug.visible;
     });
     this.ready = this.init().catch((e) => { this.log(`falcon flight: ${e.message}`); console.error(e); throw e; });
   }
@@ -130,6 +134,7 @@ export class CityFlyer {
     this.fcam = new FalconCamera(this.camera, this.scene);
     this.fcam.streaks.visible = false;
     if (!FUN_OLD) Object.assign(this.fcam.params, CAM_FUN);       // (falcon fun: the speed feel comes in earlier)
+    if (!DIVE_OLD) this.fcam.params.dive = { fov: DIVE.fov, streak: DIVE.streak };   // (claude/falconB1: the stoop's feel)
     this.hints = new ThermalHints(this.air, { scale: 1.4 });
     this.hints.group.visible = false;
     this.scene.add(this.hints.group);
@@ -157,11 +162,13 @@ export class CityFlyer {
   /** the bird's shaders (with `extra` roots): its held prey and (v2) its far LOD's meshes compiled too, then the near
    *  ones shown again */
   async warmBird(extra = []) {
-    const b = this.bird, held = b.held?.mesh;
+    const b = this.bird, held = b.held?.mesh, spare = b.spare?.mesh;
     if (held) held.visible = true;
+    if (spare) spare.visible = true;                   // (claude/falconB1: the spare held bird, its own material)
     for (const m of b.far || []) m.visible = true;
     await this.warm([b.root, ...extra]);
     if (held && b.prey !== held) held.visible = false;
+    if (spare && b.prey !== spare) spare.visible = false;
     if (b.far) { for (const m of b.far) m.visible = false; for (const m of b.meshes) m.visible = true; b.lod = "near"; }
   }
   /** the default model (v2) on a page that booted the current bird (not a falcon page: gymCity.js V2_AT_BOOT): loaded,
@@ -497,6 +504,7 @@ export class CityFlyer {
     const t4 = performance.now();
     this.hints.update(dt * g.timeScale * (g.fun?.slowK ?? 1), g.t, f.pos);
     this.puff?.update(dt * g.timeScale * (g.fun?.slowK ?? 1) * (g.hitStop > 0 ? 0.15 : 1), this.camera.position);
+    this.stepFall(dt * g.timeScale);
     const t5 = performance.now();
     // the camera (the chase / head camera of the lab; V: chase / head, wheel: distance)
     if (this.input.take("camera")) this.fcam.mode = this.fcam.mode === "chase" ? "head" : "chase";
@@ -504,13 +512,27 @@ export class CityFlyer {
     const aim = inp.mouseAim && inp.mouse.locked && g.mode === "fly" ? (this._aim ??= new THREE.Vector3()).set(-Math.sin(inp.aim.yaw) * Math.cos(inp.aim.pitch), Math.sin(inp.aim.pitch), -Math.cos(inp.aim.yaw) * Math.cos(inp.aim.pitch)) : null;
     this.fovCity ??= this.camera.fov;
     this.fcam.update(dt, { pos: g.pos, va: f.va, V: g.mode === "fly" ? f.V : Math.max(f.V, 0.1), phi: f.phi, heading: f.heading, gamma: f.gamma, span: g.span, stun: f.stun, liftRate: f.lift, fold: f.fold, n: f.n },
-      { aim, sun: this.opts.lighting?.sunDir ?? null, steady: (!!g.assist || !!g.gw) && f.assisted, look: inp.look, zoom: inp.zoom, perched: g.mode === "perch", perchYaw: g.perch?.camYaw ?? g.perch?.yaw ?? 0, floor: (x, z) => w.floor(x, z), col: (this._colFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true)), colY: (this._colYFn ??= (x, z, y) => w.column(x, z, y, true)), sight: (this._sightFn ??= (x, z) => w.column(x, z, this.game.f.pos.y).floor), sightWhole: (this._sightWFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true).floor) });
+      { aim, prey: g.sr ? g.strikeView : null, sun: this.opts.lighting?.sunDir ?? null, steady: (!!g.assist || !!g.gw) && f.assisted, look: inp.look, zoom: inp.zoom, perched: g.mode === "perch", perchYaw: g.perch?.camYaw ?? g.perch?.yaw ?? 0, floor: (x, z) => w.floor(x, z), col: (this._colFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true)), colY: (this._colYFn ??= (x, z, y) => w.column(x, z, y, true)), sight: (this._sightFn ??= (x, z) => w.column(x, z, this.game.f.pos.y).floor), sightWhole: (this._sightWFn ??= (x, z) => w.column(x, z, this.game.f.pos.y, true).floor) });
     this.audio?.update(dt, { V: g.mode === "fly" ? f.V : 0, phi: f.phi, fold: f.fold, lift: f.lift, downstroke: this.bird.downstroke, flapLevel: f.flapLevel }, this.camera);
     const t6 = performance.now();
     c.game = t3 - t2; c.hints = t5 - t4; c.camera = t6 - t5;
     this.hudFrame();
     c.total = performance.now() - t0;
     this.cpu.frames.push({ ...c }); if (this.cpu.frames.length > 600) this.cpu.frames.shift();
+  }
+
+  /** (claude/falconB1) a dropped bird: it falls from the talons, tumbling (falconStrike.js PreyFall), then lies where it
+   *  fell; hidden once the camera is 250 m off (a few pixels: no pop you could see) */
+  stepFall(dt) {
+    const g = this.game, F = g?.fall, m = F?.mesh;
+    if (!F || !F.on || !m) return;
+    if (!F.rest) {
+      F.step(dt, this.w.column(F.x, F.z, F.y + 0.5).floor + 0.04);
+      m.position.set(F.x, F.y, F.z);
+      m.rotateX(F.spin * dt * 0.6); m.rotateZ(F.spin * dt * 0.25);
+      m.updateMatrix();
+    }
+    if (Math.hypot(this.camera.position.x - F.x, this.camera.position.z - F.z) > 250) { m.visible = false; F.on = false; F.mesh = null; }
   }
 
   /** HAZE WHILE HIGH: from a few hundred metres up the far-LOD ring's edge shows ((far + 0.5) tiles round the tile

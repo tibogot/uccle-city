@@ -131,6 +131,7 @@ export class Pigeons {
     this.kind = new Uint8Array(n); this.tele = new Float32Array(n); this.dodgeCD = new Float32Array(n);
     this.esc = new Uint8Array(n); this.nearMin = new Float32Array(n).fill(1e9); this.upT = new Float32Array(n).fill(9); this.tame = new Uint8Array(n);
     this.skipI = -1;                     // (falcon fun) a bird the lock lets go for a while
+    this.skipHard = false;               // (claude/falconB1) true: that bird is out of the lock-on altogether (not just last)
     this.escapes = 0;                    // every escape so far (the game's "it got away" line)
     this.why = new Uint8Array(n);        // 1: the alarm came from a ground threat (a person, a car): a local flush, not the whole roof
     this.owner = new Int32Array(roosts.length).fill(-1);
@@ -442,6 +443,7 @@ export class Pigeons {
     const cc = Math.cos(cone);
     for (let i = 0; i < this.max; i++) {
       if (this.state[i] === GONE) continue;
+      if (byAngle && this.skipHard && i === this.skipI) continue;      // (claude/falconB1: a bird let go is not locked again)
       const o = i * 3, ex = this.p[o] - fx, ey = this.p[o + 1] - fy, ez = this.p[o + 2] - fz, d = Math.hypot(ex, ey, ez);
       if (d > maxD || d < 0.01) continue;
       const c = (ex * dx + ey * dy + ez * dz) / d;

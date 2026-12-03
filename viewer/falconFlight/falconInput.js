@@ -13,6 +13,13 @@
 // TAP of Space (< 0.22 s; gamepad RB; a tap on FLAP) = the flap sprint (the "sprint" action).
 import { FlightControls } from "./flightModel.js";
 import { FUN_OLD } from "./falconFun.js";
+import { THROTTLE_OLD } from "./falconStoop.js";
+import { CATCH_OLD } from "./falconStrike.js";
+// (claude/falconB1, falconStoop.js / falconStrike.js) the THROTTLE: Space (gamepad RT / RB, touch FLAP) held = faster
+// (hard wingbeats, the target airspeed up), Q (gamepad LB / B, touch SLOW) held = slower (glide, then the flare); the
+// STOOP: Shift (gamepad LT, touch DIVE, right button) never chases a pigeon; F (gamepad X, touch STRIKE) = chase (held) /
+// strike (in reach); G (gamepad D-pad down, touch DROP) = drop the prey. The keys are the game key registry's
+// (viewer/game/gameKeys.js GAME_KEYS.falcon: the controls card and the HUD line are built from it).
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -36,11 +43,11 @@ export class FalconInput {
     this.pad = null; this.touch = null; this.script = null;   // script: a function (t) -> controls (the verification runs)
     // the player's intent for the flight assist: turn (+1 = left), vert (+1 = up), climb, stoop, half, brake (0..1), aim
     // ({ yaw, pitch } while the mouse aims, else null). One object, refilled every frame.
-    this.intent = { turn: 0, vert: 0, climb: 0, stoop: 0, half: 0, brake: 0, aim: null };
+    this.intent = { turn: 0, vert: 0, climb: 0, stoop: 0, half: 0, brake: 0, aim: null, faster: 0, slower: 0 };
     addEventListener("keydown", (e) => {
       if (!this.enabled || this.skip.has(e.code) || e.target?.closest?.(".upanel") || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
       this.keys.add(e.code); this.device = "keyboard";
-      const once = { KeyE: "land", KeyF: "strike", KeyV: "camera", KeyR: "reset", KeyH: "help", KeyM: "aim" }[e.code];
+      const once = { KeyE: "land", KeyF: "strike", KeyV: "camera", KeyR: "reset", KeyH: "help", KeyM: "aim", KeyG: CATCH_OLD ? null : "drop" }[e.code];
       if (once && !e.repeat) this.actions.add(once);
       if (e.code === "KeyM" && !e.repeat) this.mouseAim = !this.mouseAim;
       if (e.code === "Space" && !e.repeat) this._spaceT = performance.now();
@@ -49,7 +56,7 @@ export class FalconInput {
     addEventListener("keyup", (e) => {
       this.keys.delete(e.code);
       // (falcon fun) a quick tap of Space: the sprint
-      if (e.code === "Space" && !FUN_OLD && this.enabled && this._spaceT && performance.now() - this._spaceT < 220) this.actions.add("sprint");
+      if (e.code === "Space" && !FUN_OLD && THROTTLE_OLD && this.enabled && this._spaceT && performance.now() - this._spaceT < 220) this.actions.add("sprint");
     });
     addEventListener("blur", () => this.keys.clear());
     dom.addEventListener("click", () => { if (this.enabled && this.mouseAim && !this.touch?.on && dom.requestPointerLock) dom.requestPointerLock(); });
@@ -89,6 +96,7 @@ export class FalconInput {
     let flap = has("Space") || this.mouse.flap ? 1 : 0;
     let fold = has("ShiftLeft", "ShiftRight") || this.mouse.tuck ? 1 : has("KeyC") ? 0.5 : 0;
     let brake = has("KeyQ") ? 1 : 0;
+    let faster = flap, slower = brake;                                 // (falconB1: the throttle's keys)
     this.talons = has("KeyF");
     const keyRoll = roll, keyPitch = pitch;
     let sx = 0, sy = 0;                                                // a stick (gamepad / touch), for the intent
@@ -110,12 +118,15 @@ export class FalconInput {
       if (lx) roll = sx = lx;
       if (ly) pitch = sy = this.invert ? -ly : ly;
       flap = Math.max(flap, bt(7)); fold = Math.max(fold, bt(6)); brake = Math.max(brake, bt(1));
+      // (falconB1) the throttle: RT / RB faster, LB / B slower
+      faster = Math.max(faster, bt(7), THROTTLE_OLD ? 0 : bt(5)); slower = Math.max(slower, bt(1), THROTTLE_OLD ? 0 : bt(4));
       this.look.yaw = -ax(2) * 1.4; this.look.pitch = -ax(3) * 0.7;
       this.talons ||= pressed(2);
       const prev = this.pad || [];
       const edge = (i, a) => { if (pressed(i) && !prev[i]) this.actions.add(a); };
       edge(0, "land"); edge(2, "strike"); edge(3, "camera");
-      if (!FUN_OLD) edge(5, "sprint");
+      if (!FUN_OLD && THROTTLE_OLD) edge(5, "sprint");
+      if (!CATCH_OLD) edge(13, "drop");
       this.pad = gp.buttons.map((b) => b.pressed);
     } else if (!this.touch?.on && this.device !== "gamepad") { this.look.yaw *= 0.9; this.look.pitch *= 0.9; }
     // touch
@@ -123,6 +134,7 @@ export class FalconInput {
     if (T?.on) {
       if (T.stick.active) { roll = sx = T.stick.x; pitch = sy = this.invert ? -T.stick.y : T.stick.y; }
       flap = Math.max(flap, T.flap ? 1 : 0); fold = Math.max(fold, T.dive ? 1 : 0);
+      faster = Math.max(faster, T.flap ? 1 : 0); slower = Math.max(slower, T.slow ? 1 : 0);
       this.talons ||= T.talons;
     }
     C.pitch = pitch; C.roll = roll; C.flap = flap; C.fold = fold; C.brake = brake;
@@ -131,6 +143,7 @@ export class FalconInput {
     const ir = keyRoll || sx, ip = keyPitch || sy;
     I.turn = -clamp(ir, -1, 1); I.vert = clamp(ip, -1, 1);
     I.climb = flap > 0.5 ? 1 : 0; I.stoop = fold > 0.8 ? 1 : 0; I.half = fold > 0.3 && fold <= 0.8 ? 1 : 0; I.brake = brake;
+    if (!THROTTLE_OLD) { I.faster = faster; I.slower = slower; } else { I.faster = 0; I.slower = null; }
     I.aim = aiming && !ir && !ip ? this.aim : null;
     if (aiming && !CTL_OLD) {
       // keys / stick while the mouse aims: the aim follows the bird (let go: it is where the bird now goes)
@@ -155,9 +168,9 @@ export class FalconInput {
 .ftouch button.on{background:rgba(111,168,255,.75)}`;
     const st = document.createElement("style"); st.textContent = css; document.head.append(st);
     const el = document.createElement("div"); el.className = "ftouch";
-    el.innerHTML = `<div class="stick"><div class="knob"><i></i></div></div><div class="btns"><button data-k="talons">${FUN_OLD ? "TALONS" : "STRIKE"}</button><button data-k="land">LAND</button><button data-k="dive">DIVE</button><button data-k="flap">FLAP</button><button data-k="cam">CAM</button></div>`;
+    el.innerHTML = `<div class="stick"><div class="knob"><i></i></div></div><div class="btns"><button data-k="talons">${FUN_OLD ? "TALONS" : "STRIKE"}</button><button data-k="land">LAND</button><button data-k="dive">DIVE</button><button data-k="flap">${THROTTLE_OLD ? "FLAP" : "FASTER"}</button><button data-k="cam">CAM</button>${THROTTLE_OLD ? "" : '<button data-k="slow">SLOWER</button>'}${CATCH_OLD ? "" : '<button data-k="drop">DROP</button>'}</div>`;
     document.body.append(el);
-    const T = this.touch = { on: true, el, stick: { active: false, x: 0, y: 0 }, flap: false, dive: false, talons: false };
+    const T = this.touch = { on: true, el, stick: { active: false, x: 0, y: 0 }, flap: false, dive: false, talons: false, slow: false };
     const zone = el.querySelector(".stick"), knob = el.querySelector(".knob"), dot = knob.firstChild;
     let id = null, ox = 0, oy = 0;
     zone.addEventListener("pointerdown", (e) => { id = e.pointerId; ox = e.clientX; oy = e.clientY; knob.style.display = "block"; knob.style.left = ox + "px"; knob.style.top = oy + "px"; T.stick.active = true; zone.setPointerCapture(id); this.device = "touch"; });
@@ -175,8 +188,9 @@ export class FalconInput {
         e.preventDefault(); b.classList.add("on");
         if (k === "flap") { T.flap = true; T.flapT = performance.now(); } else if (k === "dive") T.dive = true; else if (k === "talons") { T.talons = true; this.actions.add("strike"); }
         else if (k === "land") this.actions.add("land"); else if (k === "cam") this.actions.add("camera");
+        else if (k === "slow") T.slow = true; else if (k === "drop") this.actions.add("drop");
       });
-      const up = () => { b.classList.remove("on"); if (k === "flap" && T.flap && !FUN_OLD && performance.now() - (T.flapT || 0) < 220) this.actions.add("sprint"); if (k === "flap") T.flap = false; if (k === "dive") T.dive = false; if (k === "talons") T.talons = false; };
+      const up = () => { b.classList.remove("on"); if (k === "flap" && T.flap && !FUN_OLD && performance.now() - (T.flapT || 0) < 220) this.actions.add("sprint"); if (k === "flap") T.flap = false; if (k === "dive") T.dive = false; if (k === "talons") T.talons = false; if (k === "slow") T.slow = false; };
       b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("pointerleave", up);
     }
     this.mouseAim = false;

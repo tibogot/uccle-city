@@ -37,6 +37,15 @@ const GAME_ROWS = [
   { k: ["KeyH"], label: "photo mode (hide the HUD)" },
   { k: [HELP], label: "these controls", hud: "controls" },
 ];
+// (claude/falconB1) the falcon's controls, rethought (owner 2026-12-02: "i cant really see how to dive very fast and straight
+// ... slowing down and increase his speed in a better and more friendly way, also always be careful with the shortcuts
+// that they are all easy to access"): every key under the left hand round W A S D (Space, Shift, Q, E, F, G, C, V; H the
+// controls), the gamepad's beside them (pad: what the controls card prints). ?falcondive=old / ?falconthrottle=old /
+// ?falconcatch=old keep the rows before for what they switch back.
+const FQ = typeof location !== "undefined" ? location.search : "";
+const F_DIVE_OLD = /[?&]falcondive=old(&|$)/.test(FQ), F_THR_OLD = /[?&]falconthrottle=old(&|$)/.test(FQ), F_CATCH_OLD = /[?&]falconcatch=old(&|$)/.test(FQ);
+/** the falcon's H: its controls card (as "?"); photo mode moves to its pause menu (H leaves it) */
+const FALCON_HELP = ["KeyH"];
 const CALLS = [
   { k: ["KeyY"], label: "take a radio call", hud: "calls", join: ["KeyX"] },
   { k: ["KeyX"], label: "let a call go" },
@@ -61,23 +70,28 @@ export const GAME_KEYS = {
     ]],
     ["Game", GAME_ROWS],
   ], menu: [{ id: "reset", label: "Reset the car" }] },
-  falcon: { title: "Falcon", groups: [
+  falcon: { title: "Falcon", help: FALCON_HELP, groups: [
     ["Fly", [
-      { k: ["KeyA", "KeyD"], alt: ["ArrowLeft", "ArrowRight"], label: "steer (or click: the mouse aims)", hud: "steer" },
-      { k: ["KeyW", "KeyS"], alt: ["ArrowUp", "ArrowDown"], label: "nose down / up" },
-      { k: ["Space"], label: "climb (flap) · a tap: sprint", hud: "climb" },
-      { k: ["ShiftLeft"], label: "stoop (fold the wings)", hud: "stoop" },
-      { k: ["KeyC"], label: "half fold: a fast glide" },
-      { k: ["KeyQ"], label: "brake (flare)" },
+      { k: ["KeyA", "KeyD"], alt: ["ArrowLeft", "ArrowRight"], pad: "left stick", label: "steer (or click: the mouse aims)", hud: "steer" },
+      { k: ["KeyW", "KeyS"], alt: ["ArrowUp", "ArrowDown"], pad: "left stick", label: "nose down / up" },
+      F_THR_OLD ? { k: ["Space"], pad: "RT", label: "climb (flap) · a tap: sprint", hud: "climb" }
+        : { k: ["Space"], pad: "RT / RB", label: "faster: flap harder, the target speed up (hold) · with nose up: a climb · on a perch: take off", hud: "faster" },
+      F_THR_OLD ? { k: ["KeyQ"], pad: "B", label: "brake (flare)" }
+        : { k: ["KeyQ"], pad: "LB / B", label: "slower: glide, then brake with the wings and tail (hold)", hud: "slower" },
+      F_DIVE_OLD ? { k: ["ShiftLeft"], pad: "LT", label: "stoop (fold the wings)", hud: "stoop" }
+        : { k: ["ShiftLeft"], pad: "LT", label: "STOOP: tuck and dive fast, straight where you look (nose down: steeper, nose up: shallower) · let go: pull out", hud: "stoop" },
+      { k: ["KeyC"], pad: "LT half", label: "half fold: a fast glide" },
     ]],
     ["Hunt", [
-      { k: ["KeyF"], label: "talons · hold on a pigeon in view: dive onto it", hud: "dive" },
-      { k: ["KeyE"], label: "land on the perch in reach / take off", hud: "land" },
-      { k: ["KeyV"], label: "camera (chase / head)", hud: "camera" },
+      F_CATCH_OLD ? { k: ["KeyF"], pad: "X", label: "talons · hold on a pigeon in view: dive onto it", hud: "dive" }
+        : { k: ["KeyF"], pad: "X", label: "hold: chase the marked pigeon · close and ahead: the STRIKE", hud: "chase" },
+      ...(F_CATCH_OLD ? [] : [{ k: ["KeyG"], pad: "D-pad down", label: "drop the prey (one at a time)", hud: "drop", modes: /^(missions|free)$/ }]),
+      { k: ["KeyE"], pad: "A", label: "land on the perch in reach / take off (the eyrie's ledge with prey: deliver it)", hud: "land" },
+      { k: ["KeyV"], pad: "Y", label: "camera (chase / head)", hud: "camera" },
       { k: ["KeyR"], label: "start the course again", hud: "again", modes: /^rings-/ },
     ]],
-    ["Game", GAME_ROWS],
-  ], menu: [{ id: "reset", label: "Back to Saint-Job", modes: /^(missions|free)$/ }] },
+    ["Game", GAME_ROWS.map((r) => (r.k[0] === "KeyH" ? { k: ["KeyH", HELP], label: "these controls (photo mode: the pause menu)", hud: "controls" } : r.k[0] === HELP ? null : r)).filter(Boolean)],
+  ], menu: [{ id: "reset", label: "Back to Saint-Job", modes: /^(missions|free)$/ }, { id: "photo", label: "Photo mode (H: back)" }] },
   demo: { title: "Kit demo", groups: [
     ["Drive", [
       { k: MOVE, alt: ARROWS, label: "throttle, brake / reverse, steer", hud: "drive" },
@@ -120,7 +134,7 @@ export function allowedCodes(s = keyState(), m = mode) {
   const T = tableOf(s);
   if (!T) return null;
   const out = new Set(ALWAYS);
-  for (const [, rows] of T.groups) for (const r of rows) if (rowOn(r, m)) for (const c of [...r.k, ...(r.alt || [])]) if (c !== HELP) out.add(c);
+  for (const [, rows] of T.groups) for (const r of rows) if (rowOn(r, m)) for (const c of [...r.k, ...(r.alt || [])]) if (c !== HELP && !T.help?.includes(c)) out.add(c);
   if (out.has("ShiftLeft")) out.add("ShiftRight");
   return out;
 }
@@ -142,7 +156,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export function keyMenu(s = keyState(), m = mode) {
   const T = tableOf(s);
   if (!T) return [];
-  return T.groups.map(([title, rows]) => ({ title, rows: rows.filter((r) => rowOn(r, m)).map((r) => ({ codes: [...r.k, ...(r.alt || [])], keys: r.k.map(capOf), alt: (r.alt || []).map(capOf), label: r.label })) }))
+  return T.groups.map(([title, rows]) => ({ title, rows: rows.filter((r) => rowOn(r, m)).map((r) => ({ codes: [...r.k, ...(r.alt || [])], keys: r.k.map(capOf), alt: (r.alt || []).map(capOf), pad: r.pad || "", label: r.label })) }))
     .filter((g) => g.rows.length);
 }
 /** the HUD's one line (innerHTML): the rows with a `hud` label */
@@ -156,6 +170,8 @@ export function keyLine(s = keyState(), m = mode) {
   }
   return parts.join(" · ");
 }
+/** (claude/falconB1) the codes that open a game's controls card besides "?" (the falcon: H) */
+export function helpCodes(s = keyState()) { return tableOf(s)?.help || []; }
 /** the game's pause-menu entries (reset ...) for the mode */
 export function menuEntries(s = keyState(), m = mode) { return (tableOf(s)?.menu || []).filter((e) => rowOn(e, m)); }
 
@@ -175,6 +191,14 @@ export function installKeyGuard(win = globalThis, { old = GAMEKEYS_OLD } = {}) {
     win.addEventListener("keydown", (e) => {
       const s = keyState();
       if (s === "free" || typing(e)) return;
+      // (claude/falconB1) a game's own help codes (the falcon: H) open its card too; in photo mode H still leaves it
+      const hc = tableOf(s)?.help;
+      if (hc && hc.includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.code === "KeyH" && globalThis.document?.body?.classList?.contains("photo"))) {
+        e.stopImmediatePropagation(); e.preventDefault?.();
+        if (!e.repeat) { stats.help++; onHelp?.(); }
+        return;
+      }
+      if (hc && e.code === "KeyH" && globalThis.document?.body?.classList?.contains("photo")) return;
       if (e.key === HELP && !e.ctrlKey && !e.metaKey && !e.altKey) {          // the game's controls card, never the dev help / the map
         e.stopImmediatePropagation(); e.preventDefault?.();
         if (!e.repeat) { stats.help++; onHelp?.(); }

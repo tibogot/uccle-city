@@ -22,6 +22,8 @@
 // Frame: world metres, +y up; heading 0 = toward -z, positive = turning left (three.js yaw, as flightModel.js);
 // phi = bank, > 0 = right wing down (a right turn), as flightModel.js: the bird and the camera read it that way.
 
+import { DIVE, DIVE_OLD, THROTTLE_OLD, Throttle } from "../falconFlight/falconStoop.js";
+
 export const G = 9.81, RHO = 1.2;
 /** v2's Walk clip (tools/blender/falconV2b.py WALK_*: a 0.10 m stance sweep, 60 % stance, 12 frames at 24 fps): the
  *  speed its stance feet stay planted at, played at rate 1 (0.33 m/s). The gym's walk is this speed (GYM.walk) */
@@ -49,6 +51,7 @@ export const GYM = {
 };
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const THROTTLE_BRAKE = 1 / 6, THROTTLE_BRAKE_MAX = 0.85;     // (falconStoop.js THROTTLE.brake / brakeMax)
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (c, t, r, dt) => c + (t - c) * (1 - Math.exp(-r * dt));
@@ -58,7 +61,7 @@ const cfg = (fold, k) => (fold < 0.5 ? lerp(GYM[k].spread, GYM[k].half, fold / 0
 /** the controls (any device fills them): aimYaw / aimPitch (rad, null = no aim), turn (+1 left), vert (+1 nose up),
  *  power 0..1 (Space), stoop 0..1 (Shift), half 0..1 (C), brake 0..1 (Q), land (E, one-shot), jump (Space press) */
 export class GymControls {
-  constructor() { this.aimYaw = null; this.aimPitch = 0; this.turn = 0; this.vert = 0; this.power = 0; this.stoop = 0; this.half = 0; this.brake = 0; this.land = false; this.jump = false; this.talons = 0; }
+  constructor() { this.aimYaw = null; this.aimPitch = 0; this.turn = 0; this.vert = 0; this.power = 0; this.stoop = 0; this.half = 0; this.brake = 0; this.land = false; this.jump = false; this.talons = 0; this.faster = 0; this.slower = 0; }
 }
 /** FalconInput (viewer/falconFlight/falconInput.js) -> GymControls: its intent I (turn + = left, vert, aim) and raw
  *  controls R (flap, fold, brake). The lab and tools/falconGymTest.mjs both go through this one mapping. */
@@ -66,6 +69,9 @@ export function fillGymControls(C, I, R) {
   if (I.aim) { C.aimYaw = I.aim.yaw; C.aimPitch = I.aim.pitch; } else C.aimYaw = null;
   C.turn = I.turn; C.vert = I.vert;
   C.power = R.flap; C.stoop = R.fold > 0.8 ? 1 : 0; C.half = R.fold > 0.3 && R.fold <= 0.8 ? 1 : 0; C.brake = R.brake;
+  // (claude/falconB1, falconStoop.js) the throttle: Space / RT faster, Q / LB / B slower (the flare comes from the target)
+  C.faster = I.faster ?? 0; C.slower = I.slower ?? 0;
+  if (!THROTTLE_OLD && (I.slower != null)) C.brake = 0;
   return C;
 }
 /** the bird's body roll (three.js z of the root, YXZ order, nose -z, right wing +x) from phi (> 0 = right wing down):
@@ -89,6 +95,10 @@ export class GymFlight {
     this.hopT = null; this.launchT = null; this.landT = null; this.after = null;
     this.avoid = { yaw: 0, pitch: 0, d: Infinity };
     this.air = null;
+    // (claude/falconB1, falconStoop.js) the target airspeed and the stoop's eased path (diveG: NaN = none; pulling: the
+    // pull-out after a release)
+    this.thr = THROTTLE_OLD ? null : new Throttle();
+    this.diveG = NaN; this.pulling = false; this.stoops = 0;
   }
 
   say(kind, s) { this.events.push({ kind, s, t: this.t }); if (this.events.length > 20) this.events.shift(); }
@@ -144,7 +154,14 @@ export class GymFlight {
     const diveOk = this.gamma < -0.3 || V > 35;
     const foldT = this.guarding ? 0.45 : C.stoop > 0.5 ? (diveOk ? 1 : 0.55) : C.half > 0.5 ? 0.5 : 0;
     this.fold = ease(this.fold, foldT, foldT > this.fold ? 5 : 3.5, dt);
-    this.brake = ease(this.brake, C.brake, 6, dt);
+    // (claude/falconB1) the throttle: the target airspeed (Space / Q held ramp it); slowing (Q) faster than the target:
+    // the flare + the tail, by how much; at the bottom of the range with Q still held: the full flare (the old Q)
+    let brakeT = C.brake;
+    if (this.thr) {
+      this.thr.step(dt, Math.max(C.faster, C.power > 0.5 ? 1 : 0), C.slower, this.extraMass > 0);
+      if (C.slower > 0.05) brakeT = Math.max(brakeT, clamp((V - this.thr.vT - 1) * THROTTLE_BRAKE, 0, THROTTLE_BRAKE_MAX), this.thr.atMin() ? C.slower : 0);
+    }
+    this.brake = ease(this.brake, brakeT, 6, dt);
     // --- the target direction
     let psiT = this.heading, gamT = 0;
     if (C.aimYaw != null) { psiT = C.aimYaw; gamT = C.aimPitch; }
@@ -152,7 +169,30 @@ export class GymFlight {
       if (C.turn) psiT = this.heading + C.turn * 0.9;
       gamT = C.vert ? C.vert * 0.7 : 0;                      // let go: level (auto-level)
     }
-    if (C.stoop > 0.5) gamT = Math.min(gamT, -0.6);            // the stoop: at least ~35 deg down
+    if (C.stoop > 0.5 && DIVE_OLD) gamT = Math.min(gamT, -0.6);            // the stoop: at least ~35 deg down
+    // (claude/falconB1) THE STOOP: straight along the view (the aim's pitch, >= 35 deg down) or, keys only, 66 deg down
+    // (W steeper, S shallower), the heading held; pushed over at DIVE.pushIn; let go: the PULL-OUT eased up at
+    // DIVE.pullRate to at least DIVE.pullTo (a minimum pull-out), the ground guard below still authoritative
+    if (!DIVE_OLD) {
+      const st = C.stoop > 0.5;
+      if (st) {
+        if (C.aimYaw != null) gamT = Math.min(C.aimPitch, DIVE.minAim);
+        else { gamT = DIVE.pitch + (C.vert < 0 ? (DIVE.pitch - DIVE.steep) * C.vert : (DIVE.shallow - DIVE.pitch) * C.vert); psiT = this.heading + C.turn * DIVE.turn; }
+        if (!(this.diveG === this.diveG)) { this.diveG = Math.min(this.gamma, 0); this.stoops++; }
+        this.pulling = false;
+        // (keys: pushed over at pushIn, no lurch; the mouse aim is the player's own smooth hand: followed as it is)
+        if (C.aimYaw != null) this.diveG = gamT; else this.diveG += clamp(gamT - this.diveG, -DIVE.pushIn * dt, DIVE.pushIn * dt);
+        gamT = this.diveG;
+      } else if (this.diveG === this.diveG) {
+        // the pull-out: from where the path is now, up at the pull rate, to at least pullTo
+        if (!this.pulling) { this.pulling = true; this.diveG = Math.min(this.diveG, this.gamma); }
+        // (keys: at least pullTo, W held does not keep it diving; the mouse aim: up to the aim, a dive on at a ring below)
+        const want = C.aimYaw != null ? gamT : Math.max(gamT, DIVE.pullTo);
+        this.diveG = Math.min(want, this.diveG + (C.aimYaw != null ? DIVE.pullAim : DIVE.pullRate) * dt);
+        gamT = Math.max(this.diveG, Math.min(gamT, this.diveG));
+        if (this.diveG >= want - 1e-3 || this.gamma >= DIVE.pullTo) { this.diveG = NaN; this.pulling = false; }
+      }
+    }
     // slow and climbing: keep flying (no stall): the path target eases down as the speed nears the stall
     const vs = cfg(this.fold, "stallV");
     if (gamT > 0 && C.power < 0.5) gamT *= smooth(V, vs + 1, vs + 8);
@@ -204,7 +244,7 @@ export class GymFlight {
     let u = 0;
     if (C.power > 0.05) u = C.power;
     else if (this.fold < 0.3 && this.gamma > -0.12) {
-      const need = (D + m * G * Math.sin(this.gamma) + m * (P.cruise - V) * 0.6) / Math.max(Tmax, 1e-3);
+      const need = (D + m * G * Math.sin(this.gamma) + m * ((this.thr ? this.thr.vT : P.cruise) - V) * 0.6) / Math.max(Tmax, 1e-3);
       const duty = clamp(need, 0, 0.85);
       this.burst -= dt;
       if (this.burst <= 0) { this.burstOn = !this.burstOn && duty > 0.05; this.burst = this.burstOn ? 0.9 : (duty > 0.05 ? 0.9 * (1 - duty) / duty : 0.5); this.burst = Math.min(this.burst, 3); }
@@ -214,7 +254,7 @@ export class GymFlight {
     const T = Tmax * u;
     this.flapLevel = ease(this.flapLevel, u > 0 ? (C.power > 0.05 ? 1 : 0.55) : 0, 8, dt);
     this.stamina = clamp(this.stamina - (C.power > 0.05 ? P.stamina.power * C.power : u * P.stamina.cruise) * dt + (u === 0 ? P.stamina.regen * dt : 0), 0, 1);
-    const push = P.stoopPush * G * Math.max(0, -Math.sin(this.gamma)) * smooth(this.fold, 0.55, 1);
+    const push = (DIVE_OLD ? P.stoopPush : DIVE.push * (1 - smooth(V, DIVE.fadeFrom, DIVE.top))) * G * Math.max(0, -Math.sin(this.gamma)) * smooth(this.fold, 0.55, 1);
     const Vdot = (T - D) / m - G * Math.sin(this.gamma) + push;
     // --- integrate the path
     V = Math.max(1, V + Vdot * dt);

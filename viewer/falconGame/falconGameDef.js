@@ -62,6 +62,7 @@ const S = {
     if (fl.bird.prey || !fam?.preyMesh) return;
     fl.bird.carry(fam.preyMesh, fam.nestMat);
     g.f.extraMass = 0.33; g.score.carriedSince = g.t; g.score.lastStrike = 20;
+    g.hold?.take("feral pigeon", "pigeons", null, g.t);                // (claude/falconB1: the held prey's state)
     S.hunt.mux.carried = { kind: "feral pigeon", slot: "pigeons" };
   },
 };
@@ -126,7 +127,8 @@ export const FALCON_GAME = {
 
   // (claude/gamekeys) the pause menu's "Back to Saint-Job": what R did (a stray R jumped the falcon there); in a ring
   // course R stays its key (start the course again: viewer/game/gameKeys.js)
-  onAction(kit, a) { if (a === "reset") S.game()?.reset?.(); },
+  // (claude/falconB1) photo mode from the pause menu: in the falcon game H is the controls card (H leaves photo mode)
+  onAction(kit, a) { if (a === "reset") S.game()?.reset?.(); else if (a === "photo") window.__devPanel?.photo?.(true); },
 
   async start(kit, { mode, options }) {
     S.kit = kit;
@@ -207,7 +209,7 @@ export const FALCON_GAME = {
         if (S.mobbers.active) {
           S.mobbers.update(dt * g.timeScale, g.f, !!fl.bird.prey, (x, z) => fl.w.floor(x, z));
           for (const e of S.mobbers.events.splice(0)) {
-            if (e.kind === "stolen") { fl.bird.drop(); g.f.extraMass = 0; S.hunt.mux.carried = null; kit.radio("The falcon", "The gull has it! Gone.", { icon: "falcon", urgent: true }); }
+            if (e.kind === "stolen") { fl.bird.drop(); g.f.extraMass = 0; S.hunt.mux.carried = null; g.hold?.release("stolen", g.t); kit.radio("The falcon", "The gull has it! Gone.", { icon: "falcon", urgent: true }); }
             else if (e.kind === "chased") { kit.record.score += 15; if (S.mobbers.crowsLeft() > 0) kit.hud.radio("Saint-Job", `A crow bolts! ${S.mobbers.crowsLeft()} left.`, { icon: "falcon" }); }
             else if (e.kind === "veer") kit.hud.radio("Saint-Job", "The gull veers off. It will be back.", { icon: "falcon" });
           }

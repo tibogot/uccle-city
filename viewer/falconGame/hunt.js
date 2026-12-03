@@ -21,6 +21,10 @@
 // assist (a few flops); the mux copies 3.7 KB of states; gauges at 4 Hz, diffed DOM writes; no allocation per frame.
 import { PIGEON } from "../falconFlight/pigeons.js";
 import { FUN, strikeScale } from "../falconFlight/falconFun.js";
+// (claude/falconB1) the throttle bar, the stoop hint, the strike marker, one prey at a time (falconStoop.js / falconStrike.js)
+import { THROTTLE, DIVE, DIVE_OLD, THROTTLE_OLD } from "../falconFlight/falconStoop.js";
+import { CATCH_OLD } from "../falconFlight/falconStrike.js";
+import { capOf } from "../game/gameKeys.js";
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -48,6 +52,18 @@ const CSS = `
 .fg .fg-tgt.lock::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 0 6px rgba(0,0,0,.6); }
 .fg .fg-tgt.lock.ok::after { background: #8ef0a6; }
 .fg .fg-banner small { display: block; margin-top: 4px; font-size: 13px; font-weight: 800; letter-spacing: .06em; color: #8ef0a6; }
+/* (falconB1) the marker: a thin soft outline the size of the bird on screen (no blob), its pill only when it matters */
+.fg .fg-tgt.lock.b1 { border-width: 1.5px; border-color: rgba(255,255,255,.6); box-shadow: 0 0 6px rgba(255,255,255,.25); }
+.fg .fg-tgt.lock.b1::after { width: 4px; height: 4px; margin: -2px; }
+.fg .fg-tgt.lock.b1.ok { border-color: #8ef0a6; box-shadow: 0 0 10px rgba(120,240,150,.45); }
+.fg .fg-tgt.lock.b1 span { font-size: 10px; opacity: .8; }
+.fg .fg-tgt.lock.b1 b { display: none; } .fg .fg-tgt.lock.b1.pill b { display: block; }
+.fg .fg-tgt.lock.b1.win b { background: #8ef0a6; color: #0b1a0f; border-color: transparent; }
+.fg .fg-thr { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); margin-top: 7px; }
+.fg .fg-thr u { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #79b4ff; width: 0; transition: width .25s linear; }
+.fg .fg-thr i { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #ffcc33; left: 0; transition: left .25s linear; }
+.fg .fg-thr.over u { background: #9fd0ff; }
+.fg .fg-thrl { display: flex; justify-content: space-between; font-size: 10.5px; color: #a9b4c0; margin-top: 3px; }
 @media (max-width: 640px) { .fg .fg-goal { top: 6px; font-size: 11.5px; } .fg .fg-hint { font-size: 13px; bottom: 150px; white-space: normal; width: calc(100vw - 32px); text-align: center; } }
 body.fg-on .fhud, body.fg-on .fring.tgt { display: none !important; }
 body.fg-on .ghud .g-stats span:nth-child(n+2) { display: none; }
@@ -224,13 +240,14 @@ export class FalconHunt {
       <div class="fg-card fg-hint"></div>
       <div class="fg-card fg-hunger"><h4>The eyases</h4>${[0, 1, 2].map((i) => `<div class="fg-eyas" data-e="${i}"><span>eyas ${i + 1}</span><div><u></u></div></div>`).join("")}</div>
       <div class="fg-card fg-gauge"><b>0</b><small>km/h</small><div class="fg-row"><i>height</i><span class="fg-alt">0 m</span></div><div class="fg-row"><i>climb</i><span class="fg-vy">0.0 m/s</span></div><div class="fg-row"><i>load</i><span class="fg-n">1.0 g</span></div>
+        ${THROTTLE_OLD ? "" : '<div class="fg-thr"><u></u><i></i></div><div class="fg-thrl"><span>speed</span><span class="fg-thrt">target</span></div>'}
         <div class="fg-sta"><u></u></div><div class="fg-assist"></div><div class="fg-chip"></div></div>`;
     document.body.append(el);
     const q = (s) => el.querySelector(s);
     this.e = { g: q(".fg-g"), flash: q(".fg-flash"), tgt: q(".fg-tgt"), tgtL: q(".fg-tgt span"), tgtB: q(".fg-tgt b"), banner: q(".fg-banner"), bannerP: q(".fg-banner p"), bannerS: q(".fg-banner small"),
       arrow: q(".fg-arrow"), arrowI: q(".fg-arrow i"), arrowL: q(".fg-arrow span"), goal: q(".fg-goal"), goalL: q(".fg-goal span"), goalC: q(".fg-goal em"), hint: q(".fg-hint"),
       hunger: q(".fg-hunger"), eyas: [...el.querySelectorAll(".fg-eyas")], eyasU: [...el.querySelectorAll(".fg-eyas u")],
-      speed: q(".fg-gauge b"), alt: q(".fg-alt"), vy: q(".fg-vy"), assist: q(".fg-assist"), n: q(".fg-n"), sta: q(".fg-sta"), staU: q(".fg-sta u"), chip: q(".fg-chip") };
+      speed: q(".fg-gauge b"), thr: q(".fg-thr"), thrU: q(".fg-thr u"), thrI: q(".fg-thr i"), thrT: q(".fg-thrt"), alt: q(".fg-alt"), vy: q(".fg-vy"), assist: q(".fg-assist"), n: q(".fg-n"), sta: q(".fg-sta"), staU: q(".fg-sta u"), chip: q(".fg-chip") };
   }
   show(on) { document.body.classList.toggle("fg-on", on); if (!on) { this.e.tgt.classList.remove("on"); this.e.arrow.classList.remove("on"); this.cache.delete("arrow.on"); } }
   set(k, el, v, prop = "textContent") { if (this.cache.get(k) === v) return; this.cache.set(k, v); if (prop === "width") el.style.width = v; else el[prop] = v; }
@@ -267,7 +284,7 @@ export class FalconHunt {
     // prey source
     if (g.pigeons !== this.mux) { g.pigeons = this.mux; g.target = -1; }
     this.gpu?.update(performance.now(), f.pos.x, f.pos.y, f.pos.z);
-    this.mux.off = !!fl.bird.prey && !g.fun;
+    this.mux.off = !!fl.bird.prey && (!g.fun || !!g.sr);              // (falconB1: one prey at a time)
     this.mux.sync(g.fun ? this.drawnFlocks(f) : this.nearestFlock(f), g);
     if (this.mux.off && g.target >= 0) { g.target = -1; g.window = null; }
     // the catch / the delivery (falconGame.js counts them)
@@ -276,7 +293,8 @@ export class FalconHunt {
     if (g.fun && g.fun.misses > (this.last.misses ?? 0)) { this.last.misses = g.fun.misses; this.missed(g); }
     if (sc.delivered > this.last.delivered) { this.last.delivered = sc.delivered; this.onDeliver?.(this.mux.carried, g); this.mux.carried = null; }
     // the slow motion after the hit-stop: time eased back to 1
-    if (this.strikeAge >= 0) {
+    if (g.sr) this.strikeAge = -1;                                     // (falconB1: the strike owns the time scale)
+    else if (this.strikeAge >= 0) {
       // (round 3, falcon fun) the catch's slow motion: FUN.strike.slow held, then eased back (real time)
       this.strikeAge += dt;
       g.timeScale = strikeScale(this.strikeAge);
@@ -331,14 +349,24 @@ export class FalconHunt {
     if (this.cache.get("tgt.on") !== true) { this.cache.set("tgt.on", true); E.tgt.classList.add("on"); }
     // the ticks close in with the time to intercept (2 s -> 0)
     // (round 3, falcon fun: never under 34 px, a dot at its centre: the lock is always obvious)
-    const size = (g.fun ? 34 : 22) + 50 * smooth(w.tti, 0, 2.5);
+    // (falconB1: the bird's own size on screen x 2.4, 16-44 px: a soft outline round it, not a blob over it)
+    const b1 = !!g.sr;
+    const size = b1 ? clamp(2.4 * 0.9 * innerHeight / (2 * Math.tan((this.camera.fov || 60) * Math.PI / 360) * Math.max(w.d, 1)), 16, 44) : (g.fun ? 34 : 22) + 50 * smooth(w.tti, 0, 2.5);
     const x = (v.x * 0.5 + 0.5) * innerWidth - size / 2, y = (-v.y * 0.5 + 0.5) * innerHeight - size / 2;
     E.tgt.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     const sz = size.toFixed(0);
     if (this.cache.get("tgt.sz") !== sz) { this.cache.set("tgt.sz", sz); E.tgt.style.width = E.tgt.style.height = `${sz}px`; }
     const fun = !!g.fun;
     this.cls("tgt", E.tgt, "lock", fun);
-    if (fun) {
+    this.cls("tgt", E.tgt, "b1", b1);
+    if (b1) {
+      // (falconB1) green in the strike window ("F STRIKE"), "CHASE" while F chases it, else no pill (the outline only)
+      const win = !!w.strike, pill = w.tele ? "DODGE!" : win ? (this.touchy() ? "STRIKE!" : `${capOf("KeyF")} STRIKE`) : g.fun.diving ? "CHASE" : w.d < 60 ? (this.touchy() ? "hold STRIKE" : `hold ${capOf("KeyF")}`) : "";
+      this.cls("tgt", E.tgt, "ok", win); this.cls("tgt", E.tgt, "win", win); this.cls("tgt", E.tgt, "pill", !!pill);
+      this.cls("tgt", E.tgt, "tele", !!w.tele); this.cls("tgt", E.tgt, "diving", false); this.cls("tgt", E.tgt, "racer", w.kind === "racer");
+      this.cls("tgt", E.tgt, "far", false); this.cls("tgt", E.tgt, "strike", false);
+      if (this.cache.get("tgt.b") !== pill) { this.cache.set("tgt.b", pill); E.tgtB.textContent = pill; }
+    } else if (fun) {
       // (falcon fun) the soft ring: green in reach soon, orange when the bird is about to dodge; HOLD F / DIVING
       this.cls("tgt", E.tgt, "ok", w.tti < 1.2 || w.d < 15);
       this.cls("tgt", E.tgt, "tele", !!w.tele);
@@ -354,11 +382,19 @@ export class FalconHunt {
       if (this.cache.get("tgt.b") !== "F") { this.cache.set("tgt.b", "F"); E.tgtB.textContent = "F"; }
     }
     const kn = fun && w.kind ? (w.kind === "racer" ? "RACER x2" : w.kind) : "";
-    const lab = `${this.mux.kind(w.i)}${kn ? ` · ${kn}` : ""} · ${Math.round(w.d / 5) * 5} m`;
+    const lab = b1 && w.d > 90 ? "" : `${this.mux.kind(w.i)}${kn ? ` · ${kn}` : ""} · ${Math.round(w.d / 5) * 5} m`;
     if (this.cache.get("tgt.l") !== lab) { this.cache.set("tgt.l", lab); E.tgtL.textContent = lab; }
   }
 
   touchy() { return this.flyer.input?.device === "touch" || this.flyer.input?.device === "gamepad"; }
+  /** (falconB1) the stoops this browser has done (localStorage, try/catch): the stoop hint goes after DIVE.hintDives */
+  stoops(f) {
+    if (this._stoops == null) { let n = 0; try { n = +(localStorage.getItem("falcon.stoops") || 0) || 0; } catch { n = 0; } this._stoops = n; this._fSt = f.stoops ?? 0; }
+    const now = f.stoops ?? 0;
+    if (now > this._fSt) { this._stoops += now - this._fSt; this._fSt = now; try { localStorage.setItem("falcon.stoops", String(this._stoops)); } catch { /* private mode: this session only */ } }
+    else if (now < this._fSt) this._fSt = now;
+    return this._stoops;
+  }
 
   /** (falcon fun) the arrow: nothing locked, the nearest pigeons (game.fun.arrow) shown at the screen's edge or over
    *  them, with the distance; when no flock is near, the nearest square with a flock (cityFlyer's flocks) */
@@ -366,8 +402,12 @@ export class FalconHunt {
     const E = this.e, A = g.fun.arrow, off = () => { if (this.cache.get("arrow.on") !== false) { this.cache.set("arrow.on", false); E.arrow.classList.remove("on"); } };
     let tx, ty, tz, d, what = "pigeons";
     const f = g.f;
-    if (!flying || g.window || g.fun.cool > 0) return off();
-    if (A.on) { tx = A.x; ty = A.y; tz = A.z; d = A.d; }
+    // (falconB1) talons full: the arrow points to the eyrie (deliver: E on its ledge, or G drops the bird)
+    if (this._eyP !== g.perches) { this._eyP = g.perches; this._ey = null; for (const q of g.perches || []) if (q.eyrie) this._ey = q; }
+    const home = g.full ? this._ey : null;
+    if (!flying || g.sr?.on || (!home && (g.window || g.fun.cool > 0 || g.full))) return off();
+    if (home) { tx = home.pos.x; ty = home.pos.y; tz = home.pos.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = "the eyrie"; }
+    else if (A.on) { tx = A.x; ty = A.y; tz = A.z; d = A.d; }
     else {
       let bd = Infinity, best = null;
       for (const P of this.flyer.flocks) { const dd = Math.hypot(P.square.x - f.pos.x, P.square.z - f.pos.z); if (dd < bd) { bd = dd; best = P; } }
@@ -409,8 +449,8 @@ export class FalconHunt {
     if (g.fun) {
       // (round 3) THE CLEAR CATCH: the punch (falconGame.js), then the slow motion held ~0.5 s, the strike camera beside
       // the falcon (the talons, the pigeon), the feather puff where the pigeon was hit
-      g.timeScale = FUN.strike.slow; this.strikeAge = 0; this.slowT = 0;
-      fc?.strike();
+      // (falconB1: the strike already slowed time and framed both birds before the contact: its own ease-out)
+      if (!g.sr) { g.timeScale = FUN.strike.slow; this.strikeAge = 0; this.slowT = 0; fc?.strike(); }
       // (the feathers burst at the talons, a little toward where the pigeon was, carried a little along the falcon's
       // path: the falcon flies on through them)
       const L = g.lastCatch, P = L?.prey;
@@ -450,7 +490,18 @@ export class FalconHunt {
     this.cls("as", E.assist, "warn", am === "avoid" || am === "tumble" || am === "slow" || am === "pullout");
     this.set("sta", E.staU, `${(clamp(f.stamina, 0, 1) * 100).toFixed(0)}%`, "width");
     this.cls("sta", E.sta, "low", f.stamina < 0.15);
-    const chip = fl.intro ? "" : g.mode === "perch" ? "PERCHED · E / Space take off" : g.mode === "land" ? "LANDING" : g.fun?.diving ? (f.V > 30 ? "STOOP" : "DIVE") : f.sprint > 0 ? "SPRINT" : fl.bird.prey && !g.fun ? "PREY IN THE TALONS" : f.fold > 0.7 && f.V > 30 ? "STOOP" : fl.bird.prey ? "PREY · the eyrie: +bonus" : "";
+    // (falconB1) the throttle bar: the airspeed (fill) and the target (the tick), 0 .. 144 km/h
+    const T = f.thr;
+    if (T && E.thr) {
+      const span = 40, v = clamp(V / span, 0, 1), tg = clamp(T.vT / span, 0, 1);
+      this.set("thrU", E.thrU, `${(v * 100).toFixed(1)}%`, "width");
+      const tl = `${(tg * 100).toFixed(1)}%`; if (this.cache.get("thrI") !== tl) { this.cache.set("thrI", tl); E.thrI.style.left = tl; }
+      this.set("thrT", E.thrT, `target ${Math.round(T.vT * 3.6)} km/h`);
+      this.cls("thr", E.thr, "over", V > span);
+    }
+    const full = !!g.full, keyG = capOf("KeyG"), keyE = capOf("KeyE");
+    const chip = fl.intro ? "" : g.mode === "perch" ? "PERCHED · E / Space take off"
+      : full && g.mode === "fly" && !g.fun?.diving && !(f.fold > 0.7 && f.V > 30) ? `PREY · ${keyE} at the eyrie · ${keyG} drop` : g.mode === "land" ? "LANDING" : g.fun?.diving ? (f.V > 30 ? "STOOP" : "DIVE") : f.sprint > 0 ? "SPRINT" : fl.bird.prey && !g.fun ? "PREY IN THE TALONS" : f.fold > 0.7 && f.V > 30 ? "STOOP" : fl.bird.prey ? "PREY · the eyrie: +bonus" : "";
     this.set("chip", E.chip, chip);
     this.cls("chip", E.chip, "on", !!chip);
     this.cls("chip", E.chip, "stoop", chip === "STOOP" || chip === "DIVE" || chip === "SPRINT");
@@ -465,9 +516,13 @@ export class FalconHunt {
       const touch = this.touchy();
       // (round 3 part B) one message at a time (falconGame.js funHud): no hint under a banner or a line; "Got it!" after
       // the first catch's banner has faded (round 3 showed it with the banner, keyed on 6 s of game time)
-      const HK = g.funHud().hint;
-      const hint = HK === "starter" && flyingNow ? (touch ? "A pigeon on the roof below: hold STRIKE (or DIVE) to dive onto it" : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
-        : HK === "gotit" && !fl.intro ? (touch ? "Got it! The arrow shows the next pigeons" : "Got it! Follow the arrow · tap <kbd>Space</kbd> to sprint") : "";
+      const HK = g.funHud().hint, k = (c) => `<kbd>${capOf(c)}</kbd>`;
+      // (falconB1) the stoop's hint the first times (until the player has stooped DIVE.hintDives times in this browser)
+      const stoops = this.stoops(f), noLine = !g.funHud().banner && !g.funHud().line;
+      const hint = HK === "starter" && flyingNow ? (touch ? "A pigeon on the roof below: hold STRIKE to chase it and strike" : g.sr ? `A pigeon on the roof below: hold ${k("KeyF")} to chase it, the strike follows in reach` : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
+        : HK === "gotit" && !fl.intro ? (touch ? "Got it! One at a time: DROP it or bring it to the eyrie" : g.sr ? `Got it! One at a time: ${k("KeyE")} on the eyrie's ledge delivers it, ${k("KeyG")} drops it` : "Got it! Follow the arrow · tap <kbd>Space</kbd> to sprint")
+        : !DIVE_OLD && flyingNow && noLine && stoops < DIVE.hintDives && (g.agl ?? 0) > 22 && !(f.fold > 0.7) ? (touch ? "Hold DIVE: a fast straight stoop · FASTER / SLOWER: your speed" : `Hold <kbd>Shift</kbd>: STOOP, a fast straight dive where you look (${k("KeyW")} steeper) · ${k("Space")} / ${k("KeyQ")}: faster / slower`)
+        : "";
       this.set("hint", E.hint, hint, "innerHTML");
       this.cls("hint", E.hint, "on", !!hint);
     } else this.cls("hint", E.hint, "on", false);

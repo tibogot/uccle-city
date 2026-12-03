@@ -99,7 +99,7 @@ body.game-on .gplay, body.loading .gplay, .gmenu.on ~ .gplay { display: none; }
 .gmenu .gm-keys { columns: 2 300px; column-gap: 24px; } .gmenu .gm-keys section { break-inside: avoid; margin-bottom: 6px; }
 .gmenu .gm-keys h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--g-acc); margin: 10px 0 4px; }
 .gmenu .gm-keys table { border-collapse: collapse; width: 100%; } .gmenu .gm-keys td { padding: 3px 0; vertical-align: top; font-size: 13px; }
-.gmenu .gm-keys td:first-child { padding-right: 10px; width: 48%; } .gmenu .gm-keys td:first-child kbd { white-space: nowrap; } .gmenu .gm-or { color: var(--g-muted); font-size: 11px; }
+.gmenu .gm-keys td:first-child { padding-right: 10px; width: 48%; } .gmenu .gm-keys td:first-child kbd { white-space: nowrap; } .gmenu .gm-or { color: var(--g-muted); font-size: 11px; } .gmenu .gm-pad { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--g-line, rgba(127,127,127,.35)); color: var(--g-muted); font-size: 10.5px; white-space: nowrap; }
 .gmenu .gm-keys kbd { display: inline-block; min-width: 18px; text-align: center; font: 600 11.5px ui-monospace, Consolas, monospace; border: 1px solid var(--g-line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; margin: 0 1px; }
 @media (max-width: 640px) { .ghud .g-radio { top: auto; bottom: 96px; } .ghud .g-timer { font-size: 22px; } .ghud .g-keys { display: none; } }
 `;
@@ -251,7 +251,7 @@ export class GameHud {
   controlsMenu(title, groups, act) {
     const caps = (l) => l.map((c) => `<kbd>${esc(c)}</kbd>`).join(" ");
     this.openMenu("controls", `<h1>Controls</h1><div class="gm-sub">${esc(title)} · only these keys work in this game</div>
-      <div class="gm-keys">${groups.map((g) => `<section><h3>${esc(g.title)}</h3><table>${g.rows.map((r) => `<tr><td>${caps(r.keys)}${r.alt.length ? ` <span class="gm-or">or</span> ${caps(r.alt)}` : ""}</td><td>${esc(r.label)}</td></tr>`).join("")}</table></section>`).join("")}</div>
+      <div class="gm-keys">${groups.map((g) => `<section><h3>${esc(g.title)}</h3><table>${g.rows.map((r) => `<tr><td>${caps(r.keys)}${r.alt.length ? ` <span class="gm-or">or</span> ${caps(r.alt)}` : ""}</td><td>${esc(r.label)}${r.pad ? ` <span class="gm-pad">pad: ${esc(r.pad)}</span>` : ""}</td></tr>`).join("")}</table></section>`).join("")}</div>
       <div class="gm-foot"><span></span><button data-m="back" class="pri">Back</button></div>`, { act });
   }
   settingsMenu(s, act, input) {
