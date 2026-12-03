@@ -2895,7 +2895,9 @@ async function main() {
     world, fader, stateAt, groundLook, areaReady, teleport,
     // A/B of the ground: on = textured (default), off = the procedural ground, swapped on every full tile's terrain
     groundAB: (on) => { for (const g of layers.terrain.children) g.traverse((o) => { if (!o.userData.groundAB) return; o.userData.groundTex ??= o.material; o.material = on ? o.userData.groundTex : o.userData.groundAB(); }); }, step: (dt) => { renderer._nodes?.nodeFrame?.update(); if (renderer.info.autoReset) renderer.info.reset(); stepLoop(dt); },   /* (claude/sharp) the paused loop skipped three's per-frame update: FRAME nodes (the TAAU resolve!) never ran, every stepped frame showed the same image */ freeze: (on) => { stateFreeze = !!on; }, pause: (on) => renderer.setAnimationLoop(on ? null : mainLoop),
-    renderFrame: () => { if (!stateFreeze) { lodEye.value.copy(camera.position); for (const u of updaters) u(camera.position, camera); } renderFrame(); } };
+    renderFrame: () => { if (!stateFreeze) { lodEye.value.copy(camera.position); for (const u of updaters) u(camera.position, camera); } renderFrame(); },
+    /** the TAAU upscaler (viewer/upscale.js: its cycle / phase) or null: debug/tourPhase.js lands a capture on a fixed phase */
+    upscale: () => pipe?.upscale ?? null };
   // ?quick=1 (docs/QUICKTEST.md): window.__quickReady once the spot is built (tiles, landmarks, compiles, quiet frames)
   if (QUICK) quickReady({ world, manifest, scene, camera, controls, fader, loading, lighting, log, frames: () => frames, jobsLeft: () => compileJobsLeft() }).catch((e) => log(`quick ready: ${e.message}`));
 }

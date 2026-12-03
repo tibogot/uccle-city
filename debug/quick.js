@@ -12,6 +12,7 @@
 // The agent's own loop (between evaluate_script calls) should poll Q.beat() every 5-10 s the same way: stop at once when
 // `newErrors` is not empty or `frozen` is true.
 import { PLACES } from "/viewer/places.js";
+import { capturePinned } from "/debug/tourPhase.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -93,16 +94,17 @@ export async function waitReady({ step = 5000, limit = 120000, stopOnError = tru
 /** a shot of the current view (or `view` first): HUD / panels hidden, `frames` frames to settle (shadows, LOD fades).
  *  Naming convention: <topic>-<place>-<what>[-before|-after], e.g. "snow2-stjob-street-after"; the suggested file is
  *  docs/<topic>/shots/<name>.png (pass it to take_screenshot's filePath). { data: true } also returns the PNG data URL. */
-export async function shot(name, { view: v = null, frames = 30, data = false, topic = name.split("-")[0] } = {}) {
+export async function shot(name, { view: v = null, frames = 30, data = false, phase = true, topic = name.split("-")[0] } = {}) {
   if (!/^[a-z0-9][a-z0-9_.-]*$/.test(name)) throw new Error("shot name: lower case, digits, - _ . only");
   for (const d of document.querySelectorAll("body > div")) if (!d.querySelector("canvas")) d.style.visibility = "hidden";
   const vr = v ? view(v) : null;
   for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(() => r()));
   const out = { name, file: `docs/${topic}/shots/${name}.png`, cam: window.viewer?.camera.position.toArray().map((x) => +x.toFixed(1)), ...(vr?.insideBuilding ? { insideBuilding: true } : {}) };
   if (data) {
-    window.viewer.renderFrame();
+    // (rule capture-taa-phase) on the fixed phase of the TAA's jitter / dither cycle: a before / after pair of one build
+    // gives the same thin detail (bare crowns, wires); { phase: false } = any phase, as before
     const c = window.viewer.renderer.domElement, c2 = new OffscreenCanvas(c.width, c.height);
-    c2.getContext("2d").drawImage(c, 0, 0);
+    out.pin = await capturePinned(window.viewer, c2.getContext("2d"), c.width, c.height, { old: phase === false });
     const blob = await c2.convertToBlob({ type: "image/png" });
     out.data = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
   }
