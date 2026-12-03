@@ -230,6 +230,21 @@ const CLEAR = [0, -13.4];                        // (an open line on the plaza: 
   const refused = [["the pump track", L.planFor(2, -27, -8, 0)], ["the hill", L.planFor(2, 2, 15, 0)], ["a kicker", L.planFor(2, 7, -2.4 + 2.3, 0)], ["a built ramp", onTop]];
   check("building where it can't go is refused with a reason (bumpy ground, on a ramp / box, on a built ramp); a refused plan builds nothing",
     refused.every(([, p]) => !p.ok && p.why) && L.build(refused[0][1]) === null, refused.map(([n, p]) => `${n}: ${p.why || "ALLOWED"}`).join("; "), "all refused");
+  // the ramp ground lookup allocates nothing: 6 ramps built, 2 000 000 samples over them and around (the height, its
+  // object form, the built tops, the bike's ground query, the skid fx's drawn height + dust kind)
+  {
+    L.clearBuilt();
+    for (const p of ok.slice(0, BUILD.cap)) L.build(p);
+    const pt = { x: 0, z: 0, h: 0 }, gq = {}, acc = new Float64Array(1), b = L.ramps.map((R) => R.plan.box);
+    const sample = (i) => { const B = b[i % b.length], x = B[0] - 0.3 + ((i * 0.618) % 1) * (B[2] - B[0] + 0.6), z = B[1] - 0.3 + ((i * 0.381) % 1) * (B[3] - B[1] + 0.6);
+      acc[0] += L.height(x, z); pt.x = x; pt.z = z; L.height.P(pt); acc[0] += pt.h; const t = L.builtTop(x, z); if (t > -1e9) acc[0] += t; env.ground(x, z, gq); acc[0] += gq.h; };
+    for (let i = 0; i < 2e5; i++) sample(i);
+    let gcs = 0; const obs = new PerformanceObserver((l) => { gcs += l.getEntries().length; }); obs.observe({ entryTypes: ["gc"] });
+    await new Promise((r) => setImmediate(r)); gcs = 0;
+    for (let i = 0; i < 2e6; i++) sample(i);
+    await new Promise((r) => setImmediate(r)); obs.disconnect();
+    check("the built-ramp ground lookup allocates nothing (6 ramps up: the height, height.P, builtTop, the bike's ground query x 2 000 000 samples): <= 2 young collections", gcs <= 2, `${gcs} collections`, "<= 2");
+  }
   L.clearBuilt(); restoreHomes();
 }
 

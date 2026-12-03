@@ -108,7 +108,10 @@ export function createSkidFx(scene, groundAt, opt = {}) {
   const S = { on: true, dust: FX_SWITCH.dust, skids: FX_SWITCH.skids, marks: 0, puffs: 0, landBursts: 0, roost: 0, splits: 0, upMarks: 0, upDust: 0, frames: 0 };
   // the ribbon's pen: has 0 up, 1 a start point only, 2 drawing (L / Rt: the last quad's end corners); the frame's dirty range
   const R = { has: 0, lx: 0, lz: 0, h: 0, L: new Float64Array(3), Rt: new Float64Array(3), lo: -1, hi: -1, wrapLo: -1, wrapHi: -1 };
-  let head = 0, seq = 0, T = 0, pi = 0, acc = 0, prevAir = false, prevVy = 0, prevV = 0, prevOk = false;
+  let head = 0, seq = 0, pi = 0, prevAir = false, prevOk = false;
+  // (claude/bikeprops: the frame's doubles in a typed array - closure `let` doubles were a boxed number per write, the
+  // fx frame's young-collection garbage) FS[0] the time T, [1] the dust accumulator, [2] the last vy, [3] the last speed
+  const FS = new Float64Array(4), KS = Float64Array.of(0, 0, -1);    // KS: the last kind sample (x, z, kind; -1 none)
   /** a corner on the surface: (x, z), its ground height + lift along the ground's normal there -> out[0..2] */
   const corner = (x, z, out) => {
     const e = 0.03, h = groundAt(x, z), gx = (groundAt(x + e, z) - groundAt(x - e, z)) / (2 * e), gz = (groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e);
@@ -132,7 +135,7 @@ export function createSkidFx(scene, groundAt, opt = {}) {
     pos[p + 3] = R.Rt[0]; pos[p + 4] = R.Rt[1]; pos[p + 5] = R.Rt[2];
     pos[p + 6] = C0[0]; pos[p + 7] = C0[1]; pos[p + 8] = C0[2];
     pos[p + 9] = C1[0]; pos[p + 10] = C1[1]; pos[p + 11] = C1[2];
-    for (let k = 0; k < 4; k++) { mk[m + k * 4] = T; mk[m + k * 4 + 1] = seq; mk[m + k * 4 + 2] = shade; }
+    for (let k = 0; k < 4; k++) { mk[m + k * 4] = FS[0]; mk[m + k * 4 + 1] = seq; mk[m + k * 4 + 2] = shade; }
     R.L[0] = C0[0]; R.L[1] = C0[1]; R.L[2] = C0[2]; R.Rt[0] = C1[0]; R.Rt[1] = C1[1]; R.Rt[2] = C1[2];
     R.lx = x; R.lz = z; R.has = 2;
     markRange(q);
@@ -141,17 +144,21 @@ export function createSkidFx(scene, groundAt, opt = {}) {
   // the span laid since the last upload: three uploads updateRanges and clears them at the next render, so while ranges are
   // still pending (several updates between renders) the new quads extend the span instead of replacing it
   let pS = -1, pN = 0;
+  // (claude/bikeprops: the ranges are 2 fixed objects per buffer, pushed after the clear - three's addUpdateRange made a
+  // new {start, count} per call: ~1 object per upload frame, the young collections the zero-garbage check counted)
+  const RP = [{ start: 0, count: 0 }, { start: 0, count: 0 }], RM = [{ start: 0, count: 0 }, { start: 0, count: 0 }];
+  const rng = (a, P, i, start, count) => { const o = P[i]; o.start = start; o.count = count; a.updateRanges.push(o); };
   function flushMarks() {
     if (R.lo < 0) return;
     const s0 = R.wrapLo >= 0 ? R.wrapLo : R.lo, n = (R.hi - R.lo + 1) + (R.wrapLo >= 0 ? R.wrapHi - R.wrapLo + 1 : 0);
     if (pS < 0 || posA.updateRanges.length === 0) { pS = s0; pN = n; } else pN = Math.min(MARKS, pN + n);
     S.upMarks += n * 112;
     posA.clearUpdateRanges(); mkA.clearUpdateRanges();
-    if (pN >= MARKS) { posA.addUpdateRange(0, MARKS * 12); mkA.addUpdateRange(0, MARKS * 16); }
+    if (pN >= MARKS) { rng(posA, RP, 0, 0, MARKS * 12); rng(mkA, RM, 0, 0, MARKS * 16); }
     else {
       const n1 = Math.min(pN, MARKS - pS), n2 = pN - n1;
-      posA.addUpdateRange(pS * 12, n1 * 12); mkA.addUpdateRange(pS * 16, n1 * 16);
-      if (n2 > 0) { posA.addUpdateRange(0, n2 * 12); mkA.addUpdateRange(0, n2 * 16); }
+      rng(posA, RP, 0, pS * 12, n1 * 12); rng(mkA, RM, 0, pS * 16, n1 * 16);
+      if (n2 > 0) { rng(posA, RP, 1, 0, n2 * 12); rng(mkA, RM, 1, 0, n2 * 16); }
     }
     posA.needsUpdate = true; mkA.needsUpdate = true;
     R.lo = -1; R.hi = -1; R.wrapLo = -1; R.wrapHi = -1;
@@ -169,19 +176,26 @@ export function createSkidFx(scene, groundAt, opt = {}) {
   const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   return {
     S, FX, marks, dust, alpha, uTime, uHead, pos, mk, posA, mkA, puffLife: PT, puffEnd: PL,
-    get head() { return head; }, get seq() { return seq; }, get time() { return T; },
+    get head() { return head; }, get seq() { return seq; }, get time() { return FS[0]; },
     /** the shader's opacity of quad q now, before the rim (its CPU twin, for the tests) */
     markAlpha(q) {
       const a = mk[q * 16], back = seq - mk[q * 16 + 1];
-      return FX.opacity * (1 - sm(FX.fadeStart, FX.fadeEnd, T - a)) * Math.min(1, Math.max(0, (MARKS - back) / FX.ringFade));
+      return FX.opacity * (1 - sm(FX.fadeStart, FX.fadeEnd, FS[0] - a)) * Math.min(1, Math.max(0, (MARKS - back) / FX.ringFade));
     },
     corner,
     update(s, dt) {
       S.frames++;
-      T += dt; uTime.value = T;
+      FS[0] += dt; uTime.value = FS[0];
       if (!S.on) { prevOk = false; R.has = 0; return; }
       const rx = s.wheelPos[2], rz = s.wheelPos[3], rear = s.contact[1] && !s.crashed;
-      const kind = dustKind ? dustKind(rx, rz) : kindOfSurf(s.surf[1]);
+      // (claude/bikeprops: the ground's kind sampled again once the rear moved 15 cm - the paint is smooth over ~0.5 m;
+      // a sample a frame was most of the fx frame's young garbage: the paint's doubles across its calls)
+      let kind;
+      if (dustKind) {
+        const ddx = rx - KS[0], ddz = rz - KS[1];
+        if (ddx * ddx + ddz * ddz > 0.0225 || KS[2] < 0) { KS[0] = rx; KS[1] = rz; KS[2] = dustKind(rx, rz); }
+        kind = KS[2];
+      } else kind = kindOfSurf(s.surf[1]);
       const loose = kind >= 2;
       const down = rear && s.skid;
       // ---- marks: behind the locked rear wheel
@@ -216,16 +230,16 @@ export function createSkidFx(scene, groundAt, opt = {}) {
         const D = FX.dust[kind], gy = groundAt(rx, rz);
         // (1) sliding
         if (down && v > 1.5) {
-          acc += dt * D.rate * Math.min(1.5, v / 5);
-          while (acc >= 1) {
-            acc -= 1;
+          FS[1] += dt * D.rate * Math.min(1.5, v / 5);
+          while (FS[1] >= 1) {
+            FS[1] -= 1;
             puff(kind, rx + (Math.random() - 0.5) * 0.2, gy + 0.1, rz + (Math.random() - 0.5) * 0.2,
               -s.vx * 0.15 + (Math.random() - 0.5) * 0.8 + s.slip * fz * 0.2, 0.4 + Math.random() * 0.5, -s.vz * 0.15 + (Math.random() - 0.5) * 0.8 - s.slip * fx * 0.2, 1, 1);
           }
         }
         // (2) a landing: a burst at both wheels with the impact (concrete: a third, faint)
         if (prevOk && prevAir && !s.air && (s.contact[0] || s.contact[1])) {
-          const imp = -prevVy;
+          const imp = -FS[2];
           if (imp > FX.landMin) {
             const n = Math.round(Math.min(10, Math.max(2, (imp - 1) * 3)) * (kind === 1 ? 0.3 : 1));
             S.landBursts++;
@@ -237,18 +251,18 @@ export function createSkidFx(scene, groundAt, opt = {}) {
         }
         // (3) pedalling hard (a sprint off the line on dirt): roost thrown back off the rear tyre
         if (prevOk && rear && !s.skid && s.pedalling > 0.5 && vF > 0.3 && vF < 7) {
-          const a = (vF - prevV) / Math.max(1e-4, dt);
+          const a = (vF - FS[3]) / Math.max(1e-4, dt);
           if (a > FX.roostAcc) {
-            acc += dt * D.rate * 0.4 * Math.min(1, a / 2.5);
-            while (acc >= 1) {
-              acc -= 1; S.roost++;
+            FS[1] += dt * D.rate * 0.4 * Math.min(1, a / 2.5);
+            while (FS[1] >= 1) {
+              FS[1] -= 1; S.roost++;
               puff(kind, rx - fx * 0.15 + (Math.random() - 0.5) * 0.15, gy + 0.08, rz - fz * 0.15 + (Math.random() - 0.5) * 0.15,
                 -fx * (0.9 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.4, 0.35 + Math.random() * 0.45, -fz * (0.9 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.4, 0.8, 0.8);
             }
           }
         }
       }
-      prevAir = s.air; prevVy = s.vy; prevV = vF; prevOk = true;
+      prevAir = s.air; FS[2] = s.vy; FS[3] = vF; prevOk = true;
       // ---- the puffs: grow, rise, slow, fade in over 12 % of their life and out over the rest
       let any = false;
       const drag = Math.exp(-2.5 * dt);
