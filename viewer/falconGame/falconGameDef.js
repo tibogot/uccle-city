@@ -124,6 +124,10 @@ export const FALCON_GAME = {
     : FUN_OLD ? "click + mouse or <kbd>A D</kbd> steer · <kbd>W S</kbd> down / up · <kbd>Space</kbd> climb · <kbd>Shift</kbd> stoop · <kbd>E</kbd> land · <kbd>F</kbd> talons · <kbd>V</kbd> camera · <kbd>Esc</kbd> pause"
     : "click + mouse or <kbd>A D</kbd> steer · look at a pigeon, hold <kbd>F</kbd> (or <kbd>Shift</kbd>) = dive onto it · <kbd>Space</kbd> climb, tap = sprint · <kbd>Shift</kbd> stoop · <kbd>E</kbd> land · <kbd>V</kbd> camera · <kbd>Esc</kbd> pause" },
 
+  // (claude/gamekeys) the pause menu's "Back to Saint-Job": what R did (a stray R jumped the falcon there); in a ring
+  // course R stays its key (start the course again: viewer/game/gameKeys.js)
+  onAction(kit, a) { if (a === "reset") S.game()?.reset?.(); },
+
   async start(kit, { mode, options }) {
     S.kit = kit;
     const host = kit.host, fl = host.flyer;

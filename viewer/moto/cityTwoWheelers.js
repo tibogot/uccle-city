@@ -21,6 +21,9 @@ import { InstancePrev } from "../instMotion.js";   // --- instmotion: per-bike m
 import { CITY_PAINTS } from "./twoWheelSlots.js";
 import { loadCityTwoWheeler } from "./motoModel.js";
 import { cityProps } from "../props/cityProps.js";
+import { twoLift } from "../drive/carHit.js";   // (claude/gamekeys: a knocked traffic two-wheeler's lift)
+
+const KNOCKED = 5;                              // trafficSim.js ST.knocked (carHit.js KNOCKED)
 
 const qs = new URLSearchParams(location.search);
 export const TW_KINDS = ["moto", "scooter"];
@@ -265,7 +268,11 @@ export class TwoWheelTraffic {
       // the lean of a coordinated turn: atan(v * yaw rate / g), smoothed per bike
       const v = sim.v[i], rate = dyw * 20;               // (the sim steps at 20 Hz)
       const want = Math.max(-0.6, Math.min(0.6, Math.atan(v * rate / 9.81)));
-      const lean = ((sim.lean ||= new Float32Array(sim.cap))[i] += (want - sim.lean[i]) * 0.15);
+      let lean = ((sim.lean ||= new Float32Array(sim.cap))[i] += (want - sim.lean[i]) * 0.15);
+      let yl = y;
+      // (claude/gamekeys, rule traffic-moto-push) knocked by the player's car (viewer/drive/carHit.js): its lean from the
+      // solver (wobble, down on its side, lifted back up), the bike + its rider lifted so nothing goes under the road
+      if (sim.state[i] === KNOCKED && sim.tip) { lean = sim.lean[i] = sim.tip[i]; yl = y + twoLift(TRAFFIC_TYPES[ti].w / 2, lean); }
       const pitch = sim.ppitch[i] * b1 + sim.pitch[i] * a;
       const spin = sim.pspin[i] * b1 + sim.spin[i] * a;
       for (let lod = 0; lod < 3; lod++) {
@@ -281,12 +288,12 @@ export class TwoWheelTraffic {
         e[o] = a0x * cl + a1x * sl; e[o + 1] = a0y * cl + a1y * sl; e[o + 2] = a0z * cl + a1z * sl; e[o + 3] = 0;
         e[o + 4] = -a0x * sl + a1x * cl; e[o + 5] = -a0y * sl + a1y * cl; e[o + 6] = -a0z * sl + a1z * cl; e[o + 7] = 0;
         e[o + 8] = sh * ca; e[o + 9] = -sa; e[o + 10] = ch * ca; e[o + 11] = 0;
-        e[o + 12] = x; e[o + 13] = y; e[o + 14] = z; e[o + 15] = 1;
+        e[o + 12] = x; e[o + 13] = yl; e[o + 14] = z; e[o + 15] = 1;
         const G = m.geometry.attributes, k4 = n * 4;
         G.iBand.array[k4] = BAND[0]; G.iBand.array[k4 + 1] = BAND[1]; G.iBand.array[k4 + 2] = BAND[2]; G.iBand.array[k4 + 3] = 0;
         G.iPaint.array[k4] = sim.paint[i * 3]; G.iPaint.array[k4 + 1] = sim.paint[i * 3 + 1]; G.iPaint.array[k4 + 2] = sim.paint[i * 3 + 2]; G.iPaint.array[k4 + 3] = spin;
         G.iPose.array[k4] = yaw; G.iPose.array[k4 + 1] = -lean; G.iPose.array[k4 + 2] = sim.steer[i]; G.iPose.array[k4 + 3] = 0;
-        this.prev.put(m, n, i, sim.gen[i], x, y, z, yaw);                          // --- instmotion
+        this.prev.put(m, n, i, sim.gen[i], x, yl, z, yaw);                          // --- instmotion
       }
       drawn++;
     }

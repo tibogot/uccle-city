@@ -7,6 +7,7 @@
 // Games plug in by kit.register(def) (see demo.js); a game's own file can live anywhere (viewer/police/, viewer/falconFlight/).
 import { GameKit } from "./kit.js";
 import { DEMO_GAME, COMING } from "./demo.js";
+import { clearBoot } from "./gameKeys.js";
 
 export async function startGameKit(host) {
   const mk = (k) => (globalThis.__gameTimes ||= []).push([k, Math.round(performance.now() - (window.__coverAt || 0))]);   // (perfgame timing)
@@ -58,7 +59,8 @@ export async function startGameKit(host) {
     for (let i = 0; i < 100 && !host.getMap(); i++) await new Promise((r) => setTimeout(r, 100));
     T.push(["map wait", Math.round(performance.now() - tm)]);
     kit.startGame(g, p.get("gmode") || "missions");
-  } else if (p.get("gamemenu") !== "0" && !p.get("view") && !p.get("dev")) kit.startMenu();
+  } else { clearBoot();                                  // (claude/gamekeys: no such game: free roam's keys)
+    if (p.get("gamemenu") !== "0" && !p.get("view") && !p.get("dev")) kit.startMenu(); }
   host.log("game kit: ready (P = games menu; docs/GAMEKIT.md)");
   return kit;
 }
