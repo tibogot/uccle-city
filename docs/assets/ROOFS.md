@@ -189,3 +189,30 @@ audit). Down from +1 688 (first version) to ~+200 per group by: one parapet spec
   (`tools/blender/gardenKit.py bake_vertex_ao`: all pieces sit at the origin and occlude each other: rail_spear_lod0
   iron_paint mean AO 0.001), so the city's railings are drawn ~30 % of their intended brightness. The fix is the two
   lines in `roofTopKit.py bake_vertex_ao` (hide every other piece from the render during each bake).
+
+## 10. Chimney smoke (claude/chimney, 2026-12-03, rule chimney-smoke-winter)
+
+Owner: "in winter we need smoke from chimneys ... of course it should be very optimized".
+
+- **When**: the cold season of the city's day (`SEASON.day`, viewer/seasons/seasonMode.js): `coldness(day)` from a
+  smooth Brussels mean-temperature year (~3 C mid-January, ~18 C mid-July), smoke when >= 0.25 (about 25 Oct - 10 Apr).
+  The tours pin `day=200`: no smoke there. `?chimneysmoke=0`: none.
+- **Who**: every pot / cowl of the roof kit (this file's section 3), listed per tile on the main thread from its
+  instance matrices (viewer/roofs/chimneySmokePlan.js `tileFlues`, no worker change); seed = a hash of the position;
+  candidates = seed < 0.5; smoking = seed < share(day, hour) (in the shader, smooth): ~27 % on a December noon, ~40 %
+  on a January evening (morning / evening heating peaks, fewer in the small hours, +15 % under a frosty weather).
+  Pots: thin pale blue-grey smoke, ~8.5 s, rising ~6.5 m; cowls (gas boilers): whiter, shorter plumes (~4.5 s, ~2.8 m).
+- **Draw**: viewer/roofs/chimneySmoke.js, ONE `Mesh` of an `InstancedBufferGeometry`: one instance per flue (at most
+  600, the nearest within 380 m), 10 puff cards each; everything animated in the vertex shader (rise, the weather's wind
+  drift as the autumn leaves read it, wobble, growth, thinning); lit per card corner by the key light (lighting.keyColor:
+  sun or moon) + the sky's irradiance, the scene's fog; MeshBasicNodeMaterial, transparent, no depth write, no shadow,
+  no light. Static buffers + one update range per gather (a tile change, or 24 m of travel: ~0.2-0.8 ms).
+- **No pop**: the plume fades 170 -> 320 m (when the cap cuts the gather, the fade's end eases inside the farthest flue
+  kept: <= 0.21 m a frame measured on a 300 m drive), near the camera (1.5 -> 7 m) and over 3 s when a tile arrives.
+- **Measured** (RTX 4050 laptop, preflight YELLOW: memory / Chrome / other city servers warnings, GPU 0 % at rest;
+  one page in front, alternated on / off with `debug/gpuAB.js`-style rounds, 10-90 % mean of the GPU timestamps):
+  Saint-Job roofs from 16 m (600 flues drawn of 1695): +0.01 ms (8 rounds p50), 12-round tmean +0.004 ms at the 60 m
+  view (noise +-0.3); close among the plumes (14 m from a stack): +0.14 ms; +1 draw.
+- **Left**: no soft-depth fade against roofs (the scene's depth is not readable inside its own pass: the puffs start
+  small at the pot top and rise away); no lamp light on the smoke at night (dim moonlit only); far-ring (lite) tiles
+  carry no roof kit, so no smoke beyond the full ring (it is faded out by then).

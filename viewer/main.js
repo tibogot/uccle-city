@@ -113,6 +113,7 @@ import { setFoliageLights } from "./foliage/vertexLight.js";   // perf4: foliage
 import { setCellCullSun } from "./cellCull.js";                 // perf4: tile meshes culled per cell and pass (?cellcull=old)
 import { freeze } from "./staticFreeze.js";                       // perf4: ?freeze=1 the tile layers' world matrices computed once (opt-in)
 import { cityRoofs } from "./roofs/cityRoofs.js";
+import { chimneySmoke } from "./roofs/chimneySmoke.js";   // claude/chimney: winter chimney smoke (?chimneysmoke=0 none)
 import { deckHeight } from "./streets/bridgeDecks.js";
 import { footTop, footColliders } from "./rail/footbridge.js";            // (claude/footbridge) the station footbridges (tile worker built)
 import { footMaterials } from "./rail/footbridgeLook.js";
@@ -2224,6 +2225,9 @@ async function main() {
   // ---- WEATHER (viewer/weather/cityWeather.js): one Weather + its systems; clear on load = the city as before
   cityWeather.start({ scene, renderer, camera, lighting, updaters, world, pipe, log }).catch((e) => log(`weather: ${e.message}`));
   cityWeather.movers = { driver, walker, third: () => third, traffic: () => window.__traffic };   // snowtracks: who stamps the snow
+  // (claude/chimney, rule chimney-smoke-winter) winter chimney smoke from the roof kit's pots / cowls: one draw, the cold
+  // season only (SEASON.day), ?chimneysmoke=0 none (viewer/roofs/chimneySmoke.js)
+  if (cityRoofs.on) chimneySmoke.start({ scene, updaters, lighting, weather: cityWeather, log });
   // ---- AUTUMN LEAVES (claude/leaves, viewer/leaves/cityLeaves.js, docs/LEAVES.md): on the weather's overhead map
   { let falconObj = null, falconLook = -1e9;
     cityLeaves.movers = { driver, walker, third: () => third, traffic: () => window.__traffic,
