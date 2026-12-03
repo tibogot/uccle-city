@@ -445,6 +445,8 @@ function alphaFrame(host, fl, dt) {
   if (!F.active) {
     if (fl.intro || window.__playLoader?.active) return;
     F.start(L); V.setVisible(true);
+    // (the chase camera a little further back, the young in view beside the tiercel; the wheel still zooms)
+    if (fl.input && Math.abs(fl.input.zoom - 1) < 1e-6) fl.input.zoom = ALPHA.zoom;
   }
   const gdt = dt * g.timeScale * (g.fun?.slowK ?? 1);
   F.step(gdt, L);

@@ -27,7 +27,7 @@ export const ALPHA_FORCE = /[?&]alpha=1(&|$)/.test(QS);
 
 export const ALPHA = {
   n: 6,                    // the young (a constant; "maybe more later")
-  sep: 3.4,                // m: two young keep this apart (separation, scaled with the wedge)
+  sep: 3.4,                // m: two young keep this apart (separation)
   sepLeader: 3.8,          // m: from the leader
   radius: 30,              // m: the formation radius: beyond it a bird speeds up to catch up
   far: 170,                // m: beyond it a bird is respawned (out of sight)
@@ -38,7 +38,8 @@ export const ALPHA = {
   landMin: 1.3,            // m: never on top of the leader / each other
   approach: 5,             // m: the approach point out from the perch
   takeoff: [0.15, 1.2],    // s: the take-off delays after the leader's
-  span: { life: 0.92, air: 1.8 },   // m: drawn span on the perch / in the air (the player's 1.0 / 2.0: the young a bit smaller)
+  span: { life: 0.92, air: 1.8 },
+  zoom: 1.35,              // the chase camera's distance x this while the young fly (the wheel still sets it)   // m: drawn span on the perch / in the air (the player's 1.0 / 2.0: the young a bit smaller)
 };
 
 // the per-bird state (one Float64Array, STRIDE doubles a bird)
@@ -106,8 +107,10 @@ export class AlphaFlock {
   /** bird i's slot in the wedge (side + right, back + behind, up), its wander and its stoop lag */
   slot(i) {
     const S = this.S, o = i * STRIDE, k = (i >> 1) + 1, sg = i & 1 ? 1 : -1;
-    S[o + SIDE] = sg * (2.4 + 2.9 * k + this.rnd() * 0.8);
-    S[o + BACK] = -0.5 + 1.7 * k + this.rnd() * 1.2;
+    // (abreast and a little behind: the chase camera, ~5-7 m behind the leader, keeps the inner pairs in view; the outer
+    // pair comes and goes with the wander)
+    S[o + SIDE] = sg * (2.8 + 2.0 * k + this.rnd() * 0.6);
+    S[o + BACK] = -1.2 + 1.5 * k + this.rnd() * 0.8;
     S[o + UP] = (this.rnd() - 0.5) * 2.4 + (k === 2 ? 0.8 : 0);
     S[o + W1] = 0.11 + this.rnd() * 0.09; S[o + W2] = 0.07 + this.rnd() * 0.07; S[o + W3] = 0.13 + this.rnd() * 0.1;
     S[o + P1] = this.rnd() * 6.283; S[o + P2] = this.rnd() * 6.283; S[o + P3] = this.rnd() * 6.283;
