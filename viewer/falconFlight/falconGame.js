@@ -609,7 +609,7 @@ export class FalconGame {
       this.window = W;
       // held on and not getting closer for FUN.giveUp s (a bird climbing / racing away): let it go, skip it a while
       // (falconB1: closing by at least STRIKE.giveUpGain m per FUN.giveUp s, a bird creeping away at 0.5 m held the chase)
-      if (!F.held || d < F.bestD - (this.sr ? STRIKE.giveUpGain : 0.5)) { F.bestD = Math.min(F.bestD, d); F.bestT = this.t; }
+      if (!F.held || d < F.bestD - (this.sr && this.ctl === "gym" ? STRIKE.giveUpGain : 0.5)) { F.bestD = Math.min(F.bestD, d); F.bestT = this.t; }
       else if (this.t - F.bestT > FUN.giveUp && Fl) {
         Fl.skipI = li; Fl.skipHard = !!this.sr; F.skipFlock = Fl; F.skipUntil = this.t + 8;
         this.target = -1; this.window = null; F.lock = -1;
@@ -620,7 +620,7 @@ export class FalconGame {
       // (falconB1) THE STRIKE WINDOW: in range, ahead, closing, soon, a clear line: F held (the chase) or pressed (within
       // 0.35 s) starts the strike (falconStrike.js); no automatic grab at a distance
       if (this.sr) {
-        const inWin = d < STRIKE.range && angle < STRIKE.cone && ((closing > STRIKE.minClosing && tti < STRIKE.tti) || d < STRIKE.close || (F.held && d < STRIKE.lunge && closing > -1)) && this.clearTo(this._v, d);
+        const inWin = d < STRIKE.range && angle < STRIKE.cone && ((closing > STRIKE.minClosing && tti < STRIKE.tti) || d < STRIKE.close || (F.held && this.ctl === "gym" && d < STRIKE.lunge && closing > -1)) && this.clearTo(this._v, d);
         W.strike = inWin; W.near = d < STRIKE.range;
         if (inWin && (inp.talons || this.t - this._strikeAsk < 0.35)) { this.beginStrike(i, closing, angle, W.kind); F.slowK = 1; return; }
         if (!inWin && d < 7 && !F.diving && this.t - this._fHint > 4) { this._fHint = this.t; this.say("F: strike when it is close and ahead"); }

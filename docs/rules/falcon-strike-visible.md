@@ -18,7 +18,7 @@ check: `falconstrike` (tools/falconStrikeTest.mjs: the simple player over a flat
   - within `STRIKE.range` m
   - ahead, within the cone
   - closing within `STRIKE.tti` s, or closer than `STRIKE.close` m
-  - or, with F held, holding the gap within `STRIKE.lunge` m
+  - or, with F held and the gym controller, holding the gap within `STRIKE.lunge` m
   - with a clear line to it
   A press of F counts for 0.35 s (the assist window). Nothing is grabbed at a distance.
 - **The strike itself (`StrikeRun`)** is a Hermite path from the falcon's position and velocity to the bird's lead
@@ -43,7 +43,7 @@ check: `falconstrike` (tools/falconStrikeTest.mjs: the simple player over a flat
   - `take(kind, slot, look, t)` and `release(how, t)`; `release` returns false when nothing is held.
   - It counts the catches, drops and deliveries.
 - **A bird that keeps the gap is let go.** If it climbs away and the chase gains less than `STRIKE.giveUpGain` m in
-  `FUN.giveUp` s, the bird is dropped from the lock-on for 8 s (`Pigeons.skipHard`) and the arrow shows another one.
+  `FUN.giveUp` s (the gym controller; the current one keeps its 0.5 m), the bird is dropped from the lock-on for 8 s (`Pigeons.skipHard`) and the arrow shows another one.
 - **No garbage per frame.** `StrikeRun` keeps its points in its own class (`P3`): an `{x, y, z}` literal shares its
   hidden class with every other one in the page, and one that ever held a non-number boxes every write. Its time scale
   and camera weight are fields (`ts`, `cw`), not returned numbers. Math.hypot is not used per frame.
@@ -62,6 +62,9 @@ in the falcon hands", and "i guess it will look strange if we can catch many pig
 - In the browser check, the first drop threw: the game passed its plain `{x, y, z}` to three's `getWorldPosition`,
   and the headless stub had its own `getWorldPosition`, which hid it. The drop now reads the mesh's world matrix, and
   the test's bird hands back a real `Object3D`.
+
+- The lunge and the stricter give-up are for the gym controller only. With the current controller (`?falconctl=current`)
+  they changed its chases enough to put one auto-dive of the `falconfun` 150 m stoops into a wall.
 
 **Check.** `falconstrike`, over 3 seeds:
 

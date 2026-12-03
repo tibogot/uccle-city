@@ -174,7 +174,7 @@ function play(sd, T = 120, high = false, opt = {}) {
       const H = g.funHud(); HU.frames++;
       if ((H.banner ? 1 : 0) + (H.line ? 1 : 0) + (H.hint ? 1 : 0) > 1 || /<br>/.test(H.line)) HU.multi++;
       if (H.hint === "gotit" && HU.gotit < 0) HU.gotit = real - HU.firstReal;
-      if (g.fun.misses > missesB) { const M = g.fun.lastMiss; HU.missesSeen++; HU.lastMissT.set(M.i, g.t); if (M.strike || (M.angle > Math.PI / 2 && M.closing < 0)) HU.behind++;   // (claude/falconB1: a strike's miss is said when the strike is over: the falcon past the bird) }
+      if (g.fun.misses > missesB) { const M = g.fun.lastMiss; HU.missesSeen++; HU.lastMissT.set(M.i, g.t); if (M.strike || (M.angle > Math.PI / 2 && M.closing < 0)) HU.behind++; }   // (claude/falconB1: a strike's miss is said when the strike is over: the falcon past the bird)
       // (round 3's miss rule on the same window: its line stays 4 s of game time)
       const W = g.window;
       if (W && g.fun.diving) { HU.oldPass = Math.min(HU.oldPass, W.d); if (HU.oldPass < 12 && W.d > HU.oldPass + 6) { HU.oldMiss.push({ t: g.t, i: W.i }); HU.oldPass = Infinity; } }
