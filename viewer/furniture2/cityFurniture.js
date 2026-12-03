@@ -63,12 +63,18 @@ function blockedBy(inst, x, z, pad) {
 
 export const cityFurniture = {
   on: qs.get("furniture") !== "old",
-  kit: null, pools: [], tiles: new Map(), group: null,
+  kit: null, pools: [], tiles: new Map(), group: null, dataTiles: null,
   streamer: null, stats: { lampsMoved: 0, lampsDropped: 0, carsDropped: 0 },
   async start({ scene, updaters, log = console.log }) {
     if (!this.on) return null;
     const t0 = performance.now();
+    // (claude/tourpeds, rule boot-no-404) tools/furniture/build_furniture.py writes data/furniture/<T>.json only for a tile
+    // with furniture (97 of 120) and lists them in summary.json perTile: only those are asked for (as cityFuel does with
+    // its stations). Before, the 23 tiles without furniture each answered a 404 (H9, I8, K7 ... on the tour).
+    const sumP = fetch(new URL("summary.json", DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     try { this.kit = await loadFurnitureKit(); } catch (e) { log(`furniture2: kit failed (${e.message}), ?furniture=old`); this.on = false; return null; }
+    const sum = await sumP;
+    this.dataTiles = sum?.perTile ? new Set(Object.keys(sum.perTile)) : null;   // (null: unknown, every tile asked)
     this.group = new THREE.Group(); this.group.name = "furniture2";
     scene.add(this.group);
     for (const p of PIECES) this.pools.push(new FurniturePool(this.kit.pieces[p], this.kit.mats, this.group, MARGIN));
@@ -83,6 +89,7 @@ export const cityFurniture = {
   /** the tile's data/furniture doc (null: none / off) */
   fetchTile(name) {
     if (!this.on) return Promise.resolve(null);
+    if (this.dataTiles && !this.dataTiles.has(name)) return Promise.resolve(null);   // no furniture on this tile: no request
     return fetch(new URL(`${name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   },
   /** a lamps.js `place` that keeps the lamps off the furniture: slid 3 / 5 m along the kerb, else dropped */

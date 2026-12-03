@@ -14,6 +14,9 @@
 //   T3  viewer/main.js sends the built names with every tile request and the worker passes them on
 //   T4  every built tile's own files exist (the manifest's files, data/gardens|streetlife|bldclass/<T>.json, tramfit on
 //       a tram tile): the requests a tile makes for itself
+//   L1-L3 the main thread's per-tile layers: a file for every built tile (gardens, streetlife, plants, ivy, stops,
+//       streetkit), or asked only through their summary (furniture perTile: 23 tiles without furniture each answered a
+//       404 before; fuel stations)
 // The tour server (tools/tour/serve.mjs) prints every 404 it answers and writes them into the run's run.json
 // (server404); compare.mjs flags a run that has any.
 //   node --import ./tools/road_audit/register.mjs tools/audit/bootNo404Check.mjs [--quiet]
@@ -100,6 +103,26 @@ const rd = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
     if ((feats.lines || []).some((l) => l.kind === "tram") && !ex(`data/tramfit/${t.name}.json`)) lack.push(`tramfit/${t.name}.json`);
   }
   out(lack.length === 0, `T4 the ${built.length} built tiles' own files (manifest files, gardens / streetlife / bldclass, tramfit on tram tiles) all exist${lack.length ? `: missing ${lack.slice(0, 6).join(", ")}${lack.length > 6 ? ` +${lack.length - 6}` : ""}` : ""}`);
+}
+
+// ---------------------------------------------------------------- the main thread's per-tile layers
+{
+  const manifest = JSON.parse(rd("data/tiles/manifest.json"));
+  const built = manifest.tiles.filter((t) => t.status !== "missing").map((t) => t.name);
+  const ex = (f) => fs.existsSync(path.join(ROOT, f));
+  // every built tile has one (each layer's fetchTile asks for every tile it streams)
+  const ALL = [["gardens", ".json"], ["streetlife", ".json"], ["plants", ".json"], ["plants", ".ivy.json"], ["stops", ".json"], ["streetkit", ".json"]];
+  const lack = ALL.flatMap(([d, s]) => built.filter((t) => !ex(`data/${d}/${t}${s}`)).map((t) => `${d}/${t}${s}`));
+  out(lack.length === 0, `L1 data/gardens, streetlife, plants (.json + .ivy.json), stops, streetkit: a file for each of the ${built.length} built tiles${lack.length ? `: missing ${lack.slice(0, 6).join(", ")}${lack.length > 6 ? ` +${lack.length - 6}` : ""}` : ""}`);
+  // the sparse ones are asked for only through their summary: furniture (perTile), fuel (stations)
+  const fsum = JSON.parse(rd("data/furniture/summary.json")), ffiles = fs.readdirSync(path.join(ROOT, "data/furniture")).filter((f) => /^[A-Z]\d+\.json$/.test(f)).map((f) => f.slice(0, -5));
+  const keys = Object.keys(fsum.perTile || {});
+  out(keys.length === ffiles.length && keys.every((k) => ffiles.includes(k)), `L2 data/furniture/summary.json perTile (${keys.length}) = the tile files (${ffiles.length})`);
+  const cf = rd("viewer/furniture2/cityFurniture.js");
+  out(/this\.dataTiles = sum\?\.perTile \? new Set\(Object\.keys\(sum\.perTile\)\)/.test(cf) && /if \(this\.dataTiles && !this\.dataTiles\.has\(name\)\) return Promise\.resolve\(null\)/.test(cf),
+    `L2 cityFurniture asks only for the perTile tiles (before: ${built.filter((t) => !ffiles.includes(t)).length} tiles answered 404)`);
+  const fuel = JSON.parse(rd("data/fuel/summary.json")), ft = [...new Set(fuel.stations.map((s) => s.tile).filter(Boolean))];
+  out(ft.every((t) => ex(`data/fuel/${t}.json`)) && /this\.stationTiles && !this\.stationTiles\.has\(name\)/.test(rd("viewer/fuel/cityFuel.js")), `L3 cityFuel asks only for its ${ft.length} station tiles, each with a file`);
 }
 
 // ---------------------------------------------------------------- the page sends the names
