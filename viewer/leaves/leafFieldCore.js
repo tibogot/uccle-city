@@ -196,8 +196,16 @@ export function computeLeafField(job) {
     const ci = Math.min(CG - 1, Math.max(0, Math.floor((x - x0) / cgc))), cj = Math.min(CG - 1, Math.max(0, Math.floor((z - z0) / cgc)));
     piles.push([+x.toFixed(2), +z.toFixed(2), +r.toFixed(2), +h.toFixed(2), Math.max(0, tS[cj * CG + ci])]);
   }
+  // the scripted spots (data/leaves/piles.json: the parks' raked piles, tools/leaves/buildPiles.mjs) lie where leaves lie
+  // too (claude/leafz, rule park-leaf-piles): on ground (no roof / car top / bench), off the carriageway, not on a bank
+  // the field sheds (its slope weight), as the field's own piles. job.spotsAsIs (?leafz=old's field): unchecked
   for (const s of spots) {
     const o = at(s[0], s[1]); if (o < 0) continue;
+    if (!job.spotsAsIs) {
+      if (!ground[o] || (road && road[o])) continue;
+      const i = o % N, j = (o - i) / N, g = (a, c) => (Math.abs(a - c) < 0.25 + 2 * cell ? (a - c) / (2 * cell) : 0);
+      if (Math.hypot(g(H[o + 1], H[o - 1]), g(H[o + N], H[o - N])) > 0.7 || !(i > 1 && j > 1)) continue;   // > 35 deg
+    }
     const ci = Math.min(CG - 1, Math.max(0, Math.floor((s[0] - x0) / cgc))), cj = Math.min(CG - 1, Math.max(0, Math.floor((s[1] - z0) / cgc)));
     piles.push([s[0], s[1], s[2], s[3], s[4] ?? Math.max(0, tS[cj * CG + ci]), 1]);
   }

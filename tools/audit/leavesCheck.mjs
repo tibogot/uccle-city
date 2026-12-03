@@ -157,5 +157,34 @@ const fieldAt = (r, x0, z0, cell, x, z) => {
   ok(sp.status === 0, `the species data: ${(sp.stdout || sp.stderr).trim()}`);
 }
 
+// ------------------------------------------------------------------ piles (claude/leafz, rule park-leaf-piles)
+// Round 1 shipped data/leaves/piles.json empty and the field's own piles need a step's foot or a crown: the Parc de
+// Wolvendael's lawns and paths had none. The parks' raked piles (tools/leaves/buildPiles.mjs) must be there, in the
+// park, off its paths, out of its buildings and water; the field keeps a scripted spot only where leaves lie.
+{
+  const doc = JSON.parse(fs.readFileSync(path.join(ROOT, "data/leaves/piles.json"), "utf8"));
+  const P = doc.piles ?? [];
+  const pf = JSON.parse(fs.readFileSync(path.join(ROOT, "data/parkfence/parkfence.json"), "utf8")).parks;
+  const inR = (R, x, z) => { let c = false; for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [xi, zi] = R[i], [xj, zj] = R[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+  const inPark = (list, k) => list.filter((p) => inR(pf[k].ring, p[0], p[1])).length;
+  const per = { wolvendael: inPark(P, "wolvendael"), sauvagere: inPark(P, "sauvagere") };
+  // the empty-park self-test: round 1's file (no pile) must fail the same count
+  ok(per.wolvendael >= 150 && per.sauvagere >= 60 && inPark([], "wolvendael") < 150, `the parks have their raked piles: Wolvendael ${per.wolvendael} (>= 150), the Sauvagere ${per.sauvagere} (>= 60), ${P.length} in all (round 1's empty file fails this)`);
+  ok(P.length > 0 && P.every((p) => p.length === 4 && p[2] >= 0.5 && p[2] <= 1.2 && p[3] >= 0.15 && p[3] <= 0.35), `every pile [x, z, r 0.5-1.2 m, h 0.15-0.35 m]`);
+  const B = await import("../leaves/buildPiles.mjs");
+  const built = B.buildPiles();
+  ok(JSON.stringify(built.piles) === JSON.stringify(P), `data/leaves/piles.json is current (tools/leaves/buildPiles.mjs: ${built.piles.length} piles; off every path's edge by 0.8 m + its radius, out of buildings / water, near a big deciduous crown)`);
+  // the field keeps a scripted spot only where leaves lie: on ground, off the carriageway, off a steep bank
+  const N = 128, cell = 0.125, H = new Float32Array(N * N), road = new Uint8Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + 0.5) * cell, z = (j + 0.5) * cell, o = j * N + i; H[o] = x < 4 ? 0 : x < 8 ? 4 : x < 12 ? (x - 8) * 1.2 : 0; if (z > 12) { H[o] = 0; road[o] = 1; } }
+  const terrain = { n: 17, cell: 1, data: new Float32Array(17 * 17).map((_, k) => { const x = k % 17; return x >= 8 && x < 12 ? (x - 8) * 1.2 : 0; }) };
+  const spots = [[2, 4, 0.8, 0.25], [6, 4, 0.8, 0.25], [10, 4, 0.8, 0.25], [2, 14, 0.8, 0.25], [14, 4, 0.8, 0.25]];
+  const job = { N, cell, origin: [0, 0], H, road, terrain, trees: new Float32Array(0), spots, params: { pileShare: 0 } };
+  const kept = computeLeafField(job).piles.map((p) => `${p[0]},${p[1]}`), asIs = computeLeafField({ ...job, spotsAsIs: true }).piles.length;
+  ok(kept.join(" ") === "2,4 14,4" && asIs === 5, `the field keeps a scripted pile on the lawn (2,4 / 14,4), not on a 4 m wall top (6,4), a 50 deg bank (10,4) nor the carriageway (2,14): kept ${kept.join(" ") || "none"} (as given: ${asIs})`);
+  const cl = src("viewer/leaves/cityLeaves.js");
+  ok(/data\/leaves\/piles\.json/.test(cl) && /LEAFZ_OLD \? \[\] : pileDoc\?\.piles/.test(cl), "cityLeaves loads data/leaves/piles.json (?leafz=old: none)");
+}
+
 console.log(fails ? `leaves: ${fails} FAIL` : "leaves: all ok");
 process.exit(fails ? 1 : 0);

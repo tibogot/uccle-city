@@ -20,6 +20,8 @@ import { LEAVES_ON, leafLook } from "./leafLook.js";
 export { LEAVES_ON, leafLook };
 
 const FIELD_RES = 256;
+// (claude/leafz, rule park-leaf-piles) ?leafz=old: no scripted piles (round 1: data/leaves/piles.json was empty)
+const LEAFZ_OLD = typeof location !== "undefined" && /[?&]leafz=old(&|$)/.test(location.search);
 const sm = THREE.MathUtils.smoothstep;
 
 export const cityLeaves = {
@@ -49,7 +51,7 @@ export const cityLeaves = {
     const [, pileDoc] = await Promise.all([
       loadCrownSpecies(),
       fetch(new URL("../../data/leaves/piles.json", import.meta.url)).then((r) => r.json()).catch(() => null)]);
-    this.spots = pileDoc?.piles ?? [];
+    this.spots = LEAFZ_OLD ? [] : pileDoc?.piles ?? [];
     for (const [name, t] of this.pending ?? []) this.addTile(name, ...t);
     this.pending = null;
     this.worker = new Worker(new URL("./leafFieldWorker.js", import.meta.url), { type: "module" });
