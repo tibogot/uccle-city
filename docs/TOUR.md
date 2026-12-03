@@ -7,7 +7,8 @@ on `claude/foundation`. Anything that changes the picture shows up as a flagged 
 
 Files (in git): `tools/tour/views.json` (the views + thresholds), `debug/tour.html` + `debug/tour.js` (the page that
 runs the tour in ONE page load), `tools/tour/serve.mjs` (static server + saves the images), `tools/tour/compare.mjs`
-(+ `png.mjs`). Images go to `.tour/<run>/` (git-ignored), never into git.
+(+ `png.mjs`). serve.mjs serves debug/tour.html, debug/tour.js and every tools/tour/views*.json from ITS repo whatever
+`--root` is, so a baseline of another checkout runs today's views and pins. Images go to `.tour/<run>/` (git-ignored), never into git.
 
 ## When the tour runs (owner, 2026-11-28)
 
@@ -69,6 +70,7 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   | `pedhour` | 17 (night views 23, twilight 18) | the crowds' hour (a quick boot has no tram clock: the crowds read the visitor's clock) |
   | `time` | golden (per view: midday / night / twilight) | the sun |
   | `still` | 1 | the clouds, the parked-car pull-outs (below) |
+  | `peds` | 0 | no city crowd (claude/tourpeds): the crowd is seeded, but it steps on the frame time and spawns as tiles land, so where each person stood at the capture followed the boot's length: 6-8 of 22 views flagged on every run, every diff a pedestrian. The crowd keeps its own gate rows `pedsgraph` (the walk graph) and `pedssim` (the city sim headless: density, crossings, no alloc); `weekday` / `pedhour` stay pinned for a view that turns it back on |
 
   NOT pinned (off in the tour's quick boots, or not date-driven): the trams' / trains' timetable day and clock (trams
   off unless `&with=`; `?clock=` exists), the weather (off in quick mode; the snow schedule off under `xmas=0` /
@@ -115,7 +117,8 @@ Browser rules: ONE Chrome tab (reuse it), nothing else heavy on the GPU. Server 
 3. **Compare**: `node tools/tour/compare.mjs foundation <branch>` prints the table and exits 1 when a view is flagged.
    Open `.tour/<branch>/_vs_foundation/report.html` and LOOK at every flagged view (baseline | run | diff: changed
    pixels in red, the grid cells over the cell threshold boxed in yellow). A flagged view the branch did not mean to
-   change = do not merge. Console errors in a view are flagged too.
+   change = do not merge. Console errors in a view are flagged too, and so is any request the server answered 404
+   during the run (rule boot-no-404: serve.mjs prints each one and writes the run's into run.json `server404`).
 4. Only some views: `...tour.html?run=x&only=stjob-shops,far-300m` (`&skip=` too); compare reports the missing ones as
    flagged.
 
