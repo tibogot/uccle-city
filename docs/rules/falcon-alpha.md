@@ -19,7 +19,8 @@ the birds are `viewer/falconGame/alphaView.js`.
   bird and its slot is flown over (the line sampled); a probe ahead (0.5 / 1 / 1.8 s, one a frame) climbs over a solid
   or turns from a tall one; a step that would end in a solid slides along it or climbs: never inside a building.
   The STOOP is followed with a lag: each bird replays the leader's fold 0.2-0.8 s late and the wedge trails along the
-  dive. Wingbeats: flap-glide bursts on each bird's own phase, the clips started out of step.
+  dive. Wingbeats: flap-glide bursts on each bird's own phase, the clips started out of step. While they fly the chase
+  camera sits `ALPHA.zoom` (1.8) x further back (the wheel still zooms), so the flanks are in view.
 - **Lost.** Farther than `ALPHA.far` m, or out of view and farther than `ALPHA.lost` m for `ALPHA.lostT` s: put back
   OUT OF SIGHT behind the camera (free air, the leader's velocity), from where it catches up. Never a visible jump.
 - **Land.** When the leader perches, each young picks a free perch within `ALPHA.perchR` m from the falcon's OWN perch
