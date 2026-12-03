@@ -38,14 +38,18 @@
 </head>
 <body>
 <script type="module">
-  // the review lab (2026-11-12) by default; ?old=1 = the first lab (gallery, sliders, city sample)
-  if (new URLSearchParams(location.search).get("old") === "1") {
+  // (claude/bikemat 2026-12-03) the CATALOGUE by default (labs/material-catalog.js: the shared PBR sets + the city's
+  // scans under the city's sun, licences, MB, cost, who uses what); ?review=1 = the review lab (2026-11-12: versions
+  // side by side, verdicts); ?old=1 = the first lab (gallery, sliders, city sample)
+  const mq = new URLSearchParams(location.search);
+  if (mq.get("old") === "1") {
     document.body.insertAdjacentHTML("beforeend", `<div id="title"><b>Material Lab (old)</b> · <a href="?">new review lab</a> · <a href="./">all labs</a> · <a href="../docs/MATERIALS.md">docs</a></div>
       <div id="split"><span style="left:0">A · procedural</span><span style="left:33.3%">B · scan (CC0)</span><span style="left:66.6%">C · scan (was hybrid)</span></div>
       <div id="notes"></div><div id="info">loading…</div>`);
     document.body.style.background = "#8e9aa6";
     import("./material-lab.js");
-  } else import("./material-review.js");
+  } else if (mq.get("review") === "1") import("./material-review.js");
+  else import("./material-catalog.js");
 </script>
 </body>
 </html>

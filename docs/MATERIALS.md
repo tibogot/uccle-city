@@ -3,7 +3,60 @@
 One set of named, parameterised TSL node materials for the city, the hero buildings (Royal Observatory on
 `claude/observatory`, Saint-Job) and the future façade kit. Lab: `labs/material-lab.html`. Status: **proposal** — the
 city does not use it yet; the owner picks a version per material in the review lab (verdicts ->
-`viewer/materials/verdicts.json`; the old `choices.json` path still works at `?old=1`).
+`viewer/materials/verdicts.json`; the old `choices.json` path still works at `?old=1`). (2026-12-03: the shipped picks
+are live in the city; see "Inventory 2026-12-03" below.)
+
+## Inventory 2026-12-03 (claude/bikemat): what the city and the bike lab draw, where it comes from
+
+Status update: the library above is no longer only a proposal. The city draws the library's SHIPPED scans
+(`viewer/materials/shipped.js`, `?libmat=0` off) on the heroes / façade kit, and the streets draw three of them as the
+street texture arrays (`viewer/streets/paving.js`). The live procedural library versions are only the lab's. The
+canonical "who uses what" list is `viewer/materials/materialUse.js` (the Material Lab's badges and gate row `bikemat`
+read it).
+
+| Material | Where used | Source + licence | Res / format | Shared? |
+|---|---|---|---|---|
+| asphalt `tf_asphalt_a` (library `asphalt`) | city carriageways (paving.js layer 0); bike lab only on `?bikemat=old` | texture factory (`tools/texturefactory`, generated, ours, CC0) | 1K KTX2 UASTC, 2.33 MB | yes (city + library); mean 0.083 linear = darker than real worn asphalt (0.10-0.18) |
+| sidewalk slabs `tf_paving_concrete_a` (`paving_concrete`) | city sidewalks (layer 3); bike lab old plaza slab | texture factory, CC0 | 1K KTX2, 1.76 MB | yes |
+| setts `cobblestone_floor_08` (`cobbles`) | city setts + squares (layer 1, plazas.js) | Poly Haven, CC0 | 1K KTX2, 2.52 MB | yes |
+| pavers / herringbone `tf_pavers_a/b` | city pavers (layers 2, 4) | texture factory, CC0 | 1K KTX2, 3.6 MB both | city only |
+| kerbs, aprons, road paint, verges | city | procedural TSL (`roadPaint.js` concreteMaterial aKind 1/2, paintMaterial, vergeMaterial) | none | city only |
+| terrain covers lawn / rough / dry / forest / gravel / soil / sand | city terrain (`ground.js`); bike lab grass, dry patches, gravel pad, bare earth | ambientCG Grass004 / Grass001 / Ground003 / Gravel037 / Ground048 / Ground054, Poly Haven forest_leaves_02; CC0 | 1K KTX2 texture arrays, 19 MB for 7 | yes (`groundTex.js`) |
+| brick red / dark / yellow, render white, stone white / blue, slate, roof tiles red, copper patina | city heroes + façade kit (shipped.js); bike lab houses (brick, render, slate, roof tiles) | Poly Haven red_brick, sandstone_blocks_08; ambientCG RoofingTiles014B, Metal058C; texture factory for the rest; CC0 | 1K KTX2 (+ WebP fallback), 1.4-2.5 MB each, 24 MB KTX2 for the 12 | yes |
+| house walls / roofs of the ordinary city | city | procedural (`facades.js` wallMaterial styles, `roofMaterial` with the orthophoto colour) | none | city only |
+| bark, leaves | city trees (`viewer/trees/textures`) | Poly Haven / ambientCG bark + leaf sets (CC0), our Blender leaf atlases | 1K KTX2, 22 MB | city |
+| hedges, shop interiors, park-kit rock normals, flags, posters | city | ours (Blender / scripted) + Poly Haven rock_surface normal (CC0) | WebP / KTX2 / JPG | city |
+| **asphalt_worn** (NEW) | bike lab plaza | Poly Haven asphalt_01, CC0 | 1K KTX2, 2.30 MB, calibrated 0.13 | shared module `pbrSets.js`; city candidate (streets' asphalt) |
+| **concrete_cast** (NEW) | bike lab quarter pipe, ledges, pad, stairs, slab, graffiti wall, paths | Poly Haven granular_concrete, CC0 | 1K KTX2, 2.46 MB, 0.33 | shared; candidate: kerb faces, retaining walls, decks |
+| **plywood** (NEW) | bike lab funbox + kickers (painted plywood, worn) | Poly Haven plywood, CC0 | 1K KTX2, 2.34 MB | shared; candidate: hoardings, site fences |
+| **steel_scratched** (NEW) | bike lab rails, coping, posts | ambientCG Metal038, CC0 | 512 KTX2, 0.37 MB, F0 0.45 | shared; candidate: railing tops, bollards |
+| **dirt_packed** (NEW) | bike lab pump track, table, whoops | Poly Haven dirt, CC0 | 1K KTX2, 2.32 MB, 0.16 | shared; candidate: park paths' worn edges, Kauwberg (kid game) |
+| bike lab before (`?bikemat=old`) | wood ramps, cast concrete, steel, dirt | procedural TSL (`debug/bikeSpotLook.js` woodMat / concreteMat), flat steel 0x9aa1a8, the soil scan lifted | none | lab only |
+
+The Material Lab (`labs/material-lab.html`) is now a CATALOGUE by default (`labs/material-catalog.js`): the PBR sets
+and the library's shipped scans as spheres + tiles on a ground patch under the city's sun / sky / exposure with the
+bike lab's time of day, a table (source, licence, px, download / GPU MB, taps per pixel, city / bike lab / candidate)
+and a GPU bench (the ground set full screen vs a plain material). The 2026-11-12 review lab (versions side by side,
+verdicts) is at `?review=1`, the first lab at `?old=1`.
+
+### PBR sets (`viewer/materials/pbrSets.js`, rule textures-licensed)
+
+- Files: `viewer/materials/textures/pbr/<set>_albedo.ktx2` (sRGB) + `<set>_nra.ktx2` (normal x,y + roughness + AO,
+  the library's scan format); the record per set in `pbr.json` (URL, licence, authors, date, metres per repeat, mean /
+  target luminance, gain, bytes, use, city candidate). Total 9.79 MB download (budget 10 MB), ~11.4 MB on the GPU
+  (BC7: 1 byte / texel + mips).
+- Pipeline: `python -E -P tools/textures/pbr_sets.py fetch` (official APIs, raw 2K JPG into the git-ignored
+  `tools/textures/_raw/`), `... process` (resize, pack, mean albedo -> pbr.json), `cd tools/textures && node
+  encode_ktx2.mjs --pbr` (UASTC + RDO + zstd, mips).
+- Sampling: `pbrSample(name, st, { mode: "hex" | "single" })` (Mikkelsen hex-tiling = 6 taps, or 2), `pbrTriplanar`
+  (3 x 2 taps, weights |N|^k), plus a macro tone from the same albedo's 16 px mip (1 tap). Live uniforms per set
+  (`PBR[name].u.gain / rough / normal`) for the lab.
+- Calibration: the scans are captured at their own exposure (asphalt_01 0.083, granular_concrete 0.136, dirt 0.091
+  linear luminance); `gain = target_lum / mean_lum` brings each to a real surface's albedo (worn asphalt 0.13, cast
+  concrete 0.33, packed dirt 0.16, the steel's F0 0.45).
+- Megascans: not used. The Fab Standard License allows assets incorporated into a project but forbids redistributing
+  them "on a standalone basis"; a web build serves the raw texture files to every visitor, which the licence does not
+  clearly allow. CC0 stays the rule for the public site.
 
 ## Round 3 (2026-11-12 / 13): review lab, scans with anti-tiling, shimmer fix, candidates
 
@@ -209,7 +262,7 @@ texel, 2 maps x 1024² + mips = 2.7 MB per scan material on the GPU (the WebP fa
 
 Whole-frame GPU ms with ONLY the 30 x 30 m wall on screen (1500 x 800 canvas at DPR 1.5 = 2.7 Mpx, post off,
 shadow maps frozen), lowest of three 1.5 s medians; "plain" = a `MeshStandardNodeMaterial` with a colour. Timestamps
-come in ~0.065 ms steps and the GPU may downclock at this load: read differences of less than ~0.15 ms as equal. The
+come in ~0.075 ms steps and the GPU may downclock at this load: read differences of less than ~0.15 ms as equal. The
 material's own cost per full screen = column - plain (at 1080p, x 0.75). Shader = non-empty lines / size of the WGSL
 fragment shader (lighting included). Textures: GPU MB (BC7 / ASTC) / download MB (KTX2) per scan material.
 
