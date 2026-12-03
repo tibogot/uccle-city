@@ -37,6 +37,9 @@ export const cityStreetLife = {
     window.__streetlife = this;
     return this.layer;
   },
+  /** (claude/spawn2, rule spawn-layers-early) post a tile's worker layout now (a tile the boot / the hold prefetches);
+   *  its tile() takes the answer. true when posted */
+  prefetch(name) { return this.layer ? this.layer.prefetch(name) : false; },
   /** build a tile's layer into `parent`; resolves to its stats, or null (no data for the tile, or off) */
   tile(name, parent) {
     if (!this.layer) return Promise.resolve(null);

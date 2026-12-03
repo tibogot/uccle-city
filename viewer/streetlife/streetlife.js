@@ -272,6 +272,7 @@ class PropPool {
   }
 }
 
+const PRE_TTL = 120000, PRE_MAX = 16;             // (claude/spawn2: prefetched worker layouts)
 export class StreetLife {
   static async create(scene, opts = {}) {
     const s = new StreetLife(scene, opts);
@@ -298,6 +299,7 @@ export class StreetLife {
     this.glassMat = glassMaterial();
     this.planeGeo = new THREE.PlaneGeometry(1, 1);
     this.tiles = new Map();
+    this.pre = new Map();                         // (claude/spawn2) tile -> { at, p }: worker layouts posted before their addTile
     this.worker = new Worker(new URL("./streetlifeWorker.js", import.meta.url), { type: "module" });
     this.req = new Map(); this.reqId = 0;
     this.worker.onmessage = (e) => { const p = this.req.get(e.data.id); this.req.delete(e.data.id); e.data.error ? p.reject(new Error(e.data.error)) : p.resolve(e.data); };
@@ -350,12 +352,26 @@ export class StreetLife {
         shops: this.shops, terracesUrl: new URL("../shops/terraces.json", this.base).href });
     });
   }
+  /** (claude/spawn2, rule spawn-layers-early) post a tile's worker layout before its addTile (the city's boot / hold
+   *  prefetch: the worker lays the ring out one tile after another while the tiles are still coming); addTile takes it.
+   *  At most PRE_MAX held, each for PRE_TTL ms (a tile the stream never loads) */
+  prefetch(tile) {
+    if (this.tiles.has(tile) || this.pre.has(tile)) return false;
+    const now = performance.now();
+    for (const [k, v] of this.pre) if (now - v.at > PRE_TTL || this.pre.size >= PRE_MAX) this.pre.delete(k);
+    const p = this._work(tile);
+    p.catch(() => {});
+    this.pre.set(tile, { at: now, p });
+    return true;
+  }
   /** build one tile's layer into `parent` (the city: the tile's own features group, so it fades and is disposed with
    *  the tile; then call removeTile too, for the atlas pages and the pools); resolves to its stats */
   async addTile(tile, parent = this.group) {
     if (this.tiles.has(tile)) return this.tiles.get(tile).stats;
     const t0 = performance.now();
-    const r = await this._work(tile);
+    const early = this.pre.get(tile);
+    if (early) this.pre.delete(tile);
+    const r = await (early && performance.now() - early.at <= PRE_TTL ? early.p : this._work(tile));
     const tm = performance.now();
     const g = new THREE.Group(); g.name = `streetlife-${tile}`;
     const meshes = [];
@@ -520,6 +536,7 @@ export class StreetLife {
   /** free a tile's atlas pages and take its props out of the pools; its meshes are disposed here unless `disposed`
    *  (the city disposes them with the tile's groups) */
   removeTile(tile, disposed = false) {
+    this.pre.delete(tile);
     const t = this.tiles.get(tile);
     if (!t) return;
     for (const m of t.meshes) {
