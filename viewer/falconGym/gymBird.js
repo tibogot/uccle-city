@@ -3,7 +3,7 @@
 //   current   models/bird/peregrine.glb (Flap, Glide, Idle, Walk + the baked Perch of viewer/falcons.js) and the
 //             Mesh2Motion bird clips Take_Off, Land, Hop (models/bird/v2/m2m/, CC0: the SAME 55-bone bird rig as
 //             peregrine.glb, so they play on it as they are; quaternion tracks only, the bone lengths stay ours)
-//   v2        models/bird/v2/falcon_v2.glb (tools/blender/falconV2.py: the Sketchfab peregrine re-rigged onto that rig,
+//   v2        models/bird/v2p/falcon_v2.glb (?falconlook=old: models/bird/v2/; tools/blender/falconV2b.py: Bonada's peregrine re-rigged onto that rig,
 //             with our own Stoop / Talons / Flare / Perch / TakeOff / Hop clips) when it exists; it wears the juvenile
 //             plumage (falcon_v2_juvenile.ktx2: the player is the young of the year) or the adult (the glb's own)
 // Modes: fly | land | perch (= standing) | walk | hop | launch. One mixer, the clip weights eased (sum 1), then the
@@ -30,7 +30,12 @@ const ease = (c, t, r, dt) => c + (t - c) * (1 - Math.exp(-r * dt));
 const M2M = new URL("../../models/bird/v2/m2m/", import.meta.url);
 // (?v2src=<url>: another build of the v2 to look at in the lab, e.g. a candidate before it replaces the shipped one)
 const QS = new URLSearchParams(globalThis.location?.search || "");
-const V2 = QS.get("v2src") ? new URL(QS.get("v2src"), globalThis.location.href) : new URL("../../models/bird/v2/falcon_v2.glb", import.meta.url);
+// (claude/falconB2, rule falcon-look) THE PEREGRINE LOOK, the default: models/bird/v2p/ (tools/blender/falconV2b.py --look
+// peregrine: the same mesh, rig, clips and UVs; the black hood + malar, white cheeks, dark slate back, the pointed hand and
+// the closed tail in flight, the shorter tail); ?falconlook=old = models/bird/v2/ (the v2 the owner approved 2026-11-27)
+export const FALCON_LOOK = QS.get("falconlook") === "old" ? "old" : "peregrine";
+export const V2_DIR = new URL(FALCON_LOOK === "old" ? "../../models/bird/v2/" : "../../models/bird/v2p/", import.meta.url);
+const V2 = QS.get("v2src") ? new URL(QS.get("v2src"), globalThis.location.href) : new URL("falcon_v2.glb", V2_DIR);
 const V2_FAR = new URL(V2.pathname.replace(/\.glb$/, "_far.glb"), V2);
 // THE FAR LOD (v2, tools/falconV2far.mjs: ~2.5k triangles, the same rig, clips, UVs and materials, no textures of its
 // own): each of its meshes is bound to the near bird's skeleton and wears the near mesh's material of the same name, so

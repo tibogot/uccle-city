@@ -8,7 +8,8 @@ import * as THREE from "three/webgpu";
 import { uniform, instanceIndex, float, vec3, sin, mix, step, abs } from "three/tsl";
 
 const MAX = 48;
-const FAR = new URL("../../models/bird/v2/falcon_v2_far.glb", import.meta.url);
+// (the player's look, rule falcon-look: models/bird/v2p/, ?falconlook=old the approved v2's: viewer/falconGym/gymBird.js FALCON_LOOK)
+const FAR = new URL(/[?&]falconlook=old(&|$)/.test(globalThis.location?.search || "") ? "../../models/bird/v2/falcon_v2_far.glb" : "../../models/bird/v2p/falcon_v2_far.glb", import.meta.url);
 
 export class RingsView {
   constructor(scene, { doc = globalThis.document } = {}) {

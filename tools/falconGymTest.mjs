@@ -157,7 +157,9 @@ const js = fs.existsSync(path.join(ROOT, "labs/falcon-gym.js")) ? fs.readFileSyn
 check(js.includes("panelUI.js") && !/lil-gui/i.test(html + js), "own UI only (viewer/panelUI.js, no lil-gui)");
 // the v2 model (when built): triangles and clips from the glb's JSON
 // (FALCON_V2_GLB=<dir>/falcon_v2.glb: gate a candidate build before it replaces the served one, its far LOD beside it)
-const v2 = process.env.FALCON_V2_GLB ? path.resolve(process.env.FALCON_V2_GLB) : path.join(ROOT, "models/bird/v2/falcon_v2.glb");
+// (the shipped default since claude/falconB2: the peregrine look, models/bird/v2p/; the approved v2 of models/bird/v2/ stays
+// for ?falconlook=old: gate row falconlook)
+const v2 = process.env.FALCON_V2_GLB ? path.resolve(process.env.FALCON_V2_GLB) : path.join(ROOT, "models/bird/v2p/falcon_v2.glb");
 if (process.env.FALCON_V2_GLB) out.push(`note the v2 checks run on the candidate ${v2}`);
 if (fs.existsSync(v2)) {
   const b = fs.readFileSync(v2), len = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + len).toString());
