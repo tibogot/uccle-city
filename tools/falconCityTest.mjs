@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const args = process.argv.slice(2), QUIET = args.includes("--quiet"), TRACE = args.includes("--trace");
-globalThis.location = { search: "" };
+globalThis.location = { search: process.env.FALCON_Q || "" };
 let seed = 1;
 Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const el = () => ({ style: { setProperty() {} }, append() {}, classList: { add() {}, remove() {}, toggle() {} } });
@@ -189,6 +189,8 @@ function hunt(ctl, sd, T = 90, climbOut = true) {
     let tx = null;
     // (round 4: hands off for 4 s after a catch: what the falcon does by itself then, the climb-out)
     const handsOff = after.length && real - after[after.length - 1].t0 < 4;
+    // (claude/falconB1: one prey at a time: the player lets the last one go after the hands-off 4 s, then hunts on)
+    if (!handsOff && g.hold?.held) inp.actions.add("drop");
     if (handsOff) { /* nothing held */ }
     else if (g.target >= 0) { P.pos(g.target, tmp); tx = tmp; } else if (g.fun.arrow.on) tx = g.fun.arrow;
     inp.talons = g.target >= 0 && !handsOff;
@@ -203,6 +205,9 @@ function hunt(ctl, sd, T = 90, climbOut = true) {
     const n0 = g.score.catches;
     g.update(DT, null);
     if (g.score.catches > n0) { if (first < 0) first = real; age = 0; after.push({ t0: real, max: 0, pulled: false }); }
+    if (TRACE && ctl === "gym" && Math.round(real / DT) % 60 === 0) console.log(`  [hunt ${real.toFixed(0)}] tgt ${g.target} d ${g.window ? g.window.d.toFixed(0) : "-"} held ${g.hold?.held} agl ${agl(g.f).toFixed(1)} V ${g.f.V.toFixed(1)} diving ${g.fun.diving} cool ${g.fun.cool.toFixed(1)} arrow ${g.fun.arrow.on} mode ${g.mode} st ${g.f.stamina?.toFixed(2)} pw ${inp.C.power ?? "-"} fold ${g.f.fold?.toFixed(2)} gam ${g.f.gamma?.toFixed(2)}`);
+    if (TRACE && g.sr && g.sr.n !== (g._trN ?? 0)) { g._trN = g.sr.n; console.log(`  [strike ${g.sr.n} at ${real.toFixed(1)} s] d0 ${g.sr.d0.toFixed(1)} T ${g.sr.T.toFixed(2)} k ${g.sr.k.toFixed(2)} miss ${g.sr.miss}`); }
+    if (TRACE && g.sr && g.sr.result && `${g.sr.n}${g.sr.result}` !== g._trR) { g._trR = `${g.sr.n}${g.sr.result}`; console.log(`  [strike ${g.sr.n} ${g.sr.result} at ${real.toFixed(1)} s] grabD ${g.sr.grabD.toFixed(2)} held ${g.hold.held}`); }
     for (const a of after) if (real - a.t0 < 4) a.max = Math.max(a.max, agl(g.f));
     falcon.x = f.pos.x; falcon.y = f.pos.y; falcon.z = f.pos.z; falcon.vx = f.vel.x; falcon.vy = f.vel.y; falcon.vz = f.vel.z; falcon.speed = f.V; falcon.stoop = f.fold > 0.7;
     P.update(DT * g.timeScale * g.fun.slowK, real, falcon, null, false);

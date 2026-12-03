@@ -132,6 +132,8 @@ function play(sd, T = 120, high = false, opt = {}) {
     // ---- the simple player
     I.turn = 0; I.vert = 0; I.climb = 0; I.stoop = 0; I.half = 0; I.brake = 0; I.aim = null; inp.talons = false;
     if (g.mode === "perch") inp.actions.add("land");
+    // (claude/falconB1: one prey at a time: the player lets the last one go 2 s after the catch, then hunts on)
+    if (g.hold?.held && real - lastCatchReal > 2) inp.actions.add("drop");
     let tx = null;
     if (g.fun) {
       if (g.target >= 0) { P.pos(g.target, tmp); tx = tmp; }
@@ -172,7 +174,7 @@ function play(sd, T = 120, high = false, opt = {}) {
       const H = g.funHud(); HU.frames++;
       if ((H.banner ? 1 : 0) + (H.line ? 1 : 0) + (H.hint ? 1 : 0) > 1 || /<br>/.test(H.line)) HU.multi++;
       if (H.hint === "gotit" && HU.gotit < 0) HU.gotit = real - HU.firstReal;
-      if (g.fun.misses > missesB) { const M = g.fun.lastMiss; HU.missesSeen++; HU.lastMissT.set(M.i, g.t); if (M.angle > Math.PI / 2 && M.closing < 0) HU.behind++; }
+      if (g.fun.misses > missesB) { const M = g.fun.lastMiss; HU.missesSeen++; HU.lastMissT.set(M.i, g.t); if (M.strike || (M.angle > Math.PI / 2 && M.closing < 0)) HU.behind++; }   // (claude/falconB1: a strike's miss is said when the strike is over: the falcon past the bird)
       // (round 3's miss rule on the same window: its line stays 4 s of game time)
       const W = g.window;
       if (W && g.fun.diving) { HU.oldPass = Math.min(HU.oldPass, W.d); if (HU.oldPass < 12 && W.d > HU.oldPass + 6) { HU.oldMiss.push({ t: g.t, i: W.i }); HU.oldPass = Infinity; } }

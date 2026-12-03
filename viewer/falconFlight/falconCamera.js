@@ -7,6 +7,12 @@
 // falcon (the side in free air with a clear line to it), the talons and the pigeon in frame, zoomed in a little, the
 // roll levelled; weights eased in and out (a function of the time since the strike: no snap). params.strike (falconFun.js
 // FUN.strike); nothing when it is not set (?falconfun=old).
+// (claude/falconB1, rule falcon-strike-visible) THE STRIKE FRAME: o.prey = { w, x, y, z } (falconGame.js strikeView):
+// while the falcon closes on the bird (and a moment after the grab), over the falcon's shoulder ALONG the line to the
+// bird, so BOTH are in frame from the strike's start (18 m) to the contact; it swings to the side as the gap closes, the
+// look between them weighted to the bird, the roll levelled, through the boom's cast (a wall beside: in front of it).
+// THE STOOP'S FEEL: params.dive (falconStoop.js DIVE): a FOV kick and the air streaks at a full tuck going down, even
+// before the speed's own ramp.
 import * as THREE from "three/webgpu";
 import { attribute, vec3, uniform } from "three/tsl";
 
@@ -17,6 +23,11 @@ const LIFTS = [1.5, 3, 5, 8], SIDES = [1, -1];
 const SUN_TIE = 0.15, SUN_INTO = [0, 0];     // (round 3 part B) the strike camera's side against the sun
 const _c = new THREE.Vector3(), _q = new THREE.Vector3(), _e = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _t = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
 const _pv = new THREE.Vector3(), _bd = new THREE.Vector3(), _ov = new THREE.Vector3(), _ad = new THREE.Vector3(), _id = new THREE.Vector3();
+const _sl = new THREE.Vector3(), _ss = new THREE.Vector3(), _sp = new THREE.Vector3(), _sk = new THREE.Vector3();
+/** (falconB1) the strike frame's geometry (x span): back along the line, beside, up; far = at the strike's start, near = at
+ *  the contact (sep 0) */
+const lerpN = (a, k) => a[0] + (a[1] - a[0]) * k;
+export const STRIKE_FRAME = { back: [2.7, 1.6], side: [1.05, 2.1], up: [0.55, 0.45], lookAt: 0.62, sep0: 18 };
 /** ?falconcam=old: the chase camera before round 6 (lifted over the floor at its spot, eased through walls) */
 export const CAM_OLD = typeof location !== "undefined" && /[?&]falconcam=old(&|$)/.test(location.search);
 // (round 6, rule falcon-cam-collide) THE BOOM: a sphere cast from the bird (its pivot, a little over it) toward the eased
@@ -30,6 +41,7 @@ export class FalconCamera {
   constructor(camera, scene) {
     this.camera = camera;
     this.mode = "chase";                              // "chase" | "head"
+    this.preyN = -1; this.preySide = 1; this.preyW = 0;   // (claude/falconB1: the strike frame, set up here: one shape)
     this.pos = new THREE.Vector3(); this.look = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
     this.dir = new THREE.Vector3(0, 0, -1);           // the smoothed view direction
     this.roll = 0; this.shakeT = 0; this.fov = 58; this.inited = false;
@@ -267,6 +279,47 @@ export class FalconCamera {
     return P;
   }
 
+  /** (falconB1) the strike frame: the camera over the falcon's shoulder along the line to the bird (o.prey), weight w */
+  strikeFrame(b, o, span, w, cam) {
+    const F = b.pos, Q = o.prey, SF = STRIKE_FRAME;
+    _sl.set(Q.x - F.x, Q.y - F.y, Q.z - F.z);
+    let sep = _sl.length();
+    if (sep < 0.4) { _sl.set(b.va.x, b.va.y, b.va.z); const L = _sl.length(); if (L > 1e-3) _sl.divideScalar(L); else _sl.set(-Math.sin(b.heading), 0, -Math.cos(b.heading)); sep = 0; }
+    else _sl.divideScalar(sep);
+    // the side: picked once per strike (o.prey.n): the free one, else the camera's own side
+    _ss.set(-_sl.z, 0, _sl.x);
+    if (_ss.lengthSq() < 1e-4) _ss.set(Math.cos(b.heading), 0, -Math.sin(b.heading));
+    _ss.normalize();
+    // (the spans worked out here, every frame: the side pick below runs once a strike, cold code where a call returning a
+    // number boxes it: garbage; so plain arithmetic there)
+    const near = 1 - clamp(sep / SF.sep0, 0, 1), kB = lerpN(SF.back, near) * span, kS = lerpN(SF.side, near) * span, kU = lerpN(SF.up, near) * span;
+    if (this.preyN !== Q.n) {
+      this.preyN = Q.n;
+      let best = 0, bestD = Infinity;
+      const cp = cam.position;
+      for (let si = 0; si < 2; si++) {
+        const sd = SIDES[si];
+        _sp.copy(F).addScaledVector(_sl, -kB).addScaledVector(_ss, sd * kS).addScaledVector(_Y, kU);
+        const c = o.colY ? o.colY(_sp.x, _sp.z, _sp.y) : null;
+        if (c && !(_sp.y > c.floor + 0.5 && _sp.y < c.ceil - 0.3)) continue;
+        const ex = _sp.x - cp.x, ey = _sp.y - cp.y, ez = _sp.z - cp.z, dd = ex * ex + ey * ey + ez * ez;
+        if (!best || dd < bestD) { best = sd; bestD = dd; }
+      }
+      this.preySide = best || 1;
+    }
+    _sp.copy(F).addScaledVector(_sl, -kB).addScaledVector(_ss, this.preySide * kS).addScaledVector(_Y, kU);
+    // (never under the solid; through the boom's cast from over the falcon: a wall beside the strike puts it in front)
+    if (o.col) { const fl = o.col(_sp.x, _sp.z).floor + 0.8; if (_sp.y < fl) _sp.y = fl; }
+    if (!CAM_OLD && o.colY) {
+      _pv.set(F.x, F.y + 0.1, F.z); _bd.subVectors(_sp, _pv); const Lb = _bd.length();
+      if (Lb > 1e-3) { const C = this.cast(o, _pv.x, _pv.y, _pv.z, _bd.x / Lb, _bd.y / Lb, _bd.z / Lb, Lb, (this._cast ??= [0, 0])); _sp.copy(_pv).addScaledVector(_bd, Math.min(1, C[0] / Lb)); }
+    }
+    // the look: between the two, weighted to the bird
+    _sk.set(F.x + (Q.x - F.x) * SF.lookAt, F.y + (Q.y - F.y) * SF.lookAt, F.z + (Q.z - F.z) * SF.lookAt);
+    cam.position.lerp(_sp, w);
+    this.look.lerp(_sk, w);
+  }
+
   /**
    * b: { pos (Vector3), va {x,y,z} (air velocity), V, phi, heading, gamma, lift, span, stun, fold }; o: { aim (Vector3
    * dir) | null, steady (the assisted flight: along the heading), look {yaw, pitch}, zoom, perched, perchYaw }
@@ -365,7 +418,10 @@ export class FalconCamera {
     }
     this.inited = true;
     // FOV with airspeed
-    const fovT = P.fov0 + (P.fov1 - P.fov0) * smooth(V, P.fovV[0], P.fovV[1]) + (this.mode === "head" ? 8 : 0);
+    // (falconB1) the stoop's FOV kick: a full tuck going down, eased
+    const dv = P.dive && !o.perched ? smooth(b.fold ?? 0, 0.6, 0.95) * smooth(-(b.gamma ?? 0), 0.25, 0.7) : 0;
+    this.diveK = (this.diveK ?? 0) + (dv - (this.diveK ?? 0)) * (1 - Math.exp(-4 * dt));
+    const fovT = P.fov0 + (P.fov1 - P.fov0) * smooth(V, P.fovV[0], P.fovV[1]) + (this.mode === "head" ? 8 : 0) + (P.dive ? P.dive.fov * this.diveK : 0);
     this.fov += (fovT - this.fov) * (1 - Math.exp(-3 * dt));
     if (still && Math.abs(fovT - this.fov) < 0.01) this.fov = fovT;
     const fovS = this.fov - (P.strike?.zoom ?? 0) * sw;                // (round 3: the strike camera zooms in a little)
@@ -418,6 +474,10 @@ export class FalconCamera {
       cam.position.lerp(_q, sw);
       this.look.lerp(_w, sw);
     }
+    // (falconB1) THE STRIKE FRAME: over the shoulder along the line to the bird, both in frame (see the top)
+    const pw = o.prey && this.mode !== "head" && !o.perched ? clamp(o.prey.w, 0, 1) : 0;
+    this.preyW = pw;
+    if (pw > 0) this.strikeFrame(b, o, span, pw, cam);
     // (falcon fun) THE FRAME GUARD: the bird stays within 60 % of the half field of view from the view's centre: past it,
     // the look turns toward the bird by the excess (a function of where things are now: smooth, no state, no snap)
     if (P.fun && this.mode !== "head" && !o.perched) {
@@ -437,10 +497,10 @@ export class FalconCamera {
     cam.up.copy(_u);
     cam.lookAt(this.look);
     // roll (positive phi = right wing down: the horizon tilts the other way) + shake
-    cam.rotateZ(-this.roll * (1 - sw) + sx * 0.5);
+    cam.rotateZ(-this.roll * (1 - sw) * (1 - (this.preyW ?? 0)) + sx * 0.5);
     cam.rotateX(sy); cam.rotateY(sx);
     // streaks: segments in a 50 m box round the camera, along the air velocity; only fast
-    const so = P.streaks ? smooth(V, P.streakV[0], P.streakV[1]) : 0;
+    const so = P.streaks ? Math.max(smooth(V, P.streakV[0], P.streakV[1]), P.dive ? P.dive.streak * this.diveK * smooth(V, 14, 32) : 0) : 0;
     this.streakOpacity.value = so * 0.55;
     this.streaks.visible = so > 0.01;
     if (this.streaks.visible) {

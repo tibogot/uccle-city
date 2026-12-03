@@ -28,13 +28,21 @@ the old ones.
 | click, then the mouse | aim: the falcon turns and climbs / descends toward the aim; the camera looks along it |
 | A / D | turn left / right (the bird banks by itself; let go: wings level) |
 | W / S | a gentle descent / climb (let go: the bird holds that height) |
-| hands off | wings level, the height held (rising air lifts it), light wingbeats keep ~50 km/h |
-| Space | climb: full wingbeats (costs stamina) |
-| Shift | the stoop (W steeper, S shallower); let go: wings open, pull-out, then the height is held |
-| C / Q | half fold (a fast glide) / brake (flare) |
-| F | talons (with aim assist on, they also come out by themselves in the last half second of a good strike) |
-| E | land on the perch in reach. With prey, near the eyrie, this lands on the eyrie's ledge = the delivery |
-| V | chase / head camera |
+| hands off | wings level, the height held (rising air lifts it), flap-glide bursts hold the target speed |
+| Space (pad RT / RB) | faster: hard wingbeats, the target speed ramps up (hold); let go: it stays. With S: a climb |
+| Q (pad LB / B) | slower: glide, then brake with the wings and tail (hold); the target speed ramps down |
+| Shift (pad LT) | the STOOP: tuck and dive fast and straight where you look (keys only 66 deg; W steeper, S shallower); let go: an eased pull-out |
+| C | half fold (a fast glide) |
+| F (pad X) | hold: chase the marked pigeon; close and ahead: the STRIKE (slow motion, both birds in frame) |
+| G (pad d-pad down) | drop the prey (one at a time: no new catch while holding one) |
+| E (pad A) | land on the perch in reach. With prey, near the eyrie, this lands on the eyrie's ledge = the delivery |
+| V (pad Y) | chase / head camera |
+| H or ? | the controls card (every key and pad button); photo mode is in the pause menu |
+
+(claude/falconB1, rules falcon-stoop-throttle + falcon-strike-visible; `?falcondive=old`, `?falconthrottle=old`,
+`?falconcatch=old` bring back the controls before. Key remapping is not built: the card prints the player's own
+layout, AZERTY included, through the physical codes; a remap would need a per-game binding table in
+`viewer/game/gameKeys.js` and the gym / input code reading through it.)
 
 The kit adds: **Esc / P** pause, **Y / X** accept / ignore the falcon's call, **M** map. Losing the pointer lock (Esc in
 mouse aim) pauses too. The intro (the hop from the scrape to the ledge, the launch) can be skipped with **Space**.

@@ -179,6 +179,7 @@ export class GymBird {
     const Bn = (n) => this.model.getObjectByName(n);
     this.toes = Bn("Toes_L") && Bn("Toes_R") && Bn("Toes_tip_L") && Bn("Toes_tip_R") ? { l: Bn("Toes_L"), r: Bn("Toes_R"), lt: Bn("Toes_tip_L"), rt: Bn("Toes_tip_R") } : null;
     this.held = new HeldPrey(); this.root.add(this.held.mesh);
+    this.spare = new HeldPrey(); this.root.add(this.spare.mesh);          // (claude/falconB1: a dropped bird's place, falconBird.js release)
     this.groundClips = true;
     this.setSpan(span);
   }
@@ -310,4 +311,4 @@ export class GymBird {
 }
 // the city's catch on v2: falconBird.js's own (they read root, span, toes, held, prey, hold; rule falcon-gym "the v2 in
 // the city": one grip for both birds)
-for (const k of ["carry", "drop", "gripPoint", "holdPrey", "gripCheck", "bodyLength"]) GymBird.prototype[k] = FalconBird.prototype[k];
+for (const k of ["carry", "drop", "release", "gripPoint", "holdPrey", "gripCheck", "bodyLength"]) GymBird.prototype[k] = FalconBird.prototype[k];

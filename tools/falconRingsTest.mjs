@@ -20,7 +20,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2), QUIET = args.includes("--quiet"), BAKE = args.includes("--bake"), TRACE = args.includes("--trace");
-globalThis.location = { search: "" };
+globalThis.location = { search: process.env.FALCON_Q || "" };
 globalThis.self ??= globalThis;                    // (falconWorker.js sets self.onmessage)
 const el = () => ({ style: { setProperty() {} }, append() {}, classList: { add() {}, remove() {}, toggle() {} } });
 if (!globalThis.document?.body) globalThis.document = { ...(globalThis.document || {}), createElement: el, body: el(), head: el() };

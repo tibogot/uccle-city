@@ -89,6 +89,9 @@ export class FalconBird {
     // (round 3 part B) the caught bird itself in the talons (heldPrey.js): one pooled mesh, hidden until a catch
     this.held = FUN_OLD ? null : new HeldPrey();
     if (this.held) this.root.add(this.held.mesh);
+    // (claude/falconB1) the spare: a dropped bird falls and lies in the world, the spare is the next catch's (both warmed)
+    this.spare = FUN_OLD ? null : new HeldPrey();
+    if (this.spare) this.root.add(this.spare.mesh);
   }
 
   setSpan(span) { this.span = span; this.model.scale.setScalar(span / MODEL_SPAN); }
@@ -144,6 +147,24 @@ export class FalconBird {
     p.matrixAutoUpdate = true;
   }
   drop() { if (!this.prey) return null; const p = this.prey; this.prey = null; if (this.held && p === this.held.mesh) this.held.hide(); else p.removeFromParent(); return p; }
+  /** (claude/falconB1) let go of the held bird: its mesh leaves the talons for the world as it is (falconGame.js
+   *  PreyFall carries it down: no pop), the spare takes its place in the talons for the next catch. Returns the mesh in
+   *  the world (null: nothing held, or no pooled held bird: dropped as before) */
+  release() {
+    const p = this.prey;
+    if (!p) return null;
+    const world = this.root.parent;
+    if (!this.held || !this.spare || p !== this.held.mesh || !world) { this.drop(); return null; }
+    this.prey = null;
+    this.root.updateMatrixWorld(true);
+    world.attach(p);                                     // (its world transform kept)
+    const out = this.held;
+    this.held = this.spare; this.spare = out;
+    if (this.held.mesh.parent !== this.root) this.root.add(this.held.mesh);
+    this.held.hide();
+    if (this.hold) this.hold.k = 1;
+    return p;
+  }
 
   /** (round 4) the falcon's beak-to-tail length as drawn now (m): the upper mandible's tip to the tail's tip */
   bodyLength() {
