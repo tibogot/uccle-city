@@ -1,5 +1,6 @@
 // THE TWO-WHEELER MODES' CITY GLUE (motorbike round 2, docs/MOTO.md): what main.js would otherwise carry, kept here so
 // its edits stay small (another branch works on main.js's boot).
+//   (K, V and E on foot are free-roam dev keys: viewer/game/gameKeys.js, never in a game)
 //   K           the scooter, on the nearest road (like B for the motorbike)
 //   V           a Villo: the nearest station's docked bike within 250 m (taken out of the street kit: viewer/moto/
 //               villoDocks.js), else one on the nearest road (a free ride, no station near)
@@ -7,6 +8,7 @@
 //   E riding    a Villo, slow, near a station's free dock: dock it, back on foot beside it ("E: dock the bike")
 // hookRides({ driver, walker, getThird, drive, onFoot, updaters, log }) -> { scooter(), villo() }
 import { nearBike, freeDock, takeBike, poseOf } from "./villoDocks.js";
+import { bindDev } from "../game/gameKeys.js";
 
 export function hookRides({ driver, walker, getThird, drive, onFoot, leaveFoot, focus, updaters, log = console.log }) {
   // the prompt (own UI: one small line above the HUD)
@@ -63,12 +65,11 @@ export function hookRides({ driver, walker, getThird, drive, onFoot, leaveFoot, 
     await ride(h);
   };
   driver.onUse = use;
-  addEventListener("keydown", (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target?.closest?.("input,select,textarea")) return;
-    if (e.code === "KeyE" && !driver.on) use();
-    else if (e.code === "KeyK" && !(driver.on && driver.vehicle === "scooter")) scooter();
-    else if (e.code === "KeyV" && !(driver.on && driver.vehicle === "villo")) villo();
-  });
+  // K / V / E on foot: FREE ROAM ONLY, dev keys of the key registry (viewer/game/gameKeys.js DEV_KEYS; claude/gamekeys:
+  // the falcon's camera key V turned the falcon game into a Villo ride through this file's old window listener)
+  bindDev("villo.use", () => { if (!driver.on) use(); });
+  bindDev("mode.scooter", () => { if (!(driver.on && driver.vehicle === "scooter")) scooter(); });
+  bindDev("mode.villo", () => { if (!(driver.on && driver.vehicle === "villo")) villo(); });
   // the prompt, a few times a second (a scan of the loaded stations' arrays)
   let n = 0;
   updaters.push(() => {

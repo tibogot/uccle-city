@@ -23,10 +23,21 @@ and a player HUD separate from the dev panel. Code: `viewer/game/`. Branch `clau
 | **Esc** | in a game: pause / resume (it no longer leaves the drive / walk mode there). Closes a menu |
 | **Y / X** | accept / ignore the radio call on the card (or click its buttons) |
 | **E** | the interact prompt ("E  Talk to the witness"): only while a prompt shows (then E does not reach the ride / car keys) |
-| **`** | in a game: the dev panel + dev HUD back on top (and off again). Photo mode (H) hides the HUD too |
+| **`** | the kit demo only (claude/gamekeys): the dev panel + dev HUD back on top (and off again). Photo mode (H) hides the HUD too |
+| **?** | in a game: its controls card (also Controls in the pause menu), generated from the key registry |
 | **M** | the full map (the route and the markers are drawn on it) |
 
 Rows in `viewer/features.js` (Modes & camera > Games): `game`, `gamemenu`, `gmode`.
+
+**Only the game's keys (claude/gamekeys, rule game-keys-whitelist, `?gamekeys=old` = before).** In a game (and from the
+first frame of a `?game=` boot) ONE table decides what a key may do: `viewer/game/gameKeys.js` `GAME_KEYS[id]` lists the
+game's rows (codes, label, the HUD's short label, optional `modes`); one capture listener lets those codes (+ the
+modifiers) through and nothing else. The city's mode / vehicle switches (B, K, V, E take a Villo) are dev keys
+(`bindDev`) that run in free roam only. The HUD's key line (`keyLine`) and the controls card (`keyMenu`) come from the
+same rows, in the player's layout (AZERTY: Z Q S D). A reset is a pause-menu entry (`menu: [{ id, label, modes }]` in the
+table; the kit calls `def.onAction(kit, id)`), never a stray key: police "Reset the car", falcon "Back to Saint-Job" (a
+ring course keeps R = start again). A new game adds its rows to `GAME_KEYS` (until then: moving + the common keys).
+Check: `node tools/audit/gameKeysAudit.mjs` (row `gamekeys`).
 
 ## Files
 

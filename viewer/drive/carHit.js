@@ -39,7 +39,25 @@ export const MASS = { hatch_s: 1150, hatch_c: 1300, estate: 1500, saloon: 1520, 
   police_t: 1650, ambulance: 4500, fire: 15000, bus: 13000, bin: 20000 };   // (claude/trafmix: the service vehicles)
 /** kg, the player's two-wheelers with their rider */
 export const MASS2 = { moto: 300, scooter: 200, villo: 100 };
-export const massOf = (type) => MASS[type] ?? 1450;
+/** kg, the TRAFFIC's two-wheelers with their rider (claude/gamekeys, rule traffic-moto-push): a 190 / 120 kg bike + 75 / 70 kg */
+export const MASS_TWO = { moto: 265, scooter: 190 };
+// TRAFFIC MOTO PUSH (claude/gamekeys, rule traffic-moto-push; ?motopush=old = before: a traffic motorbike / scooter was an
+// immovable wall for the player's car while every car was pushed). Owner 2026-12-02: "in the car game it seems every
+// vehicle has physics and i can push them except the motorbike, it feel weird". A traffic two-wheeler wakes as a body of
+// this same solver (its plan motion: the cars' impulses, tyres, walls, sleep, rejoin / wreck), plus ONE lean degree of
+// freedom: an inverted pendulum (g / hc) the rider holds up (a spring + damper) while the lean stays under `keep`; a push
+// across the bike kicks the lean rate (the bike falls the way it is shoved: the bumper hits above the tyres' contact),
+// a hard hit (> loseDv) or a lean past `keep` and the rider has lost it: it falls to `max` (the bars / pegs on the road),
+// bounces a little and slides on its side (sliding friction `slide`, the turn rubbed out by `spin`). Settled: a knocked
+// car of the sim as the cars; down, the rider lifts it after `downT` s (`upRate` rad/s) and rides on (rejoin); a hard hit
+// (> wreckDv of real hits in one wake) stays down as a wreck, cleared out of sight as the wrecked cars are. The lean is
+// drawn by viewer/moto/cityTwoWheelers.js (sim.tip, the rider modelled on the bike: it goes down WITH the bike, never
+// floats), lifted by twoLift() so no part of the bike + rider goes under the road.
+export const MOTOPUSH = { old: typeof location !== "undefined" && /[?&]motopush=old(&|$)/.test(location.search) };
+export const TIP = { hc: 0.8, keep: 0.45, max: 1.3, k: 40, d: 9, kick: 0.75, loseDv: 2.5, slide: 0.55, spin: 5, side: 0.55, wreckDv: 11, downT: 4.5, upRate: 1.1 };
+/** the height a two-wheeler leaning by `lean` (rad) is lifted so its widest part (half width hw) stays on the road */
+export const twoLift = (hw, lean) => hw * Math.abs(Math.sin(lean));
+export const massOf = (type) => MASS[type] ?? MASS_TWO[type] ?? 1450;
 /** yaw inertia of a w x l box of mass m, x0.85 (the mass sits between the axles more than a uniform box) */
 export const inertiaOf = (m, hx, hz) => m * (4 * hx * hx + 4 * hz * hz) / 12 * 0.85;
 
@@ -71,7 +89,8 @@ export class CarHitWorld {
     this.sets = sets; this.ground = ground || (() => 0); this.movers = movers;
     const F = () => new Float64Array(N + 1);
     Object.assign(this, { x: F(), z: F(), h: F(), vx: F(), vz: F(), w: F(), iM: F(), iI: F(), m: F(), hx: F(), hz: F(), a: F(),
-      y: F(), grip: F(), still: F(), age: F(), evT: F() });
+      y: F(), grip: F(), still: F(), age: F(), evT: F(), ln: F(), lv: F(), hx0: F() });
+    this.two = new Uint8Array(N + 1); this.lost = new Uint8Array(N + 1);   // (traffic moto push: a two-wheeler body, its rider has lost it)
     this.act = new Uint8Array(N); this.si = new Int32Array(N).fill(-1); this.gen = new Uint32Array(N); this.parked = new Uint8Array(N);
     this.dent = new Float64Array(N * 4);          // m per corner (a body's; copied to / from the sim's 3-bit code)
     this.hitDv = new Float64Array(N);              // the largest change of speed of this wake (wreck test)
@@ -104,6 +123,7 @@ export class CarHitWorld {
     T.types.forEach((t, k) => { this.typeIdx[t.name] = k; });
     this.kl = new Int32Array(KL); this.klGen = new Uint32Array(KL); this.klN = 0;
     this.tb = new Float32Array(32 * 7); this.ti = new Int32Array(32);
+    if (!this.S.tip) this.S.tip = new Float32Array(cap);          // (traffic moto push: a knocked two-wheeler's lean, rad; cityTwoWheelers draws it)
   }
 
   // ---------------------------------------------------------------- bodies
@@ -112,13 +132,15 @@ export class CarHitWorld {
     this.x[k] = x; this.z[k] = z; this.h[k] = h; this.vx[k] = vx; this.vz[k] = vz; this.w[k] = w;
     this.m[k] = m; this.iM[k] = 1 / m; this.iI[k] = 1 / inertiaOf(m, hx, hz); this.hx[k] = hx; this.hz[k] = hz; this.a[k] = a;
     this.grip[k] = 1; this.still[k] = 0; this.age[k] = 0; this.evT[k] = -1; this.hitDv[k] = 0;
+    this.two[k] = 0; this.lost[k] = 0; this.ln[k] = 0; this.lv[k] = 0; this.hx0[k] = hx;
     if (k < N) { this.act[k] = 1; this.nAwake++; for (let q = 0; q < 4; q++) this.dent[k * 4 + q] = 0; this.tc[k] = 0; }
   }
   /** a free body (no traffic car behind it: the tests, a game's prop). -> slot or -1 */
-  addBody({ x, z, h = 0, type = "hatch_c", m = massOf(type), w = 1.81, len = 4.31, wb = 2.66, vx = 0, vz = 0, yawRate = 0, parked = false, braking = false, y = 0 }) {
+  addBody({ x, z, h = 0, type = "hatch_c", m = massOf(type), w = 1.81, len = 4.31, wb = 2.66, vx = 0, vz = 0, yawRate = 0, parked = false, braking = false, y = 0, two = false }) {
     const k = this.alloc();
     if (k < 0) return -1;
     this.setBody(k, x, z, h, vx, vz, yawRate, m, w / 2, len / 2, wb / 2);
+    if (two) this.two[k] = 1;                                      // (traffic moto push: a two-wheeler with its rider)
     this.si[k] = -1; this.parked[k] = parked ? 1 : 0; this.y[k] = y;
     if (braking) this.age[k] = HIT.react;                          // (standing in a queue: the foot on the brake)
     this.gatherNear(k);
@@ -203,6 +225,7 @@ export class CarHitWorld {
   /** crumple at body k's corners near (px, pz) for a change of speed dv (m/s), shared by where the point is (a centred
    *  head-on: both front corners; a corner: that one); -> the deepest corner's depth */
   dentAt(k, px, pz, dv) {
+    if (k !== P && this.two[k]) return 0;                          // (a two-wheeler: no crumple drawn; its wreck test is the hits)
     const add = Math.min(HIT.dentHit, Math.max(0, (dv - HIT.dentFrom) * HIT.dentK));
     if (add <= 0) return 0;
     const s = Math.sin(this.h[k]), c = Math.cos(this.h[k]), dx = px - this.x[k], dz = pz - this.z[k];
@@ -222,6 +245,34 @@ export class CarHitWorld {
     if (dvLin > 1.5) this.hitDv[k] += dvLin;                       // (the wreck test: the real hits of this wake, summed; a push is not one)
     this.still[k] = 0;
   }
+  /** (traffic moto push) a two-wheeler body k shoved along (nx, nz) by a change of speed dv: the lean rate kicked by the
+   *  part across the bike (it falls the way it is shoved), a hard hit and the rider has lost it */
+  tipKick(k, nx, nz, dv) {
+    if (k >= N || !this.two[k] || dv <= 0) return;
+    const lat = nx * Math.cos(this.h[k]) - nz * Math.sin(this.h[k]);   // along the bike's left (cos h, -sin h)
+    this.lv[k] += lat * dv * TIP.kick;
+    if (dv > TIP.loseDv && !this.lost[k]) {
+      this.lost[k] = 1;
+      if (Math.abs(this.lv[k]) < 0.6) this.lv[k] += (lat > 0 || (lat === 0 && (k & 1)) ? 0.8 : -0.8);   // (straight from behind: it still goes over)
+    }
+  }
+  /** (traffic moto push) the lean of two-wheeler body k over h: the pendulum, the rider's hold, the road under the bars */
+  leanStep(k, h) {
+    let th = this.ln[k], w = this.lv[k];
+    let a = G / TIP.hc * Math.sin(th);
+    if (!this.lost[k]) { a -= TIP.k * th + TIP.d * w; if (th > TIP.keep || th < -TIP.keep) this.lost[k] = 1; }
+    w += a * h; th += w * h;
+    if (th > TIP.max || th < -TIP.max) { th = th > 0 ? TIP.max : -TIP.max; if (w * th > 0) w = Math.abs(w) > 0.6 ? -w * 0.2 : 0; }
+    this.ln[k] = th; this.lv[k] = w;
+    this.hx[k] = this.hx0[k] + TIP.side * Math.abs(Math.sin(th));    // (lying down, it covers more of the road)
+  }
+  /** (traffic moto push) a two-wheeler on its side: sliding friction on the road, the turn rubbed out */
+  slide(k, h) {
+    const v = hyp(this.vx[k], this.vz[k]), dv = TIP.slide * G * h;
+    if (v <= dv) { this.vx[k] = 0; this.vz[k] = 0; } else { this.vx[k] -= this.vx[k] / v * dv; this.vz[k] -= this.vz[k] / v * dv; }
+    const w = this.w[k], dw = TIP.spin * h;
+    this.w[k] = w > dw ? w - dw : w < -dw ? w + dw : 0;
+  }
   /** two awake bodies (i may be P) overlapping: n the push of i out of j, depth */
   pair(i, j, nx, nz, depth) {
     const iMi = this.iM[i], iMj = this.iM[j], s = iMi + iMj;
@@ -239,6 +290,7 @@ export class CarHitWorld {
     const dvi = jn * iMi, dvj = jn * iMj;
     this.dentAt(i, px, pz, dvi); this.dentAt(j, px, pz, dvj);
     this.shaken(i, this.cornerDv(i, px, pz, nx, nz, jn), dvi); this.shaken(j, this.cornerDv(j, px, pz, nx, nz, jn), dvj);
+    this.tipKick(i, nx, nz, dvi); this.tipKick(j, -nx, -nz, dvj);
     return jn;
   }
   /** body k pushed out of a static by depth along n: positional + an impulse at its deepest corner */
@@ -246,7 +298,7 @@ export class CarHitWorld {
     this.x[k] += nx * depth; this.z[k] += nz * depth;
     this.deepest(k, -nx, -nz);
     const jn = this.impulse(k, -1, this.cp[0], this.cp[1], nx, nz, HIT.eWall, HIT.muWall);
-    if (jn > 0) { const dv = jn * this.iM[k]; this.dentAt(k, this.cp[0], this.cp[1], dv); if (dv > 2) this.shaken(k, dv * 0.5, dv); }
+    if (jn > 0) { const dv = jn * this.iM[k]; this.dentAt(k, this.cp[0], this.cp[1], dv); if (dv > 2) this.shaken(k, dv * 0.5, dv); this.tipKick(k, nx, nz, dv); }
     this.stats.statics++;
   }
 
@@ -276,7 +328,8 @@ export class CarHitWorld {
     if (g < 1) this.grip[k] = Math.min(1, g + h / HIT.gripBack);
   }
   integrate(k, h) {
-    this.tyres(k, h);
+    if (this.two[k]) { this.leanStep(k, h); if (this.ln[k] > 0.6 || this.ln[k] < -0.6) this.slide(k, h); else this.tyres(k, h); }
+    else this.tyres(k, h);
     this.h[k] += this.w[k] * h;
     this.x[k] += this.vx[k] * h; this.z[k] += this.vz[k] * h;
     this.age[k] += h;
@@ -373,7 +426,7 @@ export class CarHitWorld {
     const S = this.S, T = this.T;
     if (this.bodyOf[i] >= 0) return this.bodyOf[i];
     const ty = T.types[S.type[i]];
-    if (!ty || ty.two || !S.alive[i]) return -1;
+    if (!ty || (ty.two && MOTOPUSH.old) || !S.alive[i]) return -1;
     if (ty.heavy && massOf(ty.name) > 3000) return -1;          // (claude/trafmix: a bus / truck is not shoved: a wall that brakes for us)
     if (S.state[i] !== KNOCKED && !this.listAdd(i)) return -1;
     const k = this.alloc();
@@ -388,6 +441,12 @@ export class CarHitWorld {
       if (S.slot[i]) { S.freeSlots.push(S.slot[i]); S.slot[i] = null; }   // (a car pulling out / parking: its slot is free)
     }
     this.setBody(k, B[0], B[1], B[2], B[6], B[7], w, massOf(ty.name), ty.w / 2, ty.len / 2, S.wb[i] / 2);
+    if (ty.two) {                                                  // (traffic moto push: its lean, from the sim's when knocked already)
+      this.two[k] = 1;
+      const t = S.state[i] === KNOCKED && S.tip ? S.tip[i] : 0;
+      this.ln[k] = t; this.lost[k] = t > TIP.keep || t < -TIP.keep ? 1 : 0;
+      this.hx[k] = this.hx0[k] + TIP.side * Math.abs(Math.sin(t));
+    }
     this.si[k] = i; this.gen[k] = S.gen[i]; this.parked[k] = this.org[i] === 2 ? 1 : 0; this.y[k] = S.y[i];
     if (S.state[i] === KNOCKED || S.v[i] < 0.5) this.age[k] = HIT.react;   // (standing / settled: the foot on the brake already)
     const code = S.dmg[i];
@@ -485,7 +544,8 @@ export class CarHitWorld {
       const i = this.kl[q];
       if (!S.alive[i] || S.gen[i] !== this.klGen[q] || S.state[i] !== KNOCKED) continue;
       const ty = this.T.types[S.type[i]], k = this.bodyOf[i];
-      sim.addBoxObstacle(S.x[i], S.z[i], S.yaw[i], ty.w / 2 + 0.05, ty.len / 2 + 0.05, k >= 0 ? this.vx[k] : 0, k >= 0 ? this.vz[k] : 0);
+      const hw = ty.two && S.tip ? ty.w / 2 + TIP.side * Math.abs(Math.sin(S.tip[i])) : ty.w / 2;   // (a two-wheeler on its side: wider)
+      sim.addBoxObstacle(S.x[i], S.z[i], S.yaw[i], hw + 0.05, ty.len / 2 + 0.05, k >= 0 ? this.vx[k] : 0, k >= 0 ? this.vz[k] : 0);
     }
   }
 
@@ -534,7 +594,7 @@ export class CarHitWorld {
         if (!obbObb(c.x, c.z, c.heading, box.hx, box.hz, B[r], B[r + 1], B[r + 2], B[r + 3], B[r + 4], o)) continue;
         const nx = o.nx, nz = o.nz, depth = o.depth;
         let k = -1;
-        if (!this.T.types[S.type[i]]?.two) {
+        if (!this.T.types[S.type[i]]?.two || !MOTOPUSH.old) {           // (traffic moto push: a two-wheeler too; ?motopush=old a wall)
           const sv = S.state[i] === KNOCKED ? 0 : S.v[i], s = Math.sin(c.heading), cs = Math.cos(c.heading);
           const vn = -((s * c.speed + (c.vx || 0) - Math.sin(B[r + 2]) * sv) * nx + (cs * c.speed + (c.vz || 0) - Math.cos(B[r + 2]) * sv) * nz);
           if (vn > (S.state[i] === KNOCKED ? HIT.wakeKnocked : HIT.wakeTraffic)) k = this.wakeSim(i);
@@ -561,7 +621,7 @@ export class CarHitWorld {
       const vx0 = this.vx[P], vz0 = this.vz[P], w0 = this.w[P];
       const jn = vn > 0 ? this.impulse(P, k, px, pz, nx, nz, this.rest(vn), HIT.muBody) : 0;
       this.vx[P] = vx0; this.vz[P] = vz0; this.w[P] = w0;
-      if (jn > 0) { this.dentAt(k, px, pz, jn * iK); this.shaken(k, this.cornerDv(k, px, pz, nx, nz, jn), jn * iK); }
+      if (jn > 0) { this.dentAt(k, px, pz, jn * iK); this.shaken(k, this.cornerDv(k, px, pz, nx, nz, jn), jn * iK); this.tipKick(k, -nx, -nz, jn * iK); }
       push(c, nx, nz, depth * iP / s, KIND.car);
       env.contacts--;                                                // (push counted it; counted once below)
       this.after(c, k, jn, vn, px, pz, nx, nz, false);
@@ -570,7 +630,7 @@ export class CarHitWorld {
       this.store(c);
       if (jn > 0) {
         const dvP = jn * iP, dvK = jn * iK;
-        this.dentAt(k, px, pz, dvK); this.shaken(k, this.cornerDv(k, px, pz, nx, nz, jn), dvK);
+        this.dentAt(k, px, pz, dvK); this.shaken(k, this.cornerDv(k, px, pz, nx, nz, jn), dvK); this.tipKick(k, -nx, -nz, dvK);
         if (this.dentAt(P, px, pz, dvP) > 0) this.playerDamaged();
         // the body's kick (carCtl's plate: pitchV / rollV; the older models: pitchVel / rollVel), once per impact
         if (vn > 0.8) {
@@ -617,7 +677,7 @@ export class CarHitWorld {
       if (i >= 0 && (!S.alive[i] || S.gen[i] !== this.gen[k])) { this.free(k); continue; }
       this.y[k] = this.ground(this.x[k], this.z[k], this.y[k]);
       if (!(Number.isFinite(this.x[k]) && Number.isFinite(this.z[k]) && Number.isFinite(this.h[k]))) { this.vx[k] = this.vz[k] = this.w[k] = 0; }   // (never: the test proves it)
-      const still = hyp(this.vx[k], this.vz[k]) < HIT.sleepV && Math.abs(this.w[k]) < HIT.sleepW;
+      const still = hyp(this.vx[k], this.vz[k]) < HIT.sleepV && Math.abs(this.w[k]) < HIT.sleepW && (!this.two[k] || Math.abs(this.lv[k]) < 0.1);   // (a two-wheeler: its lean settled too)
       this.still[k] = still ? this.still[k] + dt : 0;
       if (i >= 0) this.writeSim(k, dt);
       if (this.still[k] >= HIT.sleepT) {
@@ -641,7 +701,7 @@ export class CarHitWorld {
     const i = this.si[k];
     if (i >= 0) {
       const S = this.S;
-      S.knock[i] = this.org[i] === 2 ? 4 : this.hitDv[k] >= HIT.wreckDv || this.dentSum(k) >= HIT.wreckDepth ? 3 : 2;
+      S.knock[i] = this.org[i] === 2 ? 4 : this.two[k] ? (this.hitDv[k] >= TIP.wreckDv ? 3 : 2) : this.hitDv[k] >= HIT.wreckDv || this.dentSum(k) >= HIT.wreckDepth ? 3 : 2;
       S.kT[i] = 0; S.v[i] = 0;
     }
     this.free(k);
@@ -665,6 +725,7 @@ export class CarHitWorld {
     let code = 0;
     for (let q = 0; q < 4; q++) code |= Math.min(7, Math.round(this.dent[k * 4 + q] / 0.04)) << (q * 3);
     S.dmg[i] = code;
+    if (this.two[k] && S.tip) S.tip[i] = this.ln[k];                // (traffic moto push: the lean the draw shows)
   }
   /** the knocked cars standing: hazards, rejoin, wrecks cleared, shoved parked cars handed back */
   upkeep(dt, fx, fz) {
@@ -682,6 +743,11 @@ export class CarHitWorld {
       S.kT[i] += dt;
       const d2 = (S.x[i] - fx) ** 2 + (S.z[i] - fz) ** 2;
       if (kn === 4) { if (!S.dmg[i] && S.kT[i] > 0.5) this.retire(q, false); continue; }   // (undamaged: back to the parked fleet)
+      if (kn === 2 && S.tip && (S.tip[i] > 0.005 || S.tip[i] < -0.005)) {
+        // (traffic moto push) down: the rider lifts the bike after downT s, then rides on (the rejoin below, once upright)
+        if (S.kT[i] > TIP.downT) { const t = S.tip[i], st = TIP.upRate * dt; S.tip[i] = t > st ? t - st : t < -st ? t + st : 0; }
+        continue;
+      }
       if (kn === 2) {
         S.bits[i] = 12;                                                // hazards
         if (S.kT[i] > (S.ctl[i] === 1 ? HIT.fleeRejoinT : HIT.rejoinT) && S.ctl[i] !== 3 && d2 > 16) {

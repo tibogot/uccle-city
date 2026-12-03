@@ -390,6 +390,9 @@ export const POLICE_GAME = {
     if (kit.current.mode === "missions") offerNext(kit, r.result.ok ? 14 : 20);
   },
   onAction(kit, a) {
+    // (claude/gamekeys) the pause menu's "Reset the car": the drive mode's R (a stray R jumped the car back to its start
+    // pose as a fresh car; the key registry keeps R out of the game, viewer/game/gameKeys.js)
+    if (a === "reset") { const d = kit.host.driver; if (d?.on && d.state) d.reset(); return; }
     if (a === "newshift") kit.hud.toast(null);
     else if (a === "quit") { kit.hud.toast(null); kit.quitGame(); }
   },

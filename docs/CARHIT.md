@@ -268,3 +268,14 @@ Owner decision (docs/TODO.md): a dense clipped hedge over ~1.2 m stops the car l
 - Traffic two-wheelers (motorbikes / scooters in the traffic) stay one-way obstacles (they would need to fall over).
 - The walker (third person) cannot push cars.
 - Tuning (restitution, grip loss, rejoin times) was done with the scripted tests; it wants the owner's hands.
+
+## Traffic two-wheelers (claude/gamekeys, 2026-12-03, rule traffic-moto-push)
+
+Owner 2026-12-02: "every vehicle has physics and i can push them except the motorbike". The traffic's motorbikes and
+scooters were skipped (`type.two`: a wall). Now they wake as bodies of this solver (`MASS_TWO`: 265 / 190 kg with the
+rider) with one lean degree of freedom (`TIP`): the rider holds the bike up under 0.45 rad (a nudge wobbles); the push
+across the bike kicks the lean rate, a change of speed over 2.5 m/s and the balance is lost: it falls to 1.3 rad (bars /
+pegs on the road), slides on its side (0.55 g, the spin rubbed out), sleeps, and the rider lifts it after 4.5 s and rides
+on (rejoin); over 11 m/s of real hits in one wake it stays down as a wreck (cleared out of sight as the cars). The sim
+carries the lean (`sim.tip`); viewer/moto/cityTwoWheelers.js draws it (the rider is in the ridden model: down with the
+bike) lifted by `twoLift()`. `?motopush=old`: the walls as before. Check: `node tools/motoPushTest.mjs` (row `motopush`).

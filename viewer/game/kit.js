@@ -20,6 +20,7 @@ import { Dispatch } from "./dispatch.js";
 import { MissionRunner } from "./missions.js";
 import { takeTrafficCar } from "./entities.js";
 import { PLAY_LOADER } from "../loader/playLoader.js";
+import { GAMEKEYS_OLD, setGameState, clearBoot, keyLine, keyMenu, menuEntries, setHelp, onKeyCaps } from "./gameKeys.js";   // claude/gamekeys (rule game-keys-whitelist)
 
 const RIDE = new Set(["drive", "moto", "scooter", "villo"]);
 const ROAD = new Set(["drive", "moto", "scooter"]);
@@ -64,6 +65,12 @@ export class GameKit {
     this.stats = { logicMs: 0, hudMs: 0, frameMs: 0 };
     this.hud.onAction = (a) => this.action(a);
     this.keys();
+    // claude/gamekeys: "?" in a game = the game's controls card (from the key registry, viewer/game/gameKeys.js); the HUD's
+    // key line is re-built when the layout map arrives (an AZERTY: Z Q S D)
+    if (!GAMEKEYS_OLD) {
+      setHelp(() => { if (!this.current) return; if (!this.paused) this.pause(); this.controls(() => this.pauseMenu()); });
+      onKeyCaps(() => { if (this.current) this.hud.keys(keyLine()); });
+    }
   }
 
   // ---------------------------------------------------------------- events
@@ -78,11 +85,12 @@ export class GameKit {
 
   async startGame(id, mode = "missions", options = {}) {
     const def = this.games.get(id);
-    if (!def || def.comingSoon) return false;
+    if (!def || def.comingSoon) { clearBoot(); return false; }
     if (this.current) this.quitGame();
     const opts = {};
     for (const o of def.options || []) opts[o.id] = options[o.id] ?? o.default ?? false;
     this.current = { def, mode, options: opts };
+    if (!GAMEKEYS_OLD) setGameState(id, mode);                 // (claude/gamekeys: only this game's keys from now on)
     this.hud.closeMenu();
     this.hud.show(true);
     this.hud.idleText = def.idleText?.[mode] || "";
@@ -92,7 +100,7 @@ export class GameKit {
     this.dispatch.enabled = opts.calls ?? true;
     this.dispatch.stats = { offered: 0, accepted: 0, ignored: 0 };
     this.save.game(id).played++; this.save.touch();
-    this.hud.keys(def.keys?.[mode] || def.keys?.default || "<kbd>Esc</kbd> pause · <kbd>M</kbd> map");
+    this.hud.keys(GAMEKEYS_OLD ? def.keys?.[mode] || def.keys?.default || "<kbd>Esc</kbd> pause · <kbd>M</kbd> map" : keyLine(id, mode));   // (claude/gamekeys: the registry's line)
     this.emit("game:start", this.current);
     // perfgame (docs/PERF_GAME.md): the play loader covers the whole start (the car / bird, its shaders, the spawn's
     // tiles and landmarks) and fades out once the area is built (main.js areaReady): the player never sees it fill in.
@@ -128,6 +136,7 @@ export class GameKit {
     if (i >= 0) this.host.updaters.splice(i, 1);
     this.emit("game:quit", this.current);
     this.current = null;
+    if (!GAMEKEYS_OLD) setGameState(null);                     // (free roam: the dev keys again)
     this.save.flush();
   }
 
@@ -140,13 +149,22 @@ export class GameKit {
   }
   pauseMenu() {
     const c = this.current;
-    this.hud.pauseMenu({ title: c.def.title, sub: this.mission ? this.mission.def.title : c.def.modes?.find((m) => m.id === c.mode)?.label, mission: !!this.mission }, (a) => {
+    const extra = GAMEKEYS_OLD ? [] : menuEntries(c.def.id, c.mode);     // (claude/gamekeys: a reset is a menu entry, never a stray key)
+    this.hud.pauseMenu({ title: c.def.title, sub: this.mission ? this.mission.def.title : c.def.modes?.find((m) => m.id === c.mode)?.label, mission: !!this.mission, extra, controls: !GAMEKEYS_OLD }, (a) => {
       if (a === "resume") this.resume();
+      else if (a === "controls") this.controls(() => this.pauseMenu());
+      else if (a.startsWith("g:")) { this.resume(); try { c.def.onAction?.(this, a.slice(2)); } catch (e) { this.host.log(`game action: ${e.message}`); } }
       else if (a === "restart") { this.resume(); this.restartMission(); }
       else if (a === "abandon") { this.resume(); this.abandonMission(); }
       else if (a === "settings") this.settings(() => this.pauseMenu());
       else if (a === "quit") this.quitGame();
     });
+  }
+  /** the game's controls card (claude/gamekeys: generated from the key registry, the player's layout) */
+  controls(back) {
+    const c = this.current;
+    if (!c) return;
+    this.hud.controlsMenu(c.def.title, keyMenu(c.def.id, c.mode), (a) => { if (a === "back") back(); });
   }
   resume() {
     if (!this.paused) return;
@@ -215,7 +233,7 @@ export class GameKit {
         if (!e.repeat && (e.code === "Escape" || e.code === "KeyP")) {
           if (menu === "pause") this.resume();
           else if (menu === "start") { this.hud.closeMenu(); }
-          else if (menu === "settings") this.hud.menuAct?.("back");
+          else if (menu === "settings" || menu === "controls") this.hud.menuAct?.("back");
         }
         stop(); return;                                           // nothing reaches the modes under a menu
       }

@@ -6,6 +6,7 @@
 
 import { QUICK, quickCamera, quickReady } from "./quick.js";   // FIRST of all: ?quick=1 rewrites the URL's switches before any module reads them (docs/QUICKTEST.md)
 import { soundGate } from "./audio/soundGate.js";
+import { installKeyGuard, setBootGame, clearBoot, bindDev } from "./game/gameKeys.js";   // claude/gamekeys: ONE key registry per game state (rule game-keys-whitelist)
 import { traceReq, traceAnswer, traceLoad, traceMark } from "./tileTrace.js";   // claude/tilespeed: the per-tile timeline (window.__tileTimeline)   // FIRST: every AudioContext after it is gated (all sound off by default; ?sound=1)
 import { laneHits } from "./traffic/borderPark.js";   // trafpark: parked cars under a neighbour tile's lanes
 import { createCarProbe, CARPROBE_OFF } from "./carProbe.js";   // claude/cars1: the cars' reflection probe
@@ -130,6 +131,9 @@ import { setBootStart, coverLifted, whenNeeded, whenXmasNeeded, neededAtReveal, 
 
 const DATA = new URL("../data/tiles/", import.meta.url);
 const params = new URLSearchParams(location.search);
+// claude/gamekeys (rule game-keys-whitelist, ?gamekeys=old = before): the key guard first, before any other key listener;
+// a ?game= boot is that game's keys from the first frame (viewer/game/gameKeys.js)
+installKeyGuard(); setBootGame(params.get("game"));
 // villamark (rule enterable-places-findable): ?place=<id> (data/places/enterable.json, viewer/places.js) writes the place's
 // ?at / ?heading / ?cam / ?view first (the URL is rewritten, so every module reads the same; viewer/placeLink.js)
 const PLACE = await placeLink(params);
@@ -2093,12 +2097,9 @@ async function main() {
   $("btnFly").onclick = fly;
   $("btnDrive").onclick = () => drive();
   if ($("btnMoto")) $("btnMoto").onclick = moto;
-  // B: the motorbike, from any mode (orbit: on the nearest road of the view)
-  addEventListener("keydown", (e) => {
-    if (e.code !== "KeyB" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target?.closest?.("input,select,textarea")) return;
-    if (driver.on && driver.vehicle === "moto") return;
-    moto();
-  });
+  // B: the motorbike, from any mode (orbit: on the nearest road of the view). FREE ROAM ONLY: a dev key of the key
+  // registry (viewer/game/gameKeys.js DEV_KEYS), never in a game (claude/gamekeys)
+  bindDev("mode.moto", () => { if (!(driver.on && driver.vehicle === "moto")) moto(); });
   const v0 = params.get("view") || (params.get("at") ? "stjob" : null);   // ?at=x,z&view=walk stands on the nearest road
   if (v0 === "walk") walk(); else if (v0 === "drive") { setView("overview"); drive(); } else if (v0 === "moto" || v0 === "scooter" || v0 === "villo") { setView("overview"); drive(v0); } else if (v0 === "fly") { setView("overview"); fly(); } else setView(v0 === "stjob" ? "stjob" : "overview");
   quickCamera({ camera, controls, world });   // ?quick=1: the camera exactly at the spot (again once its tiles are in: quickReady)
@@ -2782,7 +2783,7 @@ async function main() {
     import("./game/cityGame.js").then((g) => g.startGameKit({ scene, camera, renderer, controls, world, manifest, params, log, getPlayer, teleport, setView, walk, fly, drive,
       thirdPerson, driver, walker, flyer, getThird: () => third, getMap: () => mapHook, getTraffic: () => window.__traffic ?? null,
       pause: (on) => renderer.setAnimationLoop(on ? null : mainLoop), updaters, areaReady }))
-      .then((k) => { window.__game = k; }).catch((e) => log(`game kit: ${e.message}`));
+      .then((k) => { window.__game = k; }).catch((e) => { log(`game kit: ${e.message}`); clearBoot(); });
   }
   // ---- /GAME KIT
   // stateAt(pos, focus, half, dt): the smoothness harness (docs/SMOOTH_LOD.md): every LOD, fade and the shadow box
