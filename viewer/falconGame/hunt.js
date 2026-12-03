@@ -25,6 +25,8 @@ import { FUN, strikeScale } from "../falconFlight/falconFun.js";
 import { THROTTLE, DIVE, DIVE_OLD, THROTTLE_OLD } from "../falconFlight/falconStoop.js";
 import { CATCH_OLD } from "../falconFlight/falconStrike.js";
 import { capOf } from "../game/gameKeys.js";
+// (claude/falconB3) the energy bar, the meal's chip, the litter's chip / arrow (falconEat.js, litter.js)
+import { EAT_OLD, EAT } from "../falconFlight/falconEat.js";
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -79,6 +81,7 @@ body.fg-on .fg { display: block; } body.photo .fg { visibility: hidden; }
 .fg .fg-sta { height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); margin-top: 7px; overflow: hidden; }
 .fg .fg-sta u { display: block; height: 100%; background: #7fd18b; width: 100%; transition: width .25s linear; }
 .fg .fg-sta.low u { background: #e0705a; }
+.fg .fg-en u { background: #f0b34a; } .fg .fg-en.low u { background: #e0705a; }
 .fg .fg-chip { display: none; margin-top: 7px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #1a1406; background: #ffcc33; border-radius: 6px; padding: 3px 7px; text-align: center; }
 .fg .fg-assist { font-size: 11.5px; margin-top: 4px; color: #a9b4c0; } .fg .fg-assist.warn { color: #ffcc33; font-weight: 700; }
 .fg .fg-chip.on { display: block; } .fg .fg-chip.stoop { background: #79b4ff; } .fg .fg-chip.carry { background: #ffcc33; } .fg .fg-chip.perch { background: #6fdc8c; }
@@ -241,13 +244,13 @@ export class FalconHunt {
       <div class="fg-card fg-hunger"><h4>The eyases</h4>${[0, 1, 2].map((i) => `<div class="fg-eyas" data-e="${i}"><span>eyas ${i + 1}</span><div><u></u></div></div>`).join("")}</div>
       <div class="fg-card fg-gauge"><b>0</b><small>km/h</small><div class="fg-row"><i>height</i><span class="fg-alt">0 m</span></div><div class="fg-row"><i>climb</i><span class="fg-vy">0.0 m/s</span></div><div class="fg-row"><i>load</i><span class="fg-n">1.0 g</span></div>
         ${THROTTLE_OLD ? "" : '<div class="fg-thr"><u></u><i></i></div><div class="fg-thrl"><span>speed</span><span class="fg-thrt">target</span></div>'}
-        <div class="fg-sta"><u></u></div><div class="fg-assist"></div><div class="fg-chip"></div></div>`;
+        <div class="fg-sta"><u></u></div>${EAT_OLD ? "" : '<div class="fg-row"><i>energy</i><span class="fg-enl">85 %</span></div><div class="fg-sta fg-en"><u></u></div>'}<div class="fg-assist"></div><div class="fg-chip"></div></div>`;
     document.body.append(el);
     const q = (s) => el.querySelector(s);
     this.e = { g: q(".fg-g"), flash: q(".fg-flash"), tgt: q(".fg-tgt"), tgtL: q(".fg-tgt span"), tgtB: q(".fg-tgt b"), banner: q(".fg-banner"), bannerP: q(".fg-banner p"), bannerS: q(".fg-banner small"),
       arrow: q(".fg-arrow"), arrowI: q(".fg-arrow i"), arrowL: q(".fg-arrow span"), goal: q(".fg-goal"), goalL: q(".fg-goal span"), goalC: q(".fg-goal em"), hint: q(".fg-hint"),
       hunger: q(".fg-hunger"), eyas: [...el.querySelectorAll(".fg-eyas")], eyasU: [...el.querySelectorAll(".fg-eyas u")],
-      speed: q(".fg-gauge b"), thr: q(".fg-thr"), thrU: q(".fg-thr u"), thrI: q(".fg-thr i"), thrT: q(".fg-thrt"), alt: q(".fg-alt"), vy: q(".fg-vy"), assist: q(".fg-assist"), n: q(".fg-n"), sta: q(".fg-sta"), staU: q(".fg-sta u"), chip: q(".fg-chip") };
+      speed: q(".fg-gauge b"), thr: q(".fg-thr"), thrU: q(".fg-thr u"), thrI: q(".fg-thr i"), thrT: q(".fg-thrt"), alt: q(".fg-alt"), vy: q(".fg-vy"), assist: q(".fg-assist"), n: q(".fg-n"), sta: q(".fg-sta"), staU: q(".fg-sta u"), chip: q(".fg-chip"), en: q(".fg-en"), enU: q(".fg-en u"), enL: q(".fg-enl") };
   }
   show(on) { document.body.classList.toggle("fg-on", on); if (!on) { this.e.tgt.classList.remove("on"); this.e.arrow.classList.remove("on"); this.cache.delete("arrow.on"); } }
   set(k, el, v, prop = "textContent") { if (this.cache.get(k) === v) return; this.cache.set(k, v); if (prop === "width") el.style.width = v; else el[prop] = v; }
@@ -404,9 +407,12 @@ export class FalconHunt {
     const f = g.f;
     // (falconB1) talons full: the arrow points to the eyrie (deliver: E on its ledge, or G drops the bird)
     if (this._eyP !== g.perches) { this._eyP = g.perches; this._ey = null; for (const q of g.perches || []) if (q.eyrie) this._ey = q; }
-    const home = g.full ? this._ey : null;
-    if (!flying || g.sr?.on || (!home && (g.window || g.fun.cool > 0 || g.full))) return off();
-    if (home) { tx = home.pos.x; ty = home.pos.y; tz = home.pos.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = "the eyrie"; }
+    // (falconB3) litter held: the arrow to the nearest bin (litter.js carryHome)
+    // (the clean-up run, nothing held: the arrow to the nearest litter, litter.js carryHome; no pigeons)
+    const home = g.full ? (g.carryHome || this._ey) : g.noHunt ? g.carryHome : null;
+    if (!flying || g.sr?.on || (!home && (g.noHunt || g.window || g.fun.cool > 0 || g.full))) return off();
+    if (home && home === g.carryHome) { tx = home.x; ty = home.y; tz = home.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = home.label; }
+    else if (home) { tx = home.pos.x; ty = home.pos.y; tz = home.pos.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = "the eyrie"; }
     else if (A.on) { tx = A.x; ty = A.y; tz = A.z; d = A.d; }
     else {
       let bd = Infinity, best = null;
@@ -490,6 +496,12 @@ export class FalconHunt {
     this.cls("as", E.assist, "warn", am === "avoid" || am === "tumble" || am === "slow" || am === "pullout");
     this.set("sta", E.staU, `${(clamp(f.stamina, 0, 1) * 100).toFixed(0)}%`, "width");
     this.cls("sta", E.sta, "low", f.stamina < 0.15);
+    if (E.en) {
+      const on = !!g.meal && !!g.energyOn, en = clamp(g.energy ?? 1, 0, 1);
+      this.set("enU", E.enU, `${(en * 100).toFixed(0)}%`, "width");
+      this.set("enL", E.enL, on ? `${Math.round(en * 100)} %${en < EAT.energy.low ? " · hungry" : ""}` : "-");
+      this.cls("en", E.en, "low", on && en < EAT.energy.low);
+    }
     // (falconB1) the throttle bar: the airspeed (fill) and the target (the tick), 0 .. 144 km/h
     const T = f.thr;
     if (T && E.thr) {
@@ -500,15 +512,19 @@ export class FalconHunt {
       this.cls("thr", E.thr, "over", V > span);
     }
     const full = !!g.full, keyG = capOf("KeyG"), keyE = capOf("KeyE");
-    const chip = fl.intro ? "" : g.mode === "perch" ? "PERCHED · E / Space take off"
-      : full && g.mode === "fly" && !g.fun?.diving && !(f.fold > 0.7 && f.V > 30) ? `PREY · ${keyE} at the eyrie · ${keyG} drop` : g.mode === "land" ? "LANDING" : g.fun?.diving ? (f.V > 30 ? "STOOP" : "DIVE") : f.sprint > 0 ? "SPRINT" : fl.bird.prey && !g.fun ? "PREY IN THE TALONS" : f.fold > 0.7 && f.V > 30 ? "STOOP" : fl.bird.prey ? "PREY · the eyrie: +bonus" : "";
+    // (falconB3) the meal: EATING / FEEDING THE EYASES; perched with food: E eats it; litter: its own chip (litter.js)
+    const M = g.meal, food = !!g.carryingFood;
+    const chip = fl.intro ? "" : M?.on && M.how === "eat" ? "EATING · mantling over it" : M?.on && M.how === "feed" ? "FEEDING THE EYASES" : M?.on ? "PICKING IT UP"
+      : g.mode === "perch" ? (food && M && !g.atEyrie?.() ? `PERCHED · ${keyE} eat it · ${capOf("Space")} take off` : `PERCHED · ${keyE} / ${capOf("Space")} take off`)
+      : full && g.mode === "fly" && g.holdChip ? g.holdChip
+      : full && g.mode === "fly" && !g.fun?.diving && !(f.fold > 0.7 && f.V > 30) ? `PREY · ${keyE} at the eyrie${M ? " · perched: eat" : ""} · ${keyG} drop` : g.mode === "land" ? "LANDING" : g.fun?.diving ? (f.V > 30 ? "STOOP" : "DIVE") : f.sprint > 0 ? "SPRINT" : fl.bird.prey && !g.fun ? "PREY IN THE TALONS" : f.fold > 0.7 && f.V > 30 ? "STOOP" : fl.bird.prey ? "PREY · the eyrie: +bonus" : "";
     this.set("chip", E.chip, chip);
     this.cls("chip", E.chip, "on", !!chip);
     this.cls("chip", E.chip, "stoop", chip === "STOOP" || chip === "DIVE" || chip === "SPRINT");
     this.cls("chip", E.chip, "perch", g.mode === "perch");
     // (falcon fun) the run goal and the combo; the first catch's hint
     const F = g.fun, flyingNow = g.mode === "fly" && !fl.intro;
-    this.cls("goal", E.goal, "on", !!F && !fl.intro);
+    this.cls("goal", E.goal, "on", !!F && !fl.intro && !g.noHunt);          // (the clean-up run: its own card, no catch goal)
     if (F) {
       this.set("goalL", E.goalL, F.runLine(g.t));
       const combo = F.combo >= 2 && g.t - F.lastCatchT < 30 ? `COMBO ${F.combo} · ${Math.ceil(30 - (g.t - F.lastCatchT))} s` : "";
@@ -519,7 +535,7 @@ export class FalconHunt {
       const HK = g.funHud().hint, k = (c) => `<kbd>${capOf(c)}</kbd>`;
       // (falconB1) the stoop's hint the first times (until the player has stooped DIVE.hintDives times in this browser)
       const stoops = this.stoops(f), noLine = !g.funHud().banner && !g.funHud().line;
-      const hint = HK === "starter" && flyingNow ? (touch ? "A pigeon on the roof below: hold STRIKE to chase it and strike" : g.sr ? `A pigeon on the roof below: hold ${k("KeyF")} to chase it, the strike follows in reach` : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
+      const hint = HK === "starter" && flyingNow && !g.noHunt ? (touch ? "A pigeon on the roof below: hold STRIKE to chase it and strike" : g.sr ? `A pigeon on the roof below: hold ${k("KeyF")} to chase it, the strike follows in reach` : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
         : HK === "gotit" && !fl.intro ? (touch ? "Got it! One at a time: DROP it or bring it to the eyrie" : g.sr ? `Got it! One at a time: ${k("KeyE")} on the eyrie's ledge delivers it, ${k("KeyG")} drops it` : "Got it! Follow the arrow · tap <kbd>Space</kbd> to sprint")
         : !DIVE_OLD && flyingNow && noLine && stoops < DIVE.hintDives && (g.agl ?? 0) > 22 && !(f.fold > 0.7) ? (touch ? "Hold DIVE: a fast straight stoop · FASTER / SLOWER: your speed" : `Hold <kbd>Shift</kbd>: STOOP, a fast straight dive where you look (${k("KeyW")} steeper) · ${k("Space")} / ${k("KeyQ")}: faster / slower`)
         : "";
