@@ -19,5 +19,5 @@ July framing has it hidden behind the church's block). When the city's look chan
 of Saint-Job held over a December game with the Christmas tree and, on the snow days, a white city (listed open in
 docs/CHRISTMAS.md, the xmaslive review). The Christmas season is not always white (1-14 December and after Boxing Day
 are dry), so one winter picture would mismatch half the season: the snow-free card is the one the live site shows on
-those days. Still July (listed, not fixed): the boot cover's three stills (index.html) and the play loader's rotation
-for the other starts (the observatory, the town hall).
+those days. (claude/seasoncovers: the boot cover's three stills and the play loader's rotation, the observatory and
+the town hall, follow the season too: rule cover-matches-season.)

@@ -57,6 +57,23 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   every view at Saint-Job / Saint-Pierre / the shopping streets would change on 1 December. The layer has its own run:
   `debug/tour.html?run=<name>&views=/tools/tour/views_xmas.json` (the same views with `?xmas=1`).
 
+- **The date is pinned** (claude/seasoncovers, rule tour-pins-date, gate row `tourpins`): a tour must not depend on the
+  day, the weekday or the clock it runs at (a Sunday baseline vs a Wednesday run flagged stjob-shops, ham-terrace and
+  lycee-front twice in the week of 2026-11-30: the crowds' weekend density). Every views*.json `common` carries:
+
+  | switch | value | what it pins |
+  |---|---|---|
+  | `day` | 200 (views_xmas: 355 + `snowsched=old`) | the day of the year: the sun, the leaves, the crowns, the clothes' month (calendarMonth); the Christmas tour's forced 21 Dec look, dry, whatever the real date (before: the real day once the season began, the leaves of December, snow from 15 Dec) |
+  | `xmas` | 0 (views_xmas: 1) | the Christmas layer |
+  | `weekday` | 1 (a Wednesday) | the crowds (cityPeds) and the traffic mix (trafMix), both through viewer/seasons/cityWeekday.js |
+  | `pedhour` | 17 (night views 23, twilight 18) | the crowds' hour (a quick boot has no tram clock: the crowds read the visitor's clock) |
+  | `time` | golden (per view: midday / night / twilight) | the sun |
+  | `still` | 1 | the clouds, the parked-car pull-outs (below) |
+
+  NOT pinned (off in the tour's quick boots, or not date-driven): the trams' / trains' timetable day and clock (trams
+  off unless `&with=`; `?clock=` exists), the weather (off in quick mode; the snow schedule off under `xmas=0` /
+  `snowsched=old`), the traffic lights' cycle (performance.now), the city sound (muted). The gate row resolves every
+  view URL with the city's own resolvers on 29 instants (the year, the week, the clock) and wants one answer.
 - `?still=1` (viewer/lighting.js): the clouds, cirrus and volumetric fog do not drift (Firmament's wind 0 from the
   first frame). Without it the cloud field and its shadows depend on how long the boot took.
   It also sets the traffic sim's parking rate to 0 (viewer/traffic/trafficSim.js `parkRateFor`, claude/deckrail): no

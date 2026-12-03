@@ -8,7 +8,7 @@
 // never 1 (a fully opaque layer over the WebGPU canvas lets Chrome stop compositing it: a long frame when it goes).
 // The bar only moves FORWARD. ?playloader=old: no screen, no wait (the game starts as before).
 // The still: `still` (a game's own card: the falcon game = "stjob", Saint-Job where it starts) or the next of STILLS;
-// the Saint-Job one in its season's version (viewer/loader/seasonCard.js, rule game-card-matches-season).
+// each in its season's version (viewer/loader/seasonCard.js, rules game-card-matches-season + cover-matches-season).
 //   const PL = playLoader();  PL.open({ title, sub })  PL.progress(f, line)  await PL.close()  PL.active
 export const PLAY_LOADER = new URLSearchParams(location.search).get("playloader") !== "old";
 import { cardStill } from "./seasonCard.js";   // claude/wintercard: the Saint-Job card in the season the city boots in (?cardseason=old: July)

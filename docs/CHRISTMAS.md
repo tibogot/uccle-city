@@ -8,10 +8,15 @@ and picks `stjob` (July) outside the season, `stjob_xmas` in the season on a dry
 today's 3 December), `stjob_snow` when the city starts under snow (15-26 Dec, a snowy `?wx=`). Both winter cards are
 renders of the city (debug/loaderShots.js VIEWS, tools/loader_stills.py; `?tile=I6&day=340` / `&day=356`, golden hour)
 looking across the square at the fir, the market chalets and the church (the July framing hides the fir behind the
-church's block). `?cardseason=old` = July always. Still July (not changed, listed): the boot cover's three stills
-(index.html, before any script; every boot in December shows a green Saint-Job / observatory / town hall first) and
-the play loader's rotation for the police game, Go to and map teleports (observatory, town hall; Saint-Job is
-seasonal there too, as it goes through the same resolver).
+church's block). `?cardseason=old` = July always.
+
+(claude/seasoncovers, rule cover-matches-season) EVERY loading picture now follows the season: the boot cover's three
+stills (index.html: an inline `coverSeason` script picks `<name>` / `<name>_xmas` / `<name>_snow` before any module runs,
+the preload included, so a December boot never fetches the July pictures) and the play loader's rotation for the
+police game, Go to and map teleports. New stills, the July framings (no Christmas decor there: bare trees, the
+December sun, on the snow days white roofs and lawns, clearly visible from 55-85 m, so the snow versions are needed):
+`observatory_xmas` / `observatory_snow` (`?tile=H5&day=340` / `&day=356`), `townhall_xmas` / `townhall_snow`
+(`?tile=D3&day=340` / `&day=356`), 259-284 KB AVIF, 277-283 KB JPG. `?coverseason=old` = the boot cover July.
 
 ## GO-LIVE CHECK (claude/xmaslive, 2026-11-28, three days before 1 December)
 
