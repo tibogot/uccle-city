@@ -13,6 +13,7 @@ A data file a feature reads is never shipped "ready, empty": its builder exists 
 `?leafz=old`: no scripted pile.
 
 **Why.** The autumn leaves round (claude/leaves, 2026-11-29) shipped data/leaves/piles.json with no pile ("ready,
-empty", round 2) and no builder; the field's own wind piles need a step's foot (a kerb, a wall) or a crown over the
-spot. The Parc de Wolvendael's lawns and paths have no kerb, so the owner's park walk showed no raked pile at all, while
-the streets had theirs; the leaves row tested the field on a synthetic street only.
+empty", round 2) and no builder, so the park had none of its own. Probed live (debug/leafzProbe.js, 13 windows across
+the Parc de Wolvendael, ?leafz=old): the field's wind piles were there (13-16 a window, the cap), all under crowns, small
+(0.5-1 m, 12-28 cm) and lost in the lawn's grass; nothing on the verges of the paths where a keeper rakes. The leaves row
+tested the field on a synthetic street only and never read the file.

@@ -11,6 +11,8 @@
 //              triangles a leaf, the draw list's cap, compute storage buffers under WebGPU's 8, no light, no
 //              DynamicDrawUsage, no local month read, the far splat a texture-free uniform-gated block
 //   data       the atlas (8 tiles, each leaf inside its tile) and the species file (tools/leaves/buildLeafSpecies.mjs --check)
+//   piles      (claude/leafz, rule park-leaf-piles) the parks' raked piles (data/leaves/piles.json, tools/leaves/buildPiles.mjs):
+//              Wolvendael / the Sauvagere have theirs, the file is current, the field keeps a spot only where leaves lie
 //     node --import ./tools/christmas/hook.mjs tools/audit/leavesCheck.mjs [--quiet]
 import fs from "node:fs";
 import path from "node:path";
@@ -170,7 +172,7 @@ const fieldAt = (r, x0, z0, cell, x, z) => {
   const per = { wolvendael: inPark(P, "wolvendael"), sauvagere: inPark(P, "sauvagere") };
   // the empty-park self-test: round 1's file (no pile) must fail the same count
   ok(per.wolvendael >= 150 && per.sauvagere >= 60 && inPark([], "wolvendael") < 150, `the parks have their raked piles: Wolvendael ${per.wolvendael} (>= 150), the Sauvagere ${per.sauvagere} (>= 60), ${P.length} in all (round 1's empty file fails this)`);
-  ok(P.length > 0 && P.every((p) => p.length === 4 && p[2] >= 0.5 && p[2] <= 1.2 && p[3] >= 0.15 && p[3] <= 0.35), `every pile [x, z, r 0.5-1.2 m, h 0.15-0.35 m]`);
+  ok(P.length > 0 && P.every((p) => p.length === 4 && p[2] >= 0.6 && p[2] <= 1.3 && p[3] >= 0.2 && p[3] <= 0.45), `every pile [x, z, r 0.6-1.3 m, h 0.2-0.45 m]`);
   const B = await import("../leaves/buildPiles.mjs");
   const built = B.buildPiles();
   ok(JSON.stringify(built.piles) === JSON.stringify(P), `data/leaves/piles.json is current (tools/leaves/buildPiles.mjs: ${built.piles.length} piles; off every path's edge by 0.8 m + its radius, out of buildings / water, near a big deciduous crown)`);

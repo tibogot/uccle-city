@@ -39,7 +39,7 @@ export const PILES = {
   treeShare: 0.22,        // of the big trees get a pile under them
   pathClear: 0.8,         // m off a path's edge (+ the pile's radius)
   spacing: 6,             // m between piles
-  r: [0.6, 1.1], h: [0.18, 0.32],
+  r: [0.7, 1.2], h: [0.26, 0.42],   // raked heaps: bigger than the wind piles (0.5-1.05 m, 0.12-0.28 m)
 };
 const PATH_W = { footway: 1.6, path: 1.2, track: 2.6, pedestrian: 3.0, cycleway: 2.0, bridleway: 2.0, service: 3.5, steps: 1.6, living_street: 4.0, residential: 5.5 };
 
