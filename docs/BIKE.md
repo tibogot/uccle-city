@@ -909,3 +909,41 @@ terrain are later jobs).
   (single-tap asphalt) 5.50 / 5.31 ms: ~+0.07 ms, inside the noise and the +0.3 ms budget; 100 -> 106 textures.
 - Shots: uccle-jobs/bikemat-shots (funbox noon / golden / overcast old vs new, pump track, kicker, the Material Lab).
 - City candidates (not switched): materials/materialUse.js + docs/MATERIALS.md "Inventory 2026-12-03".
+
+### Round 12: the ground goes up and down - terrain + DIY dressing (2026-12-03, claude/biketerrain, rule bike-terrain-one-field, gate row `biketerrain`)
+Owner 2026-12-03: GTA bike-park screenshots as mood (the ground moves, dirt bumps, berms, DIY ramps, overgrown edges) and
+"the plaza grass/dirt edges look bad".
+- **One height field** (viewer/bike/bikeTerrain.js, pure JS, + bikeSpot's `vergeH`): `terrainH` = the old ground + the new
+  relief + the verge; the drawn fine grid (0.25 m), the far grid, the bike's ground query, the grass, the trees, the lamps,
+  the fence and every dressing item read it. Nothing else describes the relief (no shader displacement, no collision mesh).
+- **The relief**: a dirt jump loop in the north-west (x -37..-19, z ~43.5: a 0.5 m tabletop with a rounded lip, a 0.75 m
+  double with a rollable 0.5 m gap filler, rollers on the back straight, two 1.3 m berms), a bump trail (5 rolling bumps)
+  from the plaza's north-east into a gentle grass bowl (R 7 m, 1 m deep, a dirt line through it), grassy banks rising to
+  the north fence (1.35 m) and the west edge (1.15 m), a DIY patch (x 8-18, z 35-45) with two plywood kickers, desire
+  paths. Kinks on the drawn grid's 0.25 m lines: drawn = ridden within 0.7 cm along every line (gate: 2 cm).
+- **The plaza's edge**: the grass eased 4-5 cm under the asphalt over 1.1 m (< 15 %), a crumbled dirt band ragged by
+  noise; masked to 0 where things are built (the solids, benches, the corner, the props' strip at the graffiti wall).
+- **Dressing** (merged into the lab's parts: +2 materials `rubber`, `litter`; weeds = one instanced draw):
+  two pallets, three tyres, a shopping trolley, a scaffold tower, a fallen board, 12 litter cans, a sticker-covered bench,
+  9 young trees, ~400 weed clumps (tall grass, nettles, brambles: crossed alpha-to-coverage cards, wind sway, no shadow),
+  the north fence with a gap (x 3.0-4.6). DIY kickers painted faded red / ochre, worn to the wood, our own invented tags
+  ("KAUW", "BMX 93"; no real tags or brands). Pallets / scaffold boards use the bikemat plywood scan.
+- **How it rides** (node, the lab's physics): the jump line at 24 km/h airs the table and the double and lands clean;
+  rolled at 11 km/h it is a beginner line; laps of the loop with pumping ~1.9 laps / 30 s, never under 1.1 m/s; the
+  rollers pumped with no pedal come out at 4.8 m/s; the bump trail into the bowl and out, across the bowl and up the north
+  bank: no crash, no snag; the DIY kickers air 0.62 s / 0.37 s. Browser (golden, ?slow=0.2): the table and the double
+  land with dust, the berm catches the bike. Spots in the lab menu: "dirt jumps", "rollers", "bump trail", "diy kickers".
+- **GPU** (`?gputime=1`, golden, 1280x720, 6 s medians, loads A B A B; preflight YELLOW: CPU 22 % at rest, other
+  servers 8840/8841/8842 up; GPU 56 C, no limit): funbox new 4.92 / 4.85, 4.92 / 4.92 ms vs old 4.78 / 4.72, 5.24 / 5.18
+  ms; wide new 4.39 / 4.39, 4.46 / 4.46 vs old 4.39 / 4.39, 4.72 / 4.85 ms: no measurable cost (inside +-0.3 ms noise,
+  budget +0.5). Draws funbox 167-169 vs 164-166, wide 171 vs 174 (culling); merged tris 210 656 -> 229 120; the gate
+  counts +5 draws (2 parts x colour + shadow, + the weeds).
+- **A root cause on the way**: two new solids with extra keys made the SOLIDS loop megamorphic: every height lookup boxed
+  its doubles (polish fx 5 -> 26 young GCs). Fix: one shape for every solid, Float64Array outputs, Smi early-outs.
+  A second: a `const` read above its declaration in a browser-only material (the lab did not boot; node tests never
+  build the TSL look) - now a static scan (tools/bike/tdzScan.mjs) in the gate row.
+- Switch `?biketerrain=old`: the flat lab, no dressing, the old fence and spots.
+- Shots: uccle-jobs/biketerrain-shots (before_* / after_* funbox, wide, dirt, edge, bowl at noon + golden, after_diy_*,
+  after_scaffold_noon, ride_01..12 + ride_strip.jpg).
+- Left: the kickers' paint could weather more; the bowl reads weakly from the plaza (gentle by design); the city's own
+  parks do not use the terrain module yet.

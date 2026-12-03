@@ -13,7 +13,8 @@
 //   - the budget: <= +10 draws (merged parts + the weeds' one instanced draw), triangles, instances
 //   - allocation-free: the height, the paint, the ground query over the new ground (settled heap)
 //   - ?biketerrain=old (BIKETERRAIN_OLD=1 in a child): flat, no dressing, the old fence, the old spots
-//   - self-test: a drawn / ridden mismatch, a floating piece and a gate on a slope are caught
+//   - the look's modules: no const / let read above its declaration (static: the browser-only materials)
+//   - self-test: a drawn / ridden mismatch, a floating piece, a gate on a slope and a use-before-declaration are caught
 import { PerformanceObserver } from "node:perf_hooks";
 import v8 from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -26,6 +27,8 @@ import { CHALLENGES } from "../../viewer/bike/bikeChallenge.js";
 import { buildColliders, KIND } from "../../viewer/drive/colliders.js";
 import { createBikeEnv } from "../../viewer/bike/bikeEnv.js";
 import { applyFeel } from "../../viewer/bike/bikeFeel.js";
+import { tdzScan } from "./tdzScan.mjs";
+import { readFileSync } from "node:fs";
 
 /** the allocation loop: the height, the ground query and the paint over the whole riding area, 1 000 000 x 3 lookups on a
  *  settled heap -> young collections (run here and in the old child: the same loop, the same points) */
@@ -251,14 +254,27 @@ const L = TERRAIN.loop;
     gNew <= OLD.gcs * 1.5 + 3, `${gNew} collections (the flat lab ${OLD.gcs})`, `<= ${Math.round(OLD.gcs * 1.5 + 3)}`);
 }
 
+// =============================================================================================== THE LOOK'S MODULES
+// (the TSL materials need a browser canvas, so no node test builds them: a first build shipped a "const diy" declared
+// below its first use in plywoodMat - the lab did not boot. A static scan: no const / let read above its declaration.)
+const LOOK_FILES = ["debug/bikeSpotLook.js", "debug/bikeDressLook.js", "viewer/bike/bikeSpotMeshes.js", "viewer/bike/bikeSpot.js", "viewer/bike/bikeTerrain.js"];
+const ROOTP = new URL("../../", import.meta.url);
+{
+  const hits = LOOK_FILES.flatMap((f) => tdzScan(f, readFileSync(new URL(f, ROOTP), "utf8")));
+  check("the look's modules boot: no const / let read above its declaration in a function (a TDZ error the node tests cannot reach: the materials are built in the browser only)",
+    hits.length === 0, hits.map((h) => `${h.file}:${h.used} ${h.fn}() reads ${h.name} (declared line ${h.declared})`).join("; ") || `${LOOK_FILES.length} files clean`, "none");
+}
+
 // =============================================================================================== SELF-TEST
 {
   const pts = []; for (let x = -30; x <= -20; x += 0.13) pts.push([x, TERRAIN.loop.z + TERRAIN.loop.R]);
   const broken = mismatch(pts, (x, z) => terrainH(x, z) + (Math.abs(x + 25) < 0.5 ? 0.03 : 0), (x, z) => drawnAt(fine, x, z));
   const floating = (() => { const q = M.parts.find((p) => p.mat === "rubber").pieces[0]; return q.feet.some(([x, y, z]) => y + 0.05 - terrainH(x, z) > 0.02); })();
+  const tdzSrc = readFileSync(new URL("debug/bikeSpotLook.js", ROOTP), "utf8"), D = "  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;\n";
+  const tdzCaught = tdzSrc.includes(D) && tdzScan("x", tdzSrc.replace(D, "").replace("  paintC = mix(paintC, diyPaint, diy);", D + "  paintC = mix(paintC, diyPaint, diy);")).some((h) => h.name === "diy");
   const slopeGate = Math.abs(terrainExtra(-28, TERRAIN.loop.z + TERRAIN.loop.R)) > 1e-6 || Math.abs(terrainExtra(TERRAIN.bowl.x - 4, TERRAIN.bowl.z)) > 1e-6;
-  check("self-test: a 3 cm bump in the ridden field only, a tyre lifted 5 cm, a gate moved onto the jump line / the bowl's side are all caught",
-    broken.worst > 0.02 && floating && slopeGate, `mismatch ${f3(broken.worst)} m, lifted tyre caught ${floating}, slope gate caught ${slopeGate}`, "all caught");
+  check("self-test: a 3 cm bump in the ridden field only, a tyre lifted 5 cm, a gate moved onto the jump line / the bowl's side, the DIY paint read above its declaration are all caught",
+    broken.worst > 0.02 && floating && slopeGate && tdzCaught, `mismatch ${f3(broken.worst)} m, lifted tyre caught ${floating}, slope gate caught ${slopeGate}, use-before-declaration caught ${tdzCaught}`, "all caught");
 }
 
 const ms = performance.now() - T0;

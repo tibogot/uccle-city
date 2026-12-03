@@ -244,13 +244,14 @@ function plywoodMat() {
   const track = smoothstep(0.32, 0.0, abs(v.sub(0.8)).min(abs(v.sub(1.2))));
   const edgeW = smoothstep(0.035, 0.0, dEdge).mul(0.3);
   // (patches, not stripes: the tracks only raise the odds; two noise scales + the grain decide the shape)
+  // (claude/biketerrain) the DIY kickers: aux.z = 1 / 2 (declared before the wear: they wear through further)
+  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;
   const wearRaw = track.mul(0.4).add(edgeW).add(n3(1.3, 21).sub(0.5).mul(0.7)).add(n3(5.5, 4).sub(0.5).mul(0.35)).add(grain.sub(0.8).mul(0.35));
   const worn = smoothstep(0.5, 0.7, wearRaw.add(diy.mul(0.16))).mul(one.sub(side.mul(0.7)));
   // (a thin deck paint: the plywood's grain and figure still read through it, matte; a little dirt in its low spots)
   let paintC = mix(color(0x4f6470), color(0x5d7079), n3(0.8, 5)).mul(mix(float(0.92), float(1.06), n3(6, 2))).mul(grain.mul(0.22).add(0.82));
   // (claude/biketerrain) the DIY kickers (aux.z = 1 / 2): the kids' own leftover paint - a faded red / an ochre yellow,
   // worn through much further (the rain, the sun, every landing), their tag sprayed on the deck (tagAtlas: our own)
-  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;
   const diyPaint = mix(color(0x8c3a2e), color(0xb08d38), step(1.5, diyId)).mul(mix(float(0.85), float(1.1), n3(2.2, 9))).mul(grain.mul(0.2).add(0.82));
   paintC = mix(paintC, diyPaint, diy);
   const plyC = mix(ply.col, vec3(ply.col.g.mul(1.1)), 0.25).mul(vec3(1.0, 0.97, 0.92));     // (sun-greyed under the paint)
