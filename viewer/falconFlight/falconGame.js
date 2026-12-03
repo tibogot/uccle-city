@@ -31,6 +31,10 @@ import { CityGymWorld } from "./cityGymWorld.js";
 // (claude/falconB1) the visible strike and one prey at a time (falconStrike.js, ?falconcatch=old = falcon fun's grab)
 import { CATCH_OLD, STRIKE, StrikeRun, PreyHold, PreyFall, strikeMiss } from "./falconStrike.js";
 import { DIVE_OLD } from "./falconStoop.js";
+// (claude/falconB3) eat, feed the young, the beak, the energy (falconEat.js, ?falconeat=old = before); the item swoop
+// (the litter of viewer/falconGame/falconItems.js: beginSwoop, the item hook)
+import { EAT_OLD, EAT, MealRun, foodValue, staminaCap } from "./falconEat.js";
+const ZV = { x: 0, y: 0, z: 0 };
 /** ?falconcol=old also keeps round 1's take-off (a drop forward from the perch's own height: from the ground or a flat
  *  roof it touched down again at once) */
 /** (round 4, gym) the climb-out after a catch: to agl m over the roofs ahead, at most pitch rad up, for at most T s */
@@ -69,7 +73,7 @@ export class FalconGame {
     this.span = 2.0;
     this.perch = null; this.landing = null; this.takeoffT = 0;
     this.target = -1; this.window = null; this.talonsT = 0; this.hitStop = 0;
-    this.score = { catches: 0, delivered: 0, points: 0, bestStrike: 0, misses: 0, maxSpeed: 0, carriedSince: 0 };
+    this.score = { catches: 0, delivered: 0, points: 0, bestStrike: 0, misses: 0, maxSpeed: 0, carriedSince: 0, eaten: 0, grabs: 0 };
     this.messages = [];
     this.trace = []; this.traceT = 0; this.t = 0;
     this.pos = new THREE.Vector3();
@@ -84,6 +88,24 @@ export class FalconGame {
     this.fall = new PreyFall();
     this.strikeView = { w: 0, x: 0, y: 0, z: 0, n: 0 };
     this._strikeAsk = -1e9; this._fHint = -1e9;
+    // (claude/falconB3) the meal (eat / feed / pick: falconEat.js MealRun), the energy (on in the game's hunting modes:
+    // falconGameDef.js energyOn), the item swoop (a StrikeRun onto an item: beginSwoop), the item hook (the litter's
+    // per-frame part, called by update), noHunt (the clean-up run: no pigeon locks), onMeal (the view's effects)
+    this.meal = EAT_OLD ? null : new MealRun();
+    this.energy = EAT.energy.start; this.energyOn = false; this._hungry = false;
+    this.sw = this.sr ? new StrikeRun() : null; this._swP = { x: 0, y: 0, z: 0 }; this._swCb = null;
+    this.itemHook = null; this.itemPicked = null; this.noHunt = false; this.onMeal = null;
+    this._feedYaw = null; this._pyE = 0; this._nestW = { x: 0, y: 0, z: 0 };
+    this.mealView = { w: 0, x: 0, y: 0, z: 0, yaw: 0, feed: false, n: 0 };   // (what the meal camera frames: falconCamera.js eatFrame)
+  }
+  /** (falconB3) food in the talons (a bird, or a held item that is food: the market's sausage) */
+  get carryingFood() { return !!this.bird.prey || (this.hold.held && this.hold.food); }
+  /** (falconB3) standing on the eyrie's ledge (within EAT.eyrieR m of it) */
+  atEyrie() {
+    const q = (this._eyQ ??= this.perches.find((x) => x.eyrie) || false);
+    if (!q) return false;
+    const f = this.f, dx = q.pos.x - f.pos.x, dz = q.pos.z - f.pos.z, dy = q.pos.y - (this.gw ? f.feetY : f.pos.y);
+    return dx * dx + dz * dz + dy * dy < EAT.eyrieR * EAT.eyrieR;
   }
   /** (falconB1) one prey at a time: a held bird blocks every new lock / catch (not with ?falconcatch=old) */
   get full() { return !!this.sr && this.hold.held; }
@@ -129,7 +151,7 @@ export class FalconGame {
   }
   perchOn(p) {
     // (gym: standing there, its own ground mode)
-    if (this.gw) { this.f.placeOnGround(p.pos.x, p.pos.y, p.pos.z, p.yaw); this._gymMode = "ground"; Object.assign(this._gp, { name: p.name || "ground", roof: !!p.roof }); this._gp.pos.copy(p.pos); this._gp.yaw = p.yaw; this._gp.camYaw = p.name === "sill" ? p.yaw + Math.PI / 2 : p.name === "railing" ? p.yaw + Math.PI : p.yaw; this.mode = "perch"; this.perch = this._gp; this.landing = null; if (p.eyrie && this.bird.prey) this.deliver(); return; }
+    if (this.gw) { this.f.placeOnGround(p.pos.x, p.pos.y, p.pos.z, p.yaw); this._gymMode = "ground"; Object.assign(this._gp, { name: p.name || "ground", roof: !!p.roof }); this._gp.pos.copy(p.pos); this._gp.yaw = p.yaw; this._gp.camYaw = p.name === "sill" ? p.yaw + Math.PI / 2 : p.name === "railing" ? p.yaw + Math.PI : p.yaw; this.mode = "perch"; this.perch = this._gp; this.landing = null; if (p.eyrie && this.carryingFood) this.deliver(); return; }
     this.mode = "perch"; this.perch = p; this.landing = null;
     this.f.vel.x = this.f.vel.y = this.f.vel.z = 0; this.f.V = 0;
     // (falconfix, owner: "when it lands everything is shaking") the flight's live state is frozen on a perch (sub() does
@@ -137,9 +159,15 @@ export class FalconGame {
     // shaking (stun shake, rough-air shake) for as long as the bird sat there
     this.f.stun = 0; this.f.lift = 0; this.f.n = 1; this.f.contact = null;
     Object.assign(this.f.pos, { x: p.pos.x, y: p.pos.y, z: p.pos.z });
-    if (p.eyrie && this.bird.prey) this.deliver();
+    if (p.eyrie && this.carryingFood) this.deliver();
   }
+  /** on the eyrie's ledge with food: (falconB3) the FEED first (the eyases beg, the tiercel passes them morsels with his
+   *  beak: falconEat.js), then the delivery; ?falconeat=old: at once */
   deliver() {
+    if (this.meal) { if (!this.meal.on) this.beginMeal("feed"); return; }
+    this.deliverNow();
+  }
+  deliverNow() {
     this.bird.drop(); this.f.extraMass = 0;
     this.hold.release("deliver", this.t);
     const fast = this.t - this.score.carriedSince < 60;
@@ -258,7 +286,7 @@ export class FalconGame {
   /** (gym) with prey in the talons, the eyrie's ledge as the landing (as falconGameDef.js's perchInReach for the current
    *  controller): within 40 m, any side but behind, under 26 m/s */
   eyrieAhead() {
-    if (!this.bird.prey) return null;
+    if (!this.carryingFood) return null;
     const f = this.f, q = this.perches.find((x) => x.eyrie);
     if (!q) return null;
     const dx = q.pos.x - f.pos.x, dy = q.pos.y - f.pos.y, dz = q.pos.z - f.pos.z, d = Math.hypot(dx, dy, dz);
@@ -269,7 +297,7 @@ export class FalconGame {
   update(dtReal, cam) {
     const t0 = performance.now();
     // (falconB1) the strike's slow motion (real time: eased in, held through the contact, eased back out)
-    if (this.sr) { this.sr.tick(dtReal); this.timeScale = this.sr.ts; this.strikeCam(); }
+    if (this.sr) { this.sr.tick(dtReal); this.timeScale = this.sr.ts; if (this.sw && this.sw.tick(dtReal)) this.timeScale = Math.min(this.timeScale, this.sw.ts); this.strikeCam(); }
     // the hit-stop after a catch (the game-feel pause), slow motion option
     let dt = dtReal * this.timeScale;
     if (this.hitStop > 0) { this.hitStop -= dtReal; dt *= 0.15; }
@@ -289,7 +317,10 @@ export class FalconGame {
         this.pigeons.pos(this.target, this._v);
         if (Math.hypot(this._v.x - f.pos.x, this._v.y - f.pos.y, this._v.z - f.pos.z) < FUN.reach + 1) this.funCatch(this.target, 0.5, flockOf(this.pigeons, this.target)?.kindName(localOf(this.pigeons, this.target)) ?? "");
       }
-      if (inp.take("land") || C.flap > 0.5) this.takeoff();
+      // (falconB3) the meal: E with food (not at the eyrie) eats it; a meal running holds the falcon there
+      const busy = !!this.meal && this.mealTick(dt, inp, C.flap > 0.5 && !this._flapWas);
+      this._flapWas = C.flap > 0.5;
+      if (!busy && (inp.take("land") || C.flap > 0.5)) this.takeoff();
     } else if (this.mode === "land") {
       const L = this.landing; L.t += dt;
       const s = clamp(L.t / L.T, 0, 1), s2 = s * s, s3 = s2 * s, T = L.T;
@@ -316,7 +347,7 @@ export class FalconGame {
       // the assist (not under a verification script: those fly the raw controls); the hunt's aim assist steering this
       // frame (hunt.js sets steerT): the assist follows the path it gives instead of pulling back to the aim
       f.assisted = !!this.assist && !inp.script;
-      const striking = !!this.sr?.on;
+      const striking = !!this.sr?.on || !!this.sw?.on;
       if (f.assisted && !striking) {
         let ov = null, I = inp.intent;
         if (this.fun) { I = this.funSteer(dt, inp); if (this.fun.diving) ov = this.fun.ov; }
@@ -334,7 +365,7 @@ export class FalconGame {
       if (f.sprint > 0) { C.flap = 1; C.fold = Math.min(C.fold, 0.3); }
       if (this.fun && this.fun.diving && !striking) this.funHome(dt); else if (this.fun) this.fun.homeW = 0;
       const t1 = performance.now();
-      if (striking) this.strikeStep(dt); else f.step(dt, C, this.air, this.world);
+      if (this.sw?.on) this.swoopStep(dt); else if (striking) this.strikeStep(dt); else f.step(dt, C, this.air, this.world);
       this.cpu.flight = this.cpu.flight * 0.95 + (performance.now() - t1) * 0.05;
       const c = f.contact;
       if (c) {
@@ -359,6 +390,7 @@ export class FalconGame {
       this.score.maxSpeed = Math.max(this.score.maxSpeed, f.V);
       if (this.fun) this.strikeFun(dt, dtReal, inp, cam); else this.strike(dt, inp);
     }
+    this.itemHook?.(dt, inp);                                // (falconB3: the litter: the swoop, the beak, the drop)
     inp.take("strike"); if (this.fun) inp.take("sprint");
     if (this.fun && this.mode !== "fly") { this.fun.slowK = 1; this.fun.release(dt, f); }
     this.after(dt, dtReal, t0, this.mode === "perch" ? "perch" : this.mode === "land" ? "land" : "fly", this.perch?.yaw ?? 0);
@@ -380,7 +412,31 @@ export class FalconGame {
     // (the v2's own ground clips: walk / hop / launch; the current bird stands for walk / hop and flares for the launch;
     // strike: v2's Talons clip, the strike pose, in the last metres before contact and through the catch)
     const own = !!this.bird.groundClips, mode = own ? bm : bm === "walk" || bm === "hop" ? "perch" : bm === "launch" ? "land" : bm;
-    this.bird.pose(dt, this.pos, f, { mode, talons: this.talonsOut ? 1 : this.fun && this.bird.prey ? 0.45 : 0, strike: this.strikeW(dtReal), perchYaw: py });
+    // (falconB3) the energy: drained in flight, the stamina's top lowered when hungry (falconEat.js staminaCap)
+    const M = this.meal;
+    if (M && this.energyOn) {
+      const E = EAT.energy;
+      if (this.mode === "fly") this.energy = Math.max(0, this.energy - (E.drain + E.flap * (f.flapLevel || 0)) * dt);
+      const cap = staminaCap(this.energy);
+      if (f.stamina > cap) f.stamina = cap;
+      if (this.energy < E.low && !this._hungry) { this._hungry = true; this.say("hungry: catch something, land and eat it (E)"); }
+      else if (this.energy > E.low + 0.1) this._hungry = false;
+    }
+    // (falconB3) the meal's pose: the mantle (wings over the prey), the plucks (the head down), the head to each eyas;
+    // the feed turns the falcon toward the scrape
+    let yaw = py;
+    if (M?.on && M.how === "feed" && this._feedYaw != null) { this._pyE += wrap(this._feedYaw - this._pyE) * (1 - Math.exp(-5 * dt)); yaw = this._pyE + M.turn * 0.45; }
+    else this._pyE = py;
+    const MV = this.mealView, mw = M?.on && M.how !== "pick" ? 1 : 0;
+    MV.w += (mw - MV.w) * (1 - Math.exp(-(mw ? 3 : 2.2) * dtReal)); if (!mw && MV.w < 0.01) MV.w = 0;
+    if (mw) {
+      // (the feed: the camera on the scrape's line, not swung by the head's turns nor the body's ease toward it)
+      MV.n = M.n; MV.feed = M.how === "feed"; MV.yaw = MV.feed && this._feedYaw != null ? this._feedYaw : yaw;
+      if (MV.feed && this._feedYaw != null) { MV.x = this._nestW.x; MV.y = this._nestW.y; MV.z = this._nestW.z; }
+      else { const k = 0.22 * this.span; MV.x = this.pos.x - Math.sin(yaw) * k; MV.y = this.pos.y; MV.z = this.pos.z - Math.cos(yaw) * k; }
+    }
+    const litterTalons = this.hold.held && !this.bird.prey && !this.hold.beak;
+    this.bird.pose(dt, this.pos, f, { mode, talons: this.talonsOut ? 1 : this.fun && (this.bird.prey || litterTalons) ? 0.45 : 0, strike: this.strikeW(dtReal), perchYaw: yaw, eat: M?.on ? M.mantle : 0, peck: M?.on ? M.peck : 0 });
     // ---- traces
     this.traceT += dt;
     if (this.traceT >= 0.1) {
@@ -421,12 +477,16 @@ export class FalconGame {
     if (space && !this._spaceWas) C.jump = true;
     this._spaceWas = space;
     const ground = f.mode === "ground" || f.mode === "hop";
+    // (falconB3) the meal: E with food on a perch (not the eyrie) eats it; while one runs the falcon stays (E / Space: hurry)
+    if (this.meal && (this.meal.on || (ground && this.mode === "perch")) && this.mealTick(dt, inp, C.jump)) {
+      C.jump = false; C.land = false; C.power = 0; C.vert = 0; C.turn = 0; C.aimYaw = null; C.faster = 0; C.slower = 0; C.stoop = 0;
+    }
     if (inp.take("land")) { if (ground) C.jump = true; else if (f.mode === "fly") C.land = true; }
     inp.take("sprint");
     if (inp.take("drop") && !CATCH_OLD) this.dropPrey();
     C.talons = inp.talons ? 1 : 0;
     const F = this.fun, P = this.pigeons;
-    const striking = !!this.sr?.on, n0 = this.score.catches;            // (the strike's grab happens in the flight step)
+    const striking = !!this.sr?.on || !!this.sw?.on, n0 = this.score.catches;            // (the strike's grab happens in the flight step)
     // ---- the auto-dive: the fun's aim (falconFun.js dive: the eased lead point, over the solids) flown by the gym
     if (F && f.mode === "fly" && !striking) {
       this.funSteer(dt, inp);
@@ -467,7 +527,7 @@ export class FalconGame {
     // ---- the flight
     const t1 = performance.now();
     const was = this._gymMode;
-    if (striking) this.strikeStep(dt); else f.step(dt, C);
+    if (this.sw?.on) this.swoopStep(dt); else if (striking) this.strikeStep(dt); else f.step(dt, C);
     this.cpu.flight = this.cpu.flight * 0.95 + (performance.now() - t1) * 0.05;
     // the gym's own messages (one-shots): the ones a player needs
     const E = f.events;
@@ -484,7 +544,7 @@ export class FalconGame {
       p.camYaw = p.name === "sill" ? f.heading + Math.PI / 2 : p.name === "railing" ? f.heading + Math.PI : f.heading;   // (a sill: along it)
       this.mode = "perch"; this.perch = p; this.landing = null;
       // landed on the eyrie's ledge with prey: delivered
-      if (was === "land" && this.bird.prey) { const q = this.perches.find((x) => x.eyrie); if (q && q.pos.distanceTo(p.pos) < 2) this.deliver(); }
+      if (was === "land" && this.carryingFood) { const q = this.perches.find((x) => x.eyrie); if (q && q.pos.distanceTo(p.pos) < 2) this.deliver(); }
       f.stamina = Math.min(1, f.stamina);
       // the POUNCE (as the current controller): standing within reach of the locked bird (falconB1: the strike instead)
       if (F && !this.sr && this.target >= 0 && P && P.state[this.target] !== 3) {
@@ -500,6 +560,7 @@ export class FalconGame {
       if (F) this.strikeFun(dt, dtReal, inp, cam); else this.strike(dt, inp);
       if (this.score.catches > n0 && this.climbOut !== false) this._climbOut = { t: 0 };
     }
+    this.itemHook?.(dt, inp);                                // (falconB3: the litter: the swoop, the beak, the drop)
     inp.take("strike");
     if (F && this.mode !== "fly") { F.slowK = 1; F.release(dt, f); }
     const bm = gm === "ground" ? (Math.abs(f.walkV) > 0.08 ? "walk" : "perch") : gm === "hop" ? (f.hopT?.walk ? "walk" : "hop") : gm;
@@ -554,9 +615,9 @@ export class FalconGame {
     }
     const vd = F.viewDir(cam && cam.getWorldDirection ? cam.getWorldDirection(this._cam) : null, f, inp.intent.aim);
     // (falconB1) ONE PREY AT A TIME: talons full, nothing is locked or caught (the arrow points home: hunt.js)
-    if (this.full || this.sr?.on) {
-      this.window = null; if (this.full) { this.target = -1; F.lock = -1; }
-      F.slowK = 1; F.arrowTick(dt, P, f); return;
+    if (this.full || this.sr?.on || this.sw?.on || this.noHunt) {
+      this.window = null; if (this.full || this.noHunt) { this.target = -1; F.lock = -1; }
+      F.slowK = 1; if (this.noHunt) F.arrow.on = false; else F.arrowTick(dt, P, f); return;
     }
     if (this.sr && inp.actions?.has?.("strike")) this._strikeAsk = this.t;
     let i = this.target;
@@ -657,6 +718,97 @@ export class FalconGame {
     F.slowK += (slowWant - F.slowK) * (1 - Math.exp(-25 * dtReal));
     if (slowWant === 1 && F.slowK > 0.98) F.slowK = 1;
   }
+  // ------------------------------------------------------------------------------------------------ (falconB3) the meal
+  /** begin a meal (falconEat.js MealRun): "eat" (on a perch), "feed" (the eyrie), "pick" (an item with the beak) */
+  beginMeal(how) {
+    const M = this.meal;
+    if (!M || M.on) return false;
+    M.begin(how, this.hold.kind || (this.bird.prey ? "feral pigeon" : ""));
+    if (how === "feed") {
+      // (face the scrape: the eyases are inside the belfry, behind the ledge)
+      const fam = this.fam, f = this.f;
+      this._feedYaw = null;
+      if (fam?.nestPoint && fam.toWorld) { const n = fam.toWorld(fam.nestPoint(0, 0.4, 0)); this._feedYaw = Math.atan2(-(n.x - f.pos.x), -(n.z - f.pos.z)); this._nestW.x = n.x; this._nestW.y = n.y; this._nestW.z = n.z; }
+      this.say("feeding the eyases: a morsel for each");
+    } else if (how === "eat") this.say(`mantling over ${M.kind || "the prey"}: eating`);
+    this.onMeal?.("begin", M);
+    return true;
+  }
+  /** per frame on a perch (both controllers): a meal running (true: it holds the falcon there; E / Space hurry it), or
+   *  E with food in the talons away from the eyrie: the meal begins (true) */
+  mealTick(dt, inp, skipAsk = false) {
+    const M = this.meal;
+    if (M.on) {
+      if (inp.take("land") || skipAsk) M.skip();
+      const done = M.step(dt);
+      if (M.plucked) this.onMeal?.("pluck", M);
+      if (this.bird.hold) this.bird.hold.eaten = M.how === "pick" ? 0 : M.eaten;
+      if (done) this.mealDone();
+      return true;
+    }
+    if (this.mode === "perch" && this.carryingFood && inp.actions.has("land") && !this.atEyrie()) { inp.take("land"); return this.beginMeal("eat"); }
+    return false;
+  }
+  /** the meal's end: eaten (the hold released "eat", the energy back), fed (the delivery), picked (the item hook's) */
+  mealDone() {
+    const M = this.meal, how = M.how;
+    if (this.bird.hold) this.bird.hold.eaten = 0;
+    if (how === "eat") {
+      const kind = this.hold.kind || M.kind, v = foodValue(kind);
+      this.bird.drop(); this.f.extraMass = 0;
+      this.hold.release("eat", this.t);
+      this.energy = Math.min(1, this.energy + v);
+      this.f.stamina = Math.max(this.f.stamina, staminaCap(this.energy));
+      this.score.eaten++; this.score.points += 10;
+      this.say(`ate ${kind || "it"}: energy ${Math.round(this.energy * 100)} %`);
+      this.onMeal?.("eaten", M);
+    } else if (how === "feed") { this._feedYaw = null; this.deliverNow(); this.onMeal?.("fed", M); }
+    else { this.itemPicked?.(); this.onMeal?.("picked", M); }      // (the litter's take: litter.js attach sets itemPicked)
+  }
+
+  // ------------------------------------------------------------------------------------------------ (falconB3) the swoop
+  /** the item swoop: a StrikeRun (falconStrike.js) onto a still point (x, y, z) on a solid (an item on the ground), the
+   *  strike camera on it, a light slow motion; cb(d) at its end: d the talons' distance to it (Infinity: broken off) */
+  beginSwoop(x, y, z, cb) {
+    const S = this.sw, f = this.f;
+    if (!S || this.mode !== "fly" || S.on || this.sr?.on) return false;
+    const P = this._swP; P.x = x; P.y = y; P.z = z;
+    const d = Math.hypot(x - f.pos.x, y - f.pos.y, z - f.pos.z);
+    S.begin(-2, f.pos, f.vel, P, ZV, Math.max(f.V, 8), false);
+    S.k = 0.7; S.minEy = 0.05;                    // (a light slow motion; the end level: a swoop past it, not into the ground)
+    this._swCb = cb; this.talonsOut = true; f.noLand = Math.max(f.noLand || 0, S.T + 0.6);
+    if (this.fun) { this.fun.diving = false; this.fun.w = 0; this.fun.psiS = NaN; }
+    this.strikeView.n++;
+    this.say(`swoop: ${Math.round(d)} m`);
+    return true;
+  }
+  swoopStep(dt) {
+    const S = this.sw, f = this.f, w = this.world, P = this._swP;
+    const fl = w.column ? w.column(S.q.x, S.q.z, S.q.y).floor : w.floor(S.q.x, S.q.z);
+    const done = S.step(dt, P, ZV, fl);
+    const p = S.pos, v = S.vel;
+    const under = w.column ? w.column(p.x, p.z, p.y).floor : w.floor(p.x, p.z);
+    if (under > p.y - 0.3) { this.swoopOver(Infinity); return; }
+    f.pos.x = p.x; f.pos.y = p.y; f.pos.z = p.z; f.vel.x = v.x; f.vel.y = v.y; f.vel.z = v.z;
+    const V = Math.hypot(v.x, v.y, v.z), hv = Math.hypot(v.x, v.z);
+    f.V = V; if (hv > 0.3) f.heading = Math.atan2(-v.x, -v.z); f.gamma = Math.atan2(v.y, Math.max(hv, 1e-3));
+    if (f.va) { f.va.x = v.x; f.va.y = v.y; f.va.z = v.z; }
+    const s = S.t / S.T, k = 1 - Math.exp(-8 * dt);
+    f.phi += (0 - f.phi) * k; f.fold += (0.15 - f.fold) * k; f.brake += (smooth(s, 0.6, 0.95) * 0.5 - f.brake) * k; f.flapLevel = 0;
+    if (f.alpha != null) f.alpha += (0.25 * smooth(s, 0.5, 1) - f.alpha) * k;
+    if (!done) return;
+    this.swoopOver(Math.hypot(P.x - p.x, P.y - (p.y - STRIKE.feet), P.z - p.z));
+  }
+  swoopOver(d) {
+    const S = this.sw, f = this.f;
+    S.grabD = d; S.end(d < 1.2 ? "grabbed" : "missed");
+    if (this.gw && f.syncVel) { f.mode = "fly"; f.syncVel(); }
+    this.talonsOut = false;
+    if (this.gw && this.climbOut !== false) this._climbOut = { t: 0 };
+    const cb = this._swCb; this._swCb = null;
+    cb?.(d);
+  }
+
   /** (falconB1) the line to the bird is clear of solids (the last 1.5 m left out: a bird on a roof) */
   clearTo(v, d) {
     const f = this.f, w = this.world;
@@ -730,8 +882,14 @@ export class FalconGame {
   /** (falconB1) what the strike camera frames (falconCamera.js strikeFrame): the bird while it flies, the talons after
    *  the grab, the fleeing bird after a miss; w its weight (real time) */
   strikeCam() {
-    const S = this.sr, V = this.strikeView, P = this.pigeons;
+    const S = this.sr, V = this.strikeView, P = this.pigeons, W = this.sw;
     V.w = S.cw;
+    // (falconB3) the item swoop: the same frame, on the item (it lies still: its point, then the talons)
+    if (W && W.cw > 0 && !(S.on || S.after >= 0)) {
+      V.w = W.cw;
+      if (W.on) { V.x = this._swP.x; V.y = this._swP.y; V.z = this._swP.z; } else { V.x = this.pos.x; V.y = this.pos.y - 0.05; V.z = this.pos.z; }
+      return;
+    }
     if (V.w <= 0) return;
     const i = S.i;
     if (P && i >= 0 && P.state[i] !== 3 && S.result !== "caught") { const q = (this._p3 ??= { x: 0, y: 0, z: 0 }); P.pos(i, q); V.x = q.x; V.y = q.y; V.z = q.z; }

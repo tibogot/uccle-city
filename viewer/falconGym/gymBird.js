@@ -234,11 +234,14 @@ export class GymBird {
 
   /** f: { heading, gamma, alpha, phi, fold, flapLevel, brake, V, walkV? }; mode: fly | land | perch | walk | hop | launch */
   /** strike: v2's Talons clip weight (the city game: the last metres of a strike and the catch); omitted = the talons */
-  pose(dt, pos, f, { mode = "fly", talons = 0, strike = null, perchYaw = 0, look = 0, wdt = dt } = {}) {
+  /** (falconB3, falconEat.js) eat: the mantle 0..1 (the wings spread and lowered over the prey, the tail fanned, the body
+   *  bowed), peck: the head down 0..1 (the plucks, a morsel to an eyas, the beak's pick-up) */
+  pose(dt, pos, f, { mode = "fly", talons = 0, strike = null, perchYaw = 0, look = 0, wdt = dt, eat = 0, peck = 0 } = {}) {
     this.root.position.copy(pos);
     const L = this.lay;
+    L.mantle = ease(L.mantle ?? 0, eat, 7, wdt); L.peck = ease(L.peck ?? 0, peck, 18, wdt);
     // the body's pitch: the path + the angle of attack in the air, upright in the launch, level on the ground
-    const pitchT = mode === "fly" || mode === "land" ? f.gamma + f.alpha * 0.8 : mode === "launch" ? 0.95 : 0;
+    const pitchT = mode === "fly" || mode === "land" ? f.gamma + f.alpha * 0.8 : mode === "launch" ? 0.95 : -(0.3 * L.mantle + 0.22 * L.peck);
     L.pitch = ease(L.pitch, pitchT, mode === "fly" ? 30 : 8, wdt);
     const yaw = mode === "perch" ? perchYaw : f.heading;
     this.root.rotation.set(L.pitch, yaw, mode === "fly" || mode === "land" ? birdRoll(f.phi) : 0, "YXZ");   // (phi > 0 = right wing down)
@@ -295,10 +298,10 @@ export class GymBird {
     const E = this.extra;
     const tk = this.actions.stoop ? 0.15 * L.tuck * unfolded : L.tuck;     // (v2: the clip folds the wings)
     E.handL = E.handR = 0.9 * tk; E.wristL = E.wristR = 0.45 * tk;
-    E.spreadL = E.spreadR = 0.15 * L.flare - 0.1 * L.tuck * unfolded;
-    E.raiseL = E.raiseR = 0.35 * L.flare;
+    E.spreadL = E.spreadR = 0.15 * L.flare - 0.1 * L.tuck * unfolded + 0.62 * L.mantle;
+    E.raiseL = E.raiseR = 0.35 * L.flare - 0.3 * L.mantle;
     E.talonL = E.talonR = 1.1 * Math.max(L.talons, L.flare * 0.8) * ownLegs;
-    E.headDown = L.head;
+    E.headDown = L.head + 0.95 * L.peck + 0.2 * L.mantle;
     // (the city's catch: the toes close round the held bird as it reaches them, falconBird.js)
     const H = this.prey && this.hold ? this.hold : null;
     E.gripL = E.gripR = H ? GRIP.curl * H.k * H.k * (1 - 0.4 * H.perch) : 0;
@@ -307,7 +310,8 @@ export class GymBird {
     E.carryL = E.carryR = CP.hip * L.carry; E.carryKL = E.carryKR = CP.knee * L.carry; E.carryT = CP.tail * L.carry;
     this.rig.restore();
     this.mixer.update(dt);
-    if (L.flare > 1e-3) for (let i = 0; i < this.fan.length; i++) this.fan[i].quaternion.slerp(this.fanOpen[i], L.flare);
+    const fanW = Math.max(L.flare, 0.8 * L.mantle);            // (falconB3: the mantle fans the tail over the prey too)
+    if (fanW > 1e-3) for (let i = 0; i < this.fan.length; i++) this.fan[i].quaternion.slerp(this.fanOpen[i], fanW);
     this.rig.apply({ fold: L.fold, bank: L.bank, legs: L.legs, brake: L.flare, extra: E });
     // (the landing's second half: the held bird is laid at the feet already, the Land clip's upright touchdown sits on it)
     const la = this.actions.land, laid = mode === "land" && la && la.time > 0.2 * la.getClip().duration;

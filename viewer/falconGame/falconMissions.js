@@ -11,6 +11,7 @@
 import { FUN_OLD } from "../falconFlight/falconFun.js";
 import { CATCH_OLD } from "../falconFlight/falconStrike.js";
 import { PLACE } from "../falconFlight/church.js";
+import { ROUND } from "./falconItems.js";
 
 const km = (v) => Math.round(v * 3.6);
 const metres = (d) => (d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 5) * 5} m`);
@@ -25,7 +26,7 @@ const deliverStep = (S, { time = 240, text = "Bring it to the eyrie: land on the
   onStart: (c) => { c.vars.d0 = S.game().score.delivered; },
   check: (c) => {
     if (S.game().score.delivered > c.vars.d0) return true;
-    if (!S.flyer().bird.prey) return "fail: the prey was lost";
+    if (!(S.game().carryingFood ?? S.flyer().bird.prey)) return "fail: the prey was lost";
     return false;
   },
   status: (c) => {
@@ -124,5 +125,29 @@ export function makeMissions(S) {
     ],
     reward: { score: 300 },
   };
-  return { first, hungry, murmur, defend, order: [first, hungry, murmur, defend] };
+  // (claude/falconB3, rule falcon-cleanup) the clean-up run: a timed round of litter into the bins (litter.js); round n:
+  // ROUND.goal / ROUND.items, ROUND.T s; offered round by round in the "cleanup" mode (falconGameDef.js onMissionEnd)
+  const cleanup = (n = 1) => ({
+    id: "falcon-cleanup", title: `Clean-up run ${n}`, giver: { name: "Saint-Job", icon: "falcon" },
+    brief: n === 1 ? "Cans, bottles and wrappers round the Place de Saint-Job. Swoop low and grab one (F), fly over a bin and let go (G): the higher the drop, the more points. One at a time." : `Round ${n}: more litter, the same clock.`,
+    steps: [
+      { type: "custom", text: () => `Litter into the bins: ${S.litter?.round.goal ?? 5} before the time is up`, marker: false, time: ROUND.T + 1,
+        entity: { id: "litter", make: () => S.cleanupEntity(n) },
+        check: (c, dt) => {
+          const R = S.litter?.round;
+          if (!R) return "fail: no litter here";
+          const r = R.tick(dt);
+          if (r === "pass") return true;
+          if (r === "fail") return `fail: ${R.binned} of ${R.goal} in the bins`;
+          if (R.binned >= R.goal && !c.vars.said) { c.vars.said = true; c.say("Saint-Job", "That's the goal! Keep going until the clock runs out: every bin counts.", { icon: "falcon" }); }
+          return false;
+        },
+        status: () => {
+          const R = S.litter?.round, g = S.game(), held = g.hold?.held && S.litter?.heldI >= 0;
+          return R ? { line: `${R.binned} / ${R.goal} in the bins · ${R.score} pts${held ? " · G over a bin" : ` · ${S.litter.field.left()} left`}`, progress: Math.min(1, R.binned / R.goal) } : { line: "" };
+        } },
+    ],
+    reward: { score: 50 + 50 * n },
+  });
+  return { first, hungry, murmur, defend, cleanup, order: [first, hungry, murmur, defend] };
 }

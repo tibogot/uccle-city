@@ -35,9 +35,9 @@ the old ones.
 | Q (pad LB / B) | slower: glide, then brake with the wings and tail (hold); the target speed ramps down |
 | Shift (pad LT) | the STOOP: tuck and dive fast and straight where you look (keys only 66 deg; W steeper, S shallower); let go: an eased pull-out |
 | C | half fold (a fast glide) |
-| F (pad X) | hold: chase the marked pigeon; close and ahead: the STRIKE (slow motion, both birds in frame) |
-| G (pad d-pad down) | drop the prey (one at a time: no new catch while holding one) |
-| E (pad A) | land on the perch in reach. With prey, near the eyrie, this lands on the eyrie's ledge = the delivery |
+| F (pad X) | hold: chase the marked pigeon; close and ahead: the STRIKE (slow motion, both birds in frame). Litter marked below: the SWOOP grabs it in the talons. Standing beside an item: pick it up with the beak |
+| G (pad d-pad down) | drop what you hold (one at a time: no new catch while holding one). Litter over a bin: it goes in |
+| E (pad A) | land on the perch in reach. With prey, near the eyrie, this lands on the eyrie's ledge = the FEED (a morsel to each eyas), then the delivery. Perched with food: EAT it (E / Space hurry the meal) |
 | V (pad Y) | chase / head camera |
 | H or ? | the controls card (every key and pad button); photo mode is in the pause menu |
 
@@ -58,6 +58,9 @@ radio beeps follow the kit's volume setting).
 
 - **Missions**: a short campaign. The first mission still to do starts after the intro. Each passed mission offers the
   next one on the radio card (Y). A failed one is offered again 25 s later. When all four are done, they repeat.
+- **Clean-up run** (claude/falconB3, rule falcon-cleanup, `?falconcleanup=0` = none): timed rounds. Grab litter (F:
+  the swoop, or the beak standing) and drop it into the real bins from the air (G). Higher drops score more. No pigeon
+  hunting. A round passed offers the next one (a higher goal); failed, the same again.
 - **Free flight**: fly anywhere over Uccle. Hunt whenever you like: pigeons at the six squares (Saint-Job, the town
   hall, Saint-Pierre, Wolvendael, Héros, Vanderkindere), starling parties and ring-necked parakeets over the parks,
   jackdaws round the towers by day. There is no objective. Every catch scores (10 + km/h ÷ 6), and every delivery to
@@ -136,6 +139,22 @@ a first-time player must be able to catch a pigeon within ~30 s of the start. Th
 - **The first catch:** a tame pigeon sits on a roof straight ahead under the eyrie's launch. The hint says "hold Shift
   (or F) to dive onto it". While it is uncaught it holds the lock whenever it is in range and within 70 deg of the view,
   so the ring, the hint and the first catch are the same bird.
+
+## Eat, feed, the beak, litter (claude/falconB3, 2026-12-03)
+
+Rules `docs/rules/falcon-eat-feed.md` and `docs/rules/falcon-cleanup.md`; gate row `falconeat`; switches
+`?falconeat=old` (no meal, no energy, the delivery at once) and `?falconcleanup=0` (no litter, no clean-up mode).
+
+- **Eat** (`falconFlight/falconEat.js`): perched with food, E. The mantle, five plucks with feathers flying, the swallow
+  (3.4 s). The energy (the HUD bar) refills by the food's value. Flying drains the energy; a hungry falcon's stamina
+  top is lower.
+- **Feed** (the eyrie's ledge with food): the eyases beg, the tiercel passes a morsel to each, then the female takes the
+  rest in (4.2 s). The delivery scores as before.
+- **The beak**: standing beside a light item, F picks it up (0.55 s). Cans, wrappers and the sausage fit the beak;
+  bottles go in the talons only.
+- **Litter** (`falconGame/falconItems.js`, `falconGame/litter.js`): in free flight and the clean-up run. Cans, bottles
+  and wrappers lie round the real bins (`data/furniture`) near Saint-Job, one instanced draw. In the Christmas season a
+  sausage lies at a market chalet of the Place Saint-Job: food, for the falcon or the eyases.
 
 ## The catch (`viewer/falconGame/hunt.js`, on top of `falconFlight/falconGame.js`)
 

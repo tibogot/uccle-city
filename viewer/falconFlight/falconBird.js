@@ -120,7 +120,7 @@ export class FalconBird {
     this.prey = p;
     if (FUN_OLD || !this.toes) return;
     if (!p.geometry.boundingBox) p.geometry.computeBoundingBox();
-    const bb = p.geometry.boundingBox, H = (this.hold ??= { belly: new THREE.Vector3(), depth: 0, len: 0, k: 1, from: new THREE.Vector3(), has: false, perch: 0, err: 0, top: 0, s: 1, own: false });
+    const bb = p.geometry.boundingBox, H = (this.hold ??= { belly: new THREE.Vector3(), depth: 0, len: 0, k: 1, from: new THREE.Vector3(), has: false, perch: 0, err: 0, top: 0, s: 1, own: false, eaten: 0 });
     // (round 4: the held bird at LIFE size against the falcon as it is drawn now: its life length / a tiercel's 40 cm x
     // the falcon's own beak-to-tail length, every frame (the falcon's drawn span changes with the height); round 3B held
     // it at its flock's draw scale, x1.4, beside a life-size falcon near the roofs: bigger than the falcon.
@@ -189,7 +189,8 @@ export class FalconBird {
   holdPrey(dt, mode) {
     const p = this.prey, H = this.hold;
     if (H.life) H.s = H.life * H.lenPerSpan * this.span / Math.max(1e-4, H.len);   // (round 4: life size, the span now)
-    const s = H.s;
+    // (falconB3) eaten / fed: the prey shrinks as it is plucked (falconGame.js sets hold.eaten from the meal)
+    const s = H.s * (1 - 0.45 * (H.eaten || 0));
     this.root.updateMatrixWorld(true);
     this.gripPoint(_g);
     H.perch = ease(H.perch, mode === "perch" ? 1 : 0, 6, dt);
@@ -240,9 +241,11 @@ export class FalconBird {
    * f: the flight state { heading, gamma, alpha, phi, fold, flapLevel, brake, V }; mode: "fly" | "perch" | "land";
    * talons 0..1. Sets the root transform, the clip weights and the layers.
    */
-  pose(dt, pos, f, { mode = "fly", talons = 0, perchYaw = 0, look = 0 } = {}) {
+  pose(dt, pos, f, { mode = "fly", talons = 0, perchYaw = 0, look = 0, eat = 0, peck = 0 } = {}) {
     this.root.position.copy(pos);
-    if (mode === "perch") this.root.rotation.set(0, perchYaw, 0, "YXZ");
+    // (falconB3, falconEat.js) the mantle and the plucks (gymBird.js has the same)
+    const Lm = this.lay; Lm.mantle = ease(Lm.mantle ?? 0, eat, 7, dt); Lm.peck = ease(Lm.peck ?? 0, peck, 18, dt);
+    if (mode === "perch") this.root.rotation.set(-(0.3 * Lm.mantle + 0.22 * Lm.peck), perchYaw, 0, "YXZ");
     else this.root.rotation.set(f.gamma + f.alpha * 0.8, f.heading, -f.phi, "YXZ");
     // clips: perch / flap / glide (eased, sum 1); the wingbeat speeds up with the effort
     const flapping = f.flapLevel > 0.08;
@@ -267,10 +270,10 @@ export class FalconBird {
     L.head = ease(L.head, mode === "fly" ? Math.max(0, -f.gamma) * 0.5 + look : look, 4, dt);
     const E = this.extra;
     E.handL = E.handR = 0.9 * L.tuck; E.wristL = E.wristR = 0.45 * L.tuck;
-    E.spreadL = E.spreadR = 0.15 * L.flare - 0.1 * L.tuck;
-    E.raiseL = E.raiseR = 0.35 * L.flare;
+    E.spreadL = E.spreadR = 0.15 * L.flare - 0.1 * L.tuck + 0.62 * L.mantle;
+    E.raiseL = E.raiseR = 0.35 * L.flare - 0.3 * L.mantle;
     E.talonL = E.talonR = 1.1 * Math.max(L.talons, L.flare * 0.8);
-    E.headDown = L.head;
+    E.headDown = L.head + 0.95 * L.peck + 0.2 * L.mantle;
     // (round 3) the toes close round the held pigeon as it reaches them
     const H = this.prey && this.hold && !FUN_OLD ? this.hold : null;
     E.gripL = E.gripR = H ? GRIP.curl * H.k * H.k * (1 - 0.4 * H.perch) : 0;
