@@ -13,7 +13,7 @@ const trim = (keep) => { for (const k of tiles.keys()) { if (tiles.size <= LRU_T
 /** the tile worker: { network, overrides, tile, inputsOf, store } for buildStreetModel (fetches what is missing). base =
  *  the URL of data/tiles/; ver = the tiles' "?v=" query (from the entry's own files) */
 let netP = null;
-export async function streetModelInputs({ base, name, bounds, overrides, ver = "" }) {
+export async function streetModelInputs({ base, name, bounds, overrides, ver = "", exists = null }) {
   netP ??= fetch(new URL("../roads/network.json", base)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const network = await netP;
   if (!network) return null;
@@ -25,6 +25,8 @@ export async function streetModelInputs({ base, name, bounds, overrides, ver = "
   const snap = new Map();
   await Promise.all(need.map(async (t) => {
     if (tiles.has(t)) { snap.set(t, touch(t)); return; }
+    // (rule boot-no-404) a tile past the built grid: no inputs, no request (exists: viewer/tileData.js tileExists)
+    if (exists && !exists(t)) { tiles.set(t, null); snap.set(t, null); return; }
     const [surf, mk] = await Promise.all([get(`${t}/surfaces.json${q}`), get(`${t}/markings.json${q}`)]);
     const v = surf ? tileInputs(t, surf, mk) : null;
     tiles.set(t, v); snap.set(t, v);

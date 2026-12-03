@@ -32,6 +32,11 @@ import { ditherNoise, SMOOTH, cloneMaterial } from "./lodFade.js";
 
 import { withAOKtx2 } from "./aoTexture.js";
 export const KITS = ["rockkit", "playgroundkit", "timberkit"];   // (timberkit: claude/places3, tools/blender/timberPlayKit.py)
+// (claude/tourpeds, rule boot-no-404) the kits that bake a tangent-space normal map <kit>_nrm.jpg (tools/blender/rockKit.py
+// does; playgroundKit.py and timberPlayKit.py bake AO only). The loader asked every kit for one and swallowed the
+// failure: every city boot (the Chênaie timber playground) logged a 404 for models/parkkit/timberkit_nrm.jpg. Only a
+// kit listed here is asked; tools/audit/parkKitFilesCheck.mjs checks the list against models/parkkit/ both ways.
+export const KIT_NORMAL_MAPS = new Set(["rockkit"]);
 /** live look controls (uniforms) */
 export const kitLook = { ao: uniform(1.0), aoDirect: uniform(0.5), moss: uniform(1.0), normal: uniform(1.0), normalY: uniform(-1.0), bump: uniform(1.0), detailMode: uniform(1) };
 
@@ -46,9 +51,9 @@ export function loadParkKit(name) {
       new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}${name}.glb`),
       fetch(`${base}${name}.json`).then((r) => r.json()),
       loadAO(`${base}${name}_ao.png`),
-      new THREE.TextureLoader().loadAsync(`${base}${name}_nrm.jpg`).then((t) => {
+      KIT_NORMAL_MAPS.has(name) ? new THREE.TextureLoader().loadAsync(`${base}${name}_nrm.jpg`).then((t) => {
         t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
-      }).catch(() => null),
+      }).catch((e) => { console.warn(`park kit ${name}: its normal map did not load (${e?.message ?? e})`); return null; }) : null,
     ]);
     const pieces = {};
     gltf.scene.traverse((o) => {

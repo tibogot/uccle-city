@@ -99,11 +99,23 @@ function publicAreas(feats) {
   const pip = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
   return (x, z) => polys.some((R) => pip(x, z, R[0]) && !R.slice(1).some((h) => pip(x, z, h)));
 }
+// (claude/tourpeds, rule boot-no-404) the names of the tiles that exist (the manifest's built tiles, sent by the page
+// with each request: viewer/tileWorker.js -> setBuiltTiles). paddedGround asked for all 8 neighbours' DTM grids and the
+// street model for every tile its chains cross, also past the edge of the built grid: a tile at the city's rim (the
+// police game's C2 corner) fetched data/tiles/C2/terrain.json, terrain.u16, surfaces.json, markings.json, four 404s per
+// boot, each failing into "no grid" / null; gardenDocNear the 4 neighbours' data/gardens/<T>.json the same way. A
+// missing tile is now null without a request (the same result). null = unknown (the node tools): fetch, as before.
+let BUILT = null;
+export function setBuiltTiles(names) { BUILT = Array.isArray(names) && names.length ? new Set(names) : null; }
+/** false only for a tile the page's manifest does not have (no request for it) */
+export const tileExists = (n) => !BUILT || BUILT.has(n);
+
 /** the tile's garden doc, with the 4 neighbour tiles' pieces (segs, pillars, gates, hedges) within 30 m of its bounds */
 async function gardenDocNear(base, name, b, old = false) {
   const m = /^([A-Z])(\d+)$/.exec(name), R = 30;
   const near = m ? [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => String.fromCharCode(m[1].charCodeAt(0) + dx) + (+m[2] + dz)) : [];
-  const [own, ...nb] = await Promise.all([gardenDoc(base, name, old), ...near.map((n) => gardenDoc(base, n, old))]);
+  // (rule boot-no-404) a neighbour past the built grid has no garden file: not asked (null, as its 404 gave)
+  const [own, ...nb] = await Promise.all([gardenDoc(base, name, old), ...near.map((n) => (tileExists(n) ? gardenDoc(base, n, old) : null))]);
   if (!b) return own;
   const inR = (x, z) => x > b.x0 - R && x < b.x1 + R && z > b.z0 - R && z < b.z1 + R;
   const doc = own ? { ...own, segs: [...(own.segs || [])], pillars: [...(own.pillars || [])], gates: [...(own.gates || [])], hedges: [...(own.hedges || [])] } : { segs: [], pillars: [], gates: [], hedges: [] };
@@ -316,6 +328,7 @@ async function paddedGround(entry, base, hm) {
   const h = hm.h, S = (h.cols - 1) * h.step;
   const grids = (await Promise.all([[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(async ([di, dj]) => {
     const n = String.fromCharCode(L + entry.i + di) + (N + entry.j + dj);
+    if (!tileExists(n)) return null;
     try {
       const [hr, br] = await Promise.all([fetch(new URL(`${n}/terrain.json${v ? "?" + v : ""}`, base)), fetch(new URL(`${n}/terrain.u16${v ? "?" + v : ""}`, base))]);
       if (!hr.ok || !br.ok) return null;
@@ -501,7 +514,7 @@ export async function buildTileData(entry, base) {
   const gardenNear = gardenDoc0 !== null || (entry.sidewalkLevel !== false && entry.retainWalls !== false && surf) ? gardenIndex(gardenDoc0) : null, gateNear = gardenNear ? gardenIndex(gardenDoc0, { gatesOnly: true, span: !entry.gatesOld }) : null;
   // the street model's inputs (claude/street2, viewer/street/inputs.js: the network, the measured inputs of every tile
   // the model of this one reads, cached per worker; ?streetmodel=old: none, the step-1 lines)
-  const streetModel = surf && paint === "v2" && entry.streetModel !== false ? await step("street model inputs", () => streetModelInputs({ base, name: entry.name, bounds, overrides: ov, ver: (entry.files.surfaces || "").split("?")[1] || "" })) : null;
+  const streetModel = surf && paint === "v2" && entry.streetModel !== false ? await step("street model inputs", () => streetModelInputs({ base, name: entry.name, bounds, overrides: ov, ver: (entry.files.surfaces || "").split("?")[1] || "", exists: tileExists })) : null;
   // (claude/sawtooth) the tram tracks' smooth profile: the joint street height fit takes the rails as samples
   const tramProfile = entry.sawtooth !== false && surf ? await step("tram profile", () => fetch(new URL("../transit/tram_profile.json", base)).then((r) => (r.ok ? r.json() : null)).catch(() => null)) : null;
   const rd = await step("roads", () => buildRoadData({ streetModel, roads, surf, markings, hm, bounds, paint, ground: roadGround, noData: pad?.noData, roughLanes: entry.roughLanes !== false, edgeLift: entry.edgeLift !== false, recentre: entry.recentre === true, roadBend: entry.roadBend !== false, roadLines: entry.roadLines !== false, streetInv: entry.streetInv !== false, laneFit: entry.laneFit !== false, bikeMark: entry.bikeMark !== false, weldNearest: entry.groundWeld !== false, clampTop: entry.clampTop !== false, clampH: entry.surfH !== false, kerbLevel: entry.sidewalkLevel !== false, jointFit: entry.sawtooth !== false, tramProfile, gardenNear, gateNear, publicAt: gardenNear ? publicAreas(feats) : null,
