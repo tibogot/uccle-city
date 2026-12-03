@@ -17,6 +17,13 @@ export const VIEWS = [
   // stjob_xmas: boot ?tile=I6&day=340 (dry); stjob_snow: ?tile=I6&day=356 (the snow schedule's cover by day)
   { id: "stjob_xmas", tile: "I6", p: [1078, 22, 538], t: [1190, 7, 548], fov: 50 },
   { id: "stjob_snow", tile: "I6", p: [1078, 22, 538], t: [1190, 7, 548], fov: 50 },
+  // (claude/seasoncovers, rule cover-matches-season) the boot cover's + the play loader's other two stills in the
+  // Christmas season: the July framings (no Christmas decor there: the season reads in the bare trees, the low December
+  // sun and, on the snow days, the white roofs and lawns). _xmas: boot ?tile=<tile>&day=340; _snow: &day=356
+  { id: "observatory_xmas", tile: "H5", p: [520, 85, 245], t: [650, 8, 80], fov: 48 },
+  { id: "observatory_snow", tile: "H5", p: [520, 85, 245], t: [650, 8, 80], fov: 48 },
+  { id: "townhall_xmas", tile: "D3", p: [-1050, 55, -395], t: [-1150, 12, -505], fov: 50 },
+  { id: "townhall_snow", tile: "D3", p: [-1050, 55, -395], t: [-1150, 12, -505], fov: 50 },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

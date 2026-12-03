@@ -23,8 +23,15 @@ machine gives; compare only the pairs taken back to back. All runs local (`tools
   6 Jan) and `stjob_snow` (the snow schedule's 15-26 Dec, or a snowy `?wx=`), chosen by seasonMode + snowSchedule (the
   city's own calendar; `?day=` / `?xmas=` / `?wx=` move it). The falcon game asks for `stjob` (def.still, and main.js's
   `?game=falcon` boot). Shot from VIEWS `stjob_xmas` / `stjob_snow` (`?tile=I6&day=340` / `&day=356`), 259 / 237 KB AVIF,
-  274 / 293 KB JPG. `?cardseason=old`: July always. The boot cover (index.html) stays July: its first image is
-  preloaded in the HTML before any script runs.
+  274 / 293 KB JPG. `?cardseason=old`: July always.
+- **Seasonal boot cover** (claude/seasoncovers, rule cover-matches-season): every still has `_xmas` / `_snow` versions
+  (observatory and town hall: the July framings, `?tile=H5` / `D3` with `&day=340` / `&day=356`). The HTML names no
+  still: a classic inline script in the head (`<script id="coverSeason">`, `coverSeasonOf()`, a mirror of seasonCard.js
+  cardSeason: Brussels date, `?day=` / `?xmas=` / `?season=` / `?wx=` / `?snowsched=old` / `?weather=old`) adds the
+  preload for the season's Saint-Job and sets `window.__cover`; a second one right after the three `<picture>`s gives
+  them their files. The gate (row `gamecard`) runs that very script text in a sandbox against cardSeason. A plain-cover
+  boot (`?quick=1`, `?loader=0`, `?loader=flight`) fetches no still at all (before: all three, ~0.85 MB, unused).
+  `?coverseason=old`: the July cover.
 - **Only CSS moves** (index.html `#loaderUi`): each slide zooms slowly (scale 1 -> 1.05 over 11.5 s) and the three
   cross-fade (9 s each, 2.5 s fades, a 27 s loop); the bottom slide never fades (no dip to the background), each zoom
   resets while its slide is hidden. Compositor animations (checked in the trace: lsZoom / lsMid / lsTop / the bar run

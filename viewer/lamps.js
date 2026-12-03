@@ -237,6 +237,11 @@ export function buildLamps(roads, ground, bounds, { lights: withLights = true, p
 // material when it does. Same rule for any future light (night spots, police beacons): a fixed pool, never add/remove.
 const HEADS = new Map();
 let poolLights = null;
+/** (claude/bikelight) a page without the city's tiles (the bike lab) adds its own lamp heads [{ x, y, z }] (the lantern
+ *  globes' centres) under `key`: the pool below follows them as it follows the tiles' */
+export function addLampHeads(key, heads) { HEADS.set(key, heads.map((h) => new THREE.Vector3(h.x, h.y, h.z))); }
+/** the lantern globe's place for a lamp foot (x, y, z, yaw) with the Blender lamp (1.05 m out, 5.95 m up; buildLamps') */
+export function lampHead(x, y, z, yaw) { return { x: x - Math.sin(yaw) * 1.05, y: y + 5.95, z: z - Math.cos(yaw) * 1.05 }; }
 export function lampLightPool(scene) {
   if (poolLights || /[?&]lamplights=0/.test(location.search)) return () => {};
   poolLights = [];

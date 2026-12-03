@@ -24,7 +24,11 @@ import { ThirdPerson, CollisionWorld, Heightfield, PrismSet } from "../viewer/ch
 import { RiderIK, RIDE, RIDE_KIDA } from "../viewer/kid/riderIK.js";
 import { MOUNT, createMount, stepMount, parkStep, ridden, mountSpot } from "../viewer/kid/kidMount.js";
 import { loadBmx } from "../viewer/kid/bmxModel.js";
-import { buildSpotLook } from "./bikeSpotLook.js";
+import { buildSpotLook, LAB_LIGHT } from "./bikeSpotLook.js";
+// (claude/bikelight) the time of day (viewer/bike/bikeTime.js: the city's presets + sun at an hour on a day)
+import { LAB_TIMES, LAB_DAY, HOUR_RANGE } from "../viewer/bike/bikeTime.js";
+import { SEASON } from "../viewer/seasons/seasonMode.js";
+import { BLOCKER_TAPS, PCF_TAPS } from "../viewer/shadowPCSS.js";
 import { createSkidFx } from "./bikeSpotFx.js";
 import { applyFeel, FEEL } from "../viewer/bike/bikeFeel.js";
 import { mountControls, grindHelpText, onKeyCaps, capOf } from "./bikeControls.js";
@@ -212,7 +216,7 @@ const ui = new Panel({ title: "Bike Lab: the spot", persist: "bikespot", search:
   const fp = ui.addFolder("Spots", { id: "spot-spots", open: true });
   fp.buttons(names.map((n, i) => [i < 10 ? `${(i + 1) % 10} ${n}` : n, () => { place(n); banner(n); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); }, `ride the ${n} (with its speed)`]), 2);
   const fl = ui.addFolder("Look", { id: "spot-look", open: false });
-  fl.add(P, "time", TIMES).name("time of day").onChange((v) => look.setTime(v));
+  if (!LAB_LIGHT.time) fl.add(P, "time", TIMES).name("time of day").onChange((v) => look.setTime(v));
   if (look.grass) fl.add(look.grass.group, "visible").name("grass blades");
   if (look.trees) fl.add(look.trees.group, "visible").name("trees");
   const fk = ui.addFolder("Kid", { id: "spot-kid", open: false });
@@ -221,6 +225,30 @@ const ui = new Panel({ title: "Bike Lab: the spot", persist: "bikespot", search:
   fk.add(O, "bmx", ["blue", "red", "purple"]).name("BMX colourway").onChange((v) => K.bmx?.setColourway(v));
   fk.add(O, "cap", ["fwd", "back"]).name("cap").onChange((v) => K.kid?.setCap(v));
   setTimeout(() => K.kid?.setCap(O.cap), 0);
+}
+// (claude/bikelight, rule lab-time-of-day) THE TIME OF DAY: the city's presets on the city's sun (an hour on a day);
+// the light count never changes (the lamps' pool lights are in the scene from the start, 0 by day)
+if (LAB_LIGHT.time && look.time) {
+  const T = { ...look.time, hourSet: look.time.hour, sun: "" };
+  const hourOf = () => look.lighting.hour;
+  T.hour = hourOf();
+  const go = (patch) => { Object.assign(T, patch); look.setLabTime({ base: T.base, hour: T.hourSet ?? null, day: T.day }); T.hour = hourOf(); ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); };
+  const ft = ui.addFolder("Time of day", { id: "spot-time", open: true });
+  ft.buttons(Object.entries(LAB_TIMES).map(([id, p]) => [p.label, () => { T.preset = id; T.hourSet = p.hour; go({ base: p.base }); banner(p.label); }, `the city's "${p.base}" at ${p.hour ?? "its own hour"}`]), 3);
+  ft.add(T, "hour", HOUR_RANGE[0], HOUR_RANGE[1], 0.05).name("hour (solar)").onChange((v) => { T.hourSet = v; go({}); }).listen();
+  ft.add(T, "day", 1, 365, 1).name("day of the year").onChange(() => go({}));
+  ft.buttons([["summer day (200)", () => go({ day: LAB_DAY })], ["city today", () => go({ day: SEASON.day })]], 2);
+  ft.add(T, "sun").name("sun").listen();
+  setInterval(() => { const d = look.lighting.sunDir; T.sun = `${(Math.asin(Math.max(-1, Math.min(1, d.y))) * 57.2958).toFixed(1)} deg up, day ${T.day}, ${T.base}`; }, 500);
+}
+if (LAB_LIGHT.shadow) {
+  const S = { info: "" };
+  const fs = ui.addFolder("Shadows (fitted to the lab)", { id: "spot-shadow", open: false });
+  fs.add(look.PCSS_STATE, "soft", 0, 3, 0.05).name("penumbra x sun size");
+  fs.add(look.PCSS.uMaxPen, "value", 0.05, 1.5, 0.01).name("widest penumbra (m)");
+  fs.add(look.PCSS.uMinTexels, "value", 0.5, 3, 0.05).name("sharpest (texels)");
+  fs.add(S, "info").name("map").listen();
+  setInterval(() => { const f = look.lighting.fit; if (f) S.info = `${(f.texelX * 100).toFixed(2)} x ${(f.texelY * 100).toFixed(2)} cm texels, ${(Math.min(f.alongGround, 9.99) * 100).toFixed(1)} cm on the ground along the sun; bias ${(f.bias?.depth * 100).toFixed(1)} cm; ${BLOCKER_TAPS} + ${PCF_TAPS} taps`; }, 500);
 }
 const fo = ui.addFolder("Orbit camera (O)", { id: "spot-orbit", open: false });
 fo.add(ORB, "on").name("orbit (O / Esc)").onChange((v) => orbitToggle(v));

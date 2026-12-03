@@ -336,8 +336,25 @@ const BUILD_OFF = typeof location !== "undefined" && /[?&]bikebuild=0(&|$)/.test
 export const SPOT_PROPS = { on: !PROPS_OFF, build: !BUILD_OFF };
 /** the trees that stand in the riding area (trunk colliders); the rest are round it, far from the lines */
 export const NEAR_TREES = [[-8, 16], [12, 15], [-34, 14], [-40, -16], [-14, -16], [26.5, -25], [33, 8], [16, 24], [-30, 32], [-12, 32], [8, -24], [-24, -18]];
+/** (claude/bikelight, rule lab-time-of-day) the lab's street lamps (the city's Brussels lamp, lit at dusk by the city's
+ *  fixed lamp-light pool, viewer/lamps.js lampLightPool): [x, z, the point the arm leans toward]; posts are colliders.
+ *  Round the plaza and the dirt line, off every line (tools/bike/lightTest.mjs: >= 2 m from every obstacle, spot,
+ *  challenge step). ?biketime=old: none */
+const TIME_OLD = typeof location !== "undefined" && /[?&]biketime=old(&|$)/.test(location.search);
+export const SPOT_LAMPS = TIME_OLD ? [] : [[-12.5, -20.5, 2, -3], [9.5, -22.5, 2, -3], [-12.5, 14, 2, -3], [16.5, 14, 2, -3], [20, 9, 24, -4], [-20, -14, -25, -2]]
+  .map(([x, z, tx, tz]) => ({ x, z, yaw: Math.atan2(-(tx - x), -(tz - z)) }));
 
 export const BOUNDS = { x0: -120, x1: 120, z0: -100, z1: 140 };
+/** (claude/bikelight, rule shadow-fit-bounded) the receivers the lab's sun shadow is fitted to (viewer/shadowFit.js):
+ *  the riding area (SPOT.fine), the two rows of lab houses (south to z -46, east to x 52) and the fence; heights from
+ *  the terrain - 0.5 m to + 13 m (the houses' roofs). Outside it the ground takes no sun shadow (lit, faded over the
+ *  box's last 1.5 %). */
+export function labShadowArea() {
+  const A = { x0: -52, x1: 54, z0: -48, z1: 57, y0: Infinity, y1: -Infinity };
+  for (let x = A.x0; x <= A.x1; x += 2) for (let z = A.z0; z <= A.z1; z += 2) { const h = terrainH(x, z); if (h < A.y0) A.y0 = h; if (h > A.y1) A.y1 = h; }
+  A.y0 -= 0.5; A.y1 += 13;
+  return A;
+}
 /** THE TAGGED GRIND EDGES (rule bike-grind-tagged-edges): every lab element with a grindable edge is a line here -
  *  the bench lips (the spot's + the corner's + the shelter's), the ledge, the stair block's handrail, the funbox rail and
  *  the funbox table's two side edges, the corner's flat rail / kinked rail / low wall / kerb run / planters. Nothing
@@ -417,6 +434,7 @@ export function spotColliders(KIND) {
     ...(SPOT_PROPS.on ? [] : CONES.map(([x, z]) => ({ x, z, r: 0.16, kind: KIND.post }))),
     ...BINS.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.post })),
     ...NEAR_TREES.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.tree })),
+    ...SPOT_LAMPS.map(({ x, z }) => ({ x, z, r: 0.2, kind: KIND.post })),
   ];
   // (round 3) the one-way pieces' outward normals, per polygon (0, 0: an ordinary piece): set as col.oneWay on the
   // built set (bikeEnv.js) - withOneWay below

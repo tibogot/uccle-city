@@ -14,6 +14,7 @@
 //             (data/transit/trafmix.json), at its headway for the hour, stopping at its stops (dwell 12-30 s)
 // The shares are the spawned vehicles' (what is on the road); the gate (tools/audit/trafmixGate.mjs) checks them.
 import { Siren, dopplerFactor } from "../policeCar/siren.js";
+import { cityWeekday } from "../seasons/cityWeekday.js";
 
 export const TRAFMIX_OLD = typeof location !== "undefined" && /[?&]trafmix=old(&|$)/.test(location.search);
 export const ROLE = { car: 0, patrol: 1, ambulance: 2, fire: 3, bus: 4, delivery: 5, bin: 6, taxi: 7 };
@@ -73,7 +74,8 @@ export function placeBoost(name, x, z, rank) {
     default: return 1;
   }
 }
-const isWeekday = () => { const d = new Date().getDay(); return d >= 1 && d <= 5; };
+// (claude/seasoncovers, rule tour-pins-date) the day of the week: ?weekday= or the BRUSSELS day (viewer/seasons/cityWeekday.js,
+// shared with the pedestrians); before, the visitor's local day
 const WEEKDAY_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("weekday") : null;
 
 /** The mix the sim spawns from (sim.mix). types: the sim's type list ({ name }); ready(name): the fleet can draw it. */
@@ -82,7 +84,7 @@ export class TrafMix {
     this.types = types; this.ready = ready; this.data = data;
     this.idx = Object.fromEntries(types.map((t, k) => [t.name, k]));
     this.sh = {}; this.w = new Float64Array(types.length); this.hour = -1;
-    this.weekday = WEEKDAY_Q != null ? WEEKDAY_Q === "1" : isWeekday();
+    const W = cityWeekday(); this.weekday = W.weekday; this.dow = W.dow;
     this.busIdx = this.idx.bus ?? -1;
   }
   setData(d) {
@@ -103,7 +105,7 @@ export class TrafMix {
     let k = 0; while (k < B.length - 2 && h >= B[k + 1]) k++;
     const m = r.headway[k];
     if (!m) return 0;
-    if (r.nights) { const d = new Date().getDay(); if (!(d === 6 || d === 0) && WEEKDAY_Q == null) return 0; }     // Noctis: Fri / Sat nights (after 0 h: Sat / Sun)
+    if (r.nights) { const d = this.dow; if (!(d === 6 || d === 0) && WEEKDAY_Q == null) return 0; }     // Noctis: Fri / Sat nights (after 0 h: Sat / Sun)
     return m * 60 * (this.weekday ? 1 : 1.5);
   }
   /** -> { type, role, paint } for a car spawned at (x, z) on a lane of rank `rank` at hour h */
