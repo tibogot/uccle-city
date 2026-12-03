@@ -1877,6 +1877,7 @@ async function main() {
     if (rail) {
       const { loadBridge, placeBridge, warmBridge, deckHeightFn } = await import("./rail/bridgeModel.js");
       const BRIDGES = (await import("./rail/railData.js")).heroBridgeNames(BRIDGES2);
+      window.__bridgeNames = BRIDGES;                    // (the falcon waits for each one's proxy: viewer/falconFlight/proxyWatch.js)
       const { openParallelPipelines } = await import("../vendor/engine/parallelPipelines.js");
       for (const name of BRIDGES) {
         whenNeeded(name === "stjob" || name === "calevoet" ? `rail:${name}` : name).then(() => loadBridge(name)).then(async (b) => {   // boot2: far ones after the cover

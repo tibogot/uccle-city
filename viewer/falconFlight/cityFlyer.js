@@ -37,6 +37,7 @@ import { DIVE, DIVE_OLD } from "./falconStoop.js";
 import { CATCH_OLD } from "./falconStrike.js";
 import { keyState } from "../game/gameKeys.js";
 import { FeatherPuff } from "./featherPuff.js";
+import { proxyWatchGoes, proxyWatchWait } from "./proxyWatch.js";
 import { G } from "./flightModel.js";
 import { STREET } from "../treesStylized.js";
 import { wx } from "../weather/weatherState.js";
@@ -252,7 +253,9 @@ export class CityFlyer {
     const lod = (L) => L[w.landOld ? L.length - 1 : 0];
     const heroes = ["townhall", "observatory", "stpierre", "stalle", "vanbuuren", "wolvendael", "police", "calevoet", "papenkasteel", "augustin", "russian", "rosaire", "sacrecoeur", "saintmarc", "latourdefrein", "heros"];
     const done = new Set();
-    for (let round = 0; round < 120 && done.size < heroes.length + 3; round++) {
+    // (claude/smallfix1, rule falcon-proxy-every-hero: until every landmark here and every bridge main.js loads has its
+    // proxy; the old `heroes.length + 3` stopped with the Verrewinkel bridge, the Wolvendael and the police still loading)
+    for (let round = 0; proxyWatchGoes({ done, heroes, bridges: window.__bridgeNames, round }); round++) {
       for (const h of heroes) {
         const L = window[h]; if (done.has(h) || !L?.levels?.length) continue;
         done.add(h);
@@ -263,7 +266,7 @@ export class CityFlyer {
         done.add(`bridge:${name}`);
         await w.addProxy(`bridge ${name}`, lod(b.pb.levels), { mask: false, under: true }).catch((e) => this.log(`falcon flight: bridge ${name} proxy ${e.message}`));
       }
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, proxyWatchWait(round)));
     }
   }
 
