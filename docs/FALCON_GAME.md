@@ -156,6 +156,32 @@ Rules `docs/rules/falcon-eat-feed.md` and `docs/rules/falcon-cleanup.md`; gate r
   and wrappers lie round the real bins (`data/furniture`) near Saint-Job, one instanced draw. In the Christmas season a
   sausage lies at a market chalet of the Place Saint-Job: food, for the falcon or the eyases.
 
+## The alpha (claude/alpha, 2026-12-03)
+
+Rule `docs/rules/falcon-alpha.md`; gate row `falconalpha`; switch `?alpha=` (none: a start-menu option "Alpha: lead 6
+young falcons", OFF by default; `1` on; `0` no option, nothing built).
+
+- **Who** (`falconGame/alphaFlock.js` pure state, `falconGame/alphaView.js` the birds): `ALPHA.n` = 6 young, copies of
+  the player's v2 falcon (`GymBird.copy`: geometry, clips and far LOD shared) in the juvenile plumage (one material set
+  for all six). Built and warmed under the play loader; they join after the nest intro, out of sight behind the camera.
+- **Fly**: a loose wedge abreast and a little behind the tiercel (side 2.6 + 1.6 k m, scaled 0.8-1.15 with the speed),
+  each slot wandering; separation 3.4 m (hard below 1.8 m), 3.8 m from the leader; narrowed to a file between blocks,
+  lifted over roofs, probes ahead, never inside a solid (slide / climb). The stoop is replayed 0.2-0.8 s late. While
+  they fly the chase camera sits 1.8x further back (`ALPHA.zoom`; the wheel still zooms): 3-6 of the 6 in view at
+  cruise (at 1.0 only 0-2: they flank the tiercel at the camera's own distance).
+- **Land**: when the tiercel perches each young takes a free perch of the falcon's own pool (`cityGymWorld.js` ledges,
+  `perchOK` = a drawn top) within 24 m, never the eyrie's ledge; else a level drawn spot round the leader; else it
+  circles. Browser: on a Saint-Job roof all six on ridges / chimney pots 2-6 m away, 2.4 s after the tiercel.
+- **Take-off**: each 0.15-1.2 s after the tiercel (Space). Lost (> 170 m, or unseen > 90 m for 3 s): put back behind
+  the camera. They never hunt or take items; through a strike they drop back and keep 14 m from its point.
+- **Cost** (2026-12-03, preflight RED: 0.9 GB free RAM, Chrome 7.9 GB, GPU 41 % busy + power cap: on / off
+  alternated in one page, `debug/gpuAB.js alternate`): per young near 7,268 / far 2,276 triangles, 3 / 2 draws (18
+  draws, 43.6 k triangles for six near); GPU perched, all six near on screen: +0.33 ms (6 rounds, 0.14-0.46); in
+  flight over the city +0.0 ms median of 12 rounds (mean -0.13, the noise -2.4..+0.5); CPU (the flock step + the
+  posing, `__alpha.alphaCpu`): 0.18 ms perched, 0.3-0.5 ms flying; node: ~5.6 us a step, 20-35 B a frame.
+- Known: beyond the city's edge (no tiles) the game lets the tiercel land on the bare plane; the young then take
+  level spots 3 m round it (drawn ground, but a ring).
+
 ## The catch (`viewer/falconGame/hunt.js`, on top of `falconFlight/falconGame.js`)
 
 - **Prey**: a single prey source for the strike, `PreyMux`. Indices 0-255 are the pigeons of the nearest drawn square
@@ -264,6 +290,7 @@ The feel (assist strength, slow-motion length, flash) still needs tuning by a hu
 | `viewer/birds/skyFlocks.js` | the dead flag: steer does not respawn at epoch + 0.5; move integrates live and dead birds but lists only live ones; `killNode` + `kill(i)`. All marked "FALCON GAME". **For the motion-vector work (claude/motionvec)**: a dead bird is still integrated (its previous position stays valid), it is just never listed |
 | `viewer/falconFlight/cityFlyer.js` | 1 condition: `ambient()` does not pick the hunted flock while `this.preySource` is set (the game's mux) |
 | `viewer/falconFlight/flightModel.js` | 2 collision fixes (marked "falcon game round 1"). (a) The wall's real normal is used only if it opposes the velocity; else the bird stayed PINNED at the last free point at 10+ m/s, seen squeezed between the setts and a low crown on the Place. (b) A bird already moving out of a wall contact (a roof rim it sits a few cm inside) is set on top of the solid; before, it ping-ponged in place forever. `tools/falconFlightTest.mjs` is unchanged |
+| `viewer/falconGym/gymBird.js` | (claude/alpha) `create("v2")` keeps its recipe (`b.recipe`: the loaded source, the clips, the far LOD); `copy(span, mats)` makes another bird from it (own skeleton / mixer, materials swapped by name), for the alpha's young |
 
 ## Weak spots / next
 

@@ -24,6 +24,9 @@ import { startRings, stopRings, ringsActive } from "./ringsGame.js";
 import { EAT_OLD, feathered } from "../falconFlight/falconEat.js";
 import { CLEANUP_OFF, ROUND } from "./falconItems.js";
 import { FalconLitter } from "./litter.js";
+// (claude/alpha, rule falcon-alpha) THE ALPHA: the young falcons that follow the player (a start-menu option, ?alpha=0 none)
+import { AlphaFlock, ALPHA, ALPHA_OFF, ALPHA_FORCE, makeLeader, leaderFrom } from "./alphaFlock.js";
+import { AlphaView } from "./alphaView.js";
 
 const DEG = Math.PI / 180;
 const S = {
@@ -145,7 +148,9 @@ export const FALCON_GAME = {
     { id: "rings-stoop", label: "Rings: the stoop", desc: "dive through the rings off the Observatory" },
     // (claude/falconB3, rule falcon-cleanup) the clean-up run: litter into the bins from the air, timed rounds
     ...(CLEANUP_OFF ? [] : [{ id: "cleanup", label: "Clean-up run", desc: "grab the litter round the Place, drop it in the bins from the air" }])],
-  options: [{ id: "assist", label: "Aim assist in the strike", default: true }, { id: "avoid", label: "Flight assist: steer clear of roofs, trees and the ground", default: true }],   // (no sound tick: the speaker button is the one switch, docs/SOUND_CITY.md)
+  options: [{ id: "assist", label: "Aim assist in the strike", default: true }, { id: "avoid", label: "Flight assist: steer clear of roofs, trees and the ground", default: true },
+    // (claude/alpha, rule falcon-alpha) the alpha flock: off unless chosen here (or ?alpha=1); ?alpha=0: no option at all
+    ...(ALPHA_OFF ? [] : [{ id: "alpha", label: `Alpha: lead ${ALPHA.n} young falcons (they follow you and land with you)`, default: false }])],   // (no sound tick: the speaker button is the one switch, docs/SOUND_CITY.md)
   idleText: { "rings-spires": "Fly through the rings, the gold one is next. R: start again.", "rings-avenue": "Fly through the rings, the gold one is next. R: start again.", "rings-stoop": "Fly through the rings, the gold one is next. R: start again.", missions: "Rest on a perch or circle the tower: the falcon will call.", cleanup: "Grab the litter (F), drop it over a bin (G): the higher, the more points.", free: "Free flight. Hunt anytime: pigeons on the squares, starlings and parakeets over the parks." },
   keys: { default: CTL_OLD ? "<kbd>W S A D</kbd> fly · <kbd>Space</kbd> flap · <kbd>Shift</kbd> stoop · <kbd>F</kbd> talons · <kbd>E</kbd> land · <kbd>V</kbd> camera · click: mouse aim · <kbd>Esc</kbd> pause"
     : FUN_OLD ? "click + mouse or <kbd>A D</kbd> steer · <kbd>W S</kbd> down / up · <kbd>Space</kbd> climb · <kbd>Shift</kbd> stoop · <kbd>E</kbd> land · <kbd>F</kbd> talons · <kbd>V</kbd> camera · <kbd>Esc</kbd> pause"
@@ -219,6 +224,9 @@ export const FALCON_GAME = {
         return S.perch0.call(this);
       };
       S.hunt.show(true);
+      // (claude/alpha) the young: built once from the player's v2 bird, warmed here under the play loader; they join the
+      // tiercel after the nest intro (alphaFrame)
+      if (!ALPHA_OFF && (options.alpha || ALPHA_FORCE)) await alphaStart(host, fl);
       // the per-frame part: the hunt layer + the mobbers
       S.lastT = performance.now();
       S.frameFn = () => {
@@ -238,6 +246,7 @@ export const FALCON_GAME = {
         }
         S.hunt.frame(dt);
         const g = fl.game;
+        if (S.alphaOn) alphaFrame(host, fl, dt);
         if (S.litter?.g) S.litter.frame(dt);
         // (falcon fun, round 2) the two nearest squares with pigeons on the minimap / the full map (the flock glyph)
         if (g.fun && (S.flockT = (S.flockT || 0) + dt) >= 1) { S.flockT = 0; flockMarkers(kit, fl); }
@@ -297,6 +306,7 @@ export const FALCON_GAME = {
     kit.markers?.set("flock0", null); kit.markers?.set("flock1", null); S.flockKey = "";
     const i = kit.host.updaters.indexOf(S.frameFn); if (i >= 0) kit.host.updaters.splice(i, 1); S.frameFn = null;
     S.mobbers?.stop();
+    alphaStop();
     if (S.hunt) { S.hunt.show(false); S.hunt.hunger = null; }
     // (falconB3) the litter off, the energy off, the meal's hooks out
     if (S.litter?.g) S.litter.detach();
@@ -405,5 +415,48 @@ function mealHooks(fl, on) {
     const base = Object.getPrototypeOf(fam).updateChick;
     if (base) fam.updateChick = function (c, dt, near) { const M = S.game()?.meal; return base.call(this, c, dt, near || (M?.on && M.how === "feed" && S.beg ? S.beg : near)); };
   }
+}
+/** (claude/alpha, rule falcon-alpha) the young: the view built once from the player's v2 (its juvenile plumage, one
+ *  material set), its pipelines warmed (the near and the far meshes shown 1 km under the camera for a few frames), the
+ *  flock over the game's perch world (CityGymWorld: the same drawn perches the player lands on) */
+async function alphaStart(host, fl) {
+  try {
+    if (!S.alphaView) {
+      const t0 = performance.now();
+      const V = new AlphaView(host.scene).build(fl.bird, ALPHA.n);
+      V.showAll(true);
+      try { await warm(V.birds.map((b) => b.root), host.camera, 6); } catch (e) { host.log(`alpha warm: ${e.message}`); }
+      V.showAll(false);
+      S.alphaView = V;
+      host.log(`alpha: ${ALPHA.n} young falcons (v2p juvenile, near ${V.tris.near} / far ${V.tris.far} triangles each) built + warmed in ${(performance.now() - t0).toFixed(0)} ms`);
+    }
+    S.alpha = new AlphaFlock(fl.game.lw, { n: ALPHA.n, seed: 7 });
+    S.alphaL = makeLeader();
+    S.alphaOn = true; S.alphaCpu = 0;
+    window.__alpha = S;                                 // (the debug handle for the browser checks)
+  } catch (e) { host.log(`alpha: ${e.message}`); S.alphaOn = false; }
+}
+/** a frame of the young: the leader read from the game, the flock stepped (the game's time: the strike's slow motion too),
+ *  the birds posed. They join after the nest intro (respawned out of sight behind the camera) */
+function alphaFrame(host, fl, dt) {
+  const t0 = performance.now(), g = fl.game, F = S.alpha, V = S.alphaView;
+  if (!F || !V) return;
+  const L = leaderFrom(g, host.camera, S.alphaL);
+  if (!F.active) {
+    if (fl.intro || window.__playLoader?.active) return;
+    F.start(L); V.setVisible(true);
+    // (the chase camera a little further back, the young in view beside the tiercel; the wheel still zooms)
+    if (fl.input && Math.abs(fl.input.zoom - 1) < 1e-6) fl.input.zoom = ALPHA.zoom;
+  }
+  const gdt = dt * g.timeScale * (g.fun?.slowK ?? 1);
+  F.step(gdt, L);
+  V.update(gdt, F, host.camera, fl.dom?.clientHeight || innerHeight);
+  S.alphaCpu = S.alphaCpu * 0.95 + (performance.now() - t0) * 0.05;
+}
+function alphaStop() {
+  if (!S.alphaOn) return;
+  S.alphaOn = false;
+  S.alpha?.stop();
+  S.alphaView?.setVisible(false);
 }
 export { S as FALCON_STATE };
