@@ -10,7 +10,9 @@
 //            (round 3) stone cornices, brick chimneys with stone caps, zinc dormers (viewer/bike/bikeSpotMeshes.js houseDetails)
 // Plus the city's grass blades on the grass and its stylised trees round the spot.
 import * as THREE from "three/webgpu";
-import { positionWorld, mx_noise_float, vec2, vec3, vec4, float, mix, smoothstep, fract, floor, abs, min, max, hash, color, normalWorld, attribute, texture, step, clamp, select, transformNormalToView, cameraPosition, length } from "three/tsl";
+import { positionWorld, mx_noise_float, vec2, vec3, vec4, float, mix, smoothstep, fract, floor, abs, min, max, hash, color, normalWorld, attribute, texture, step, clamp, select, transformNormalToView, cameraPosition, length, sin, sqrt, fwidth, normalize, uniform } from "three/tsl";
+import { puddleField, PUDDLE, PUDDLE_STATE } from "../viewer/bike/bikePuddles.js";
+import { puddleLook } from "../viewer/weather/surfaceWeather.js";
 import { Lighting } from "../viewer/lighting.js";
 import { createPipeline } from "../viewer/post.js";
 import { loadGroundTextures } from "../viewer/materials/groundTex.js";
@@ -85,12 +87,44 @@ function groundMat(G) {
   col = mix(col, conc.a.rgb.mul(1.05), wC); nrm = mix(nrm, conc.n, wC);
   // a dark line of dirt along the asphalt's edge (where the grass meets it) - soft, no stripe
   col = col.mul(one.sub(kA.mul(one.sub(kA)).mul(0.6)));
+  let rough = nrm.b.mul(0.35).add(0.62), metal = float(0), nV = bentNormal(nrm, 0.9), ao = nrm.a.mul(0.6).add(0.4);
+  // (claude/bikepuddles, rule bike-puddles) THE PUDDLES: the field of viewer/bike/bikePuddles.js (the physics' and the
+  // fx' lookup is the same field) under the water level uPuddleLevel, the edge anti-aliased by the field's footprint
+  // (the city's fwidth idea: soft, never a stair-step); the city's puddle look (surfaceWeather.js puddleLook: darker,
+  // a mirror roughness, metalness for the SSR / the sky) + a damp rim; the mud puddles on the dirt line turbid brown;
+  // the water's surface flat (the ground's normal map gone under it), no AO on the water
+  if (PUDDLE_STATE.on) {
+    const f = puddleField(P.x, P.z, TSL_KIT), lo = min(f.lowC, f.lowM).toVar(), L = uPuddleLevel;
+    // (+ a few cm of the ground's own texture: the water's edge follows the grain, not only the smooth field)
+    const lum = col.r.mul(0.3).add(col.g.mul(0.59)).add(col.b.mul(0.11));
+    const low = lo.add(lum.sub(0.25).mul(0.1)).toVar();
+    const e = fwidth(low).add(PUDDLE.edge);
+    const on = L.greaterThan(0.001).select(1, 0);
+    const water = smoothstep(L.add(e), L.sub(e), low).mul(on).toVar();
+    const rim = smoothstep(L.add(PUDDLE.rim), L, low).mul(L.mul(4).min(1)).mul(on);
+    const mudS = smoothstep(-0.05, 0.05, f.lowC.sub(f.lowM)).toVar(), mud = mudS.mul(water);
+    const pl = puddleLook(col, rough, metal, water, rim);
+    // mud water: turbid - the suspended clay's milky brown (lighter than the wet dirt under clear water), a softer, weaker
+    // mirror (less SSR: the sky's blue no longer wins over the brown)
+    col = mix(pl.col, MUD_WATER, mud.mul(0.85)); rough = mix(pl.rough, float(0.3), mud); metal = mix(pl.metal, float(0.06), mud);
+    nV = normalize(mix(nV, transformNormalToView(vec3(0, 1, 0)), water));
+    // (mud: the clay in suspension hides the sky - the specular occlusion of the AO holds the reflection back, the sun's
+    // diffuse on the brown water stays)
+    // (over the whole soft edge too - x 3: no bright ring where the edge's roughness is already low)
+    ao = mix(mix(ao, one, water), float(0.5), mudS.mul(water.mul(3).min(1)));
+  }
   m.colorNode = col;
-  m.normalNode = bentNormal(nrm, 0.9);
-  m.roughnessNode = nrm.b.mul(0.35).add(0.62);
-  m.aoNode = nrm.a.mul(0.6).add(0.4);
+  m.normalNode = nV;
+  m.roughnessNode = rough;
+  m.metalnessNode = metal;
+  m.aoNode = ao;
   return m;
 }
+/** (claude/bikepuddles) the water level the shader reads (0 dry .. 1 full): debug/bikeSpot.js syncs it from PUDDLE_STATE */
+export const uPuddleLevel = uniform(PUDDLE_STATE.level);
+const MUD_WATER = vec3(0.34, 0.215, 0.105);
+/** the TSL ops for bikePuddles.puddleField (the same field as the physics') */
+const TSL_KIT = { add: (a, b) => float(a).add(b), sub: (a, b) => float(a).sub(b), mul: (a, b) => float(a).mul(b), sin: (a) => sin(a), sqrt: (a) => sqrt(a), min: (a, b) => min(a, b) };
 
 /** wooden ramps: aux = (s along the run, across, 0, 1) */
 function woodMat() {

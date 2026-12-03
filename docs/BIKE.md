@@ -793,3 +793,35 @@ Owner 2026-12-02: finish the bike lab before the bike goes into the city - BMX t
 - **Keys**: Enter / Backspace (one-shot lab keys, free in every riding state, the same place on AZERTY and QWERTY),
   the controls menu's "Props & ramps" group. Known: a corner of a tumbling piece can overlap a box's side by ~1 cm at
   its edge for a frame (the point contacts; measured sideways in the gate).
+
+### Round 9: puddles (2026-12-03, claude/bikepuddles, rule bike-puddles, gate row `bikepuddles`)
+Owner: "puddles in the bike lab since there will be puddles in the city... of course it should be very optimized".
+- **One field** (viewer/bike/bikePuddles.js, pure JS): 9 puddles where water sits - the funbox's foot, against the
+  quarter pipe's toe plate, a plaza dip (by the stair block's side wall), the kicker's run-out, the gutter beside the
+  kerb run; MUD in the dirt line's troughs (between two pump-track rollers, a whoops trough), at the table's landing
+  foot, on the worn path. Each an ellipse broken by a shared four-sine wobble, under a water level 0..1 (the city's
+  low-spot-under-a-level mask); `puddleField(x, z, K)` is written once for any arithmetic: TSL in the shader, numbers
+  in the test; `puddleAt` is its flat twin for the physics and the fx (equal on 129 000 points, float32 within 6e-5).
+- **The look is the city's** (viewer/weather/surfaceWeather.js now exports `puddleLook` / `PUDDLE_LOOK`; weatherize()
+  uses them; cityWeatherize.js already has the same five numbers, the gate checks they stay equal - the city's shaders
+  are untouched): darker ground under the water, a damp rim, mirror roughness, metalness for the SSR + the sky's
+  environment (the existing pipeline: no reflection pass, no render target). The lab adds a flat water normal, no AO
+  on the water, the edge AA by the field's fwidth + a few cm of the ground texture's grain (soft, no stair-step). Mud
+  water: a turbid tan over the dirt, rougher, little SSR and the AO's specular occlusion (else the sky's blue won).
+  0 extra draw calls (137 / 101 at the same views on and off); GPU frame 3.7 vs 3.9 ms (noise) at a puddle view.
+- **Grip**: the ground query takes an optional `wet` (bikePhysics groundQuery 4th argument); in the water
+  mu x (1 - BIKE.wetGrip), wetGrip 0.2 (panel: brakes). A hard brake through the kicker run-out puddle stops 2 %
+  further (the front brake is rarely grip-limited; the locked rear's slide takes the loss); skids / drifts in the water
+  slide wider. Deterministic; dry on solids and on a built ramp.
+- **Splash** (debug/bikeSpotFx.js, the dust pool, now 160): drops from each wheel in the water - the rear a rooster
+  tail, the front a side spray, a sheet as the front wheel enters - ~80 a second per wheel at 4 m/s, x speed / 4;
+  ballistic, gone at the surface; brown from a mud puddle. None outside the water (gate: 0).
+- **Wet tracks** (the skid ribbon's ring, one pen per wheel): out of the water each tyre carries it, fading over
+  ~2.6 m of run (gone by ~7 m); a near-black strip (muddy brown after mud), opacity = the tyre's water, dried in the
+  shader 6 -> 24 s. Not on grass. Lit glossy tracks were tried: at the golden sun a 5 cm track glowed as a golden
+  line, so the tracks stay unlit (the rubber marks exactly as before).
+- **Panel** (Ride): "puddles: water level (0 dry)" - the shader, the grip and the fx follow it; "splash + wet tracks".
+  ?bikepuddles=0: none (no shader node, no grip change, no fx).
+- **Season**: the lab has no ?day= season; the city never freezes puddles (weatherState: below 0 C they only stop
+  filling), so nothing to match. Known: the plaza dip, seen from above (> ~40 deg), reads as a dark patch - the city's
+  look (dark albedo x metalness); left as the city has it.

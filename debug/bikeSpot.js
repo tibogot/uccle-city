@@ -9,7 +9,10 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Panel } from "../viewer/panelUI.js";
 import { DT, BIKE, BIKE_RANGES, BIKE_PARK, BIKE_PARK_RANGES, BIKE_FLOW, BIKE_FLOW_RANGES, BIKE_GRIND, BIKE_GRIND_RANGES, GRIND_KINDS, SURFACES, createBikeState, advanceBike, bikePose, bikeSpeed, getUp } from "../viewer/bike/bikePhysics.js";
 import { createBikeEnv } from "../viewer/bike/bikeEnv.js";
-import { SPOT_SPOTS, spotDustKind, spotHeight, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay, spotSurface } from "../viewer/bike/bikeSpot.js";
+import { SPOT_SPOTS, spotDustKind, spotHeight, spotGround, spotHeightRamped, spotEdges, spotEdgeLines, spotColliders, withOneWay, spotSurface, spotPuddleAt, spotWetP } from "../viewer/bike/bikeSpot.js";
+// (claude/bikepuddles, rule bike-puddles) the puddles: one field for the shader, the grip and the fx
+import { PUDDLE_STATE } from "../viewer/bike/bikePuddles.js";
+import { uPuddleLevel } from "./bikeSpotLook.js";
 import { EDGE_NAMES } from "../viewer/bike/bikeEdges.js";
 import { soundGate } from "../viewer/audio/soundGate.js";
 import { BikeSound, SOUND, SOUND_RANGES } from "../viewer/bike/bikeAudio.js";
@@ -68,7 +71,7 @@ const COL = withOneWay(buildColliders(CL.polys, CL.circles, CL.bounds), CL);
 // bike's ground, the kid's, the camera's, the skid marks'; ?bikeprops=0&bikebuild=0: the spot's alone, as before)
 const PROPS_ON = BIKE_PROPS.on || BIKE_PROPS.build;
 let envRef = null;
-const LAB = PROPS_ON ? createLabProps({ base: spotHeightRamped, surface: spotSurface, sets: () => [COL], solidAt: (x, y, z) => envRef.solidAt(x, y, z) }) : null;
+const LAB = PROPS_ON ? createLabProps({ base: spotHeightRamped, surface: spotSurface, sets: () => [COL], solidAt: (x, y, z) => envRef.solidAt(x, y, z), wet: PUDDLE_STATE.on ? spotWetP : null }) : null;
 const W = { height: LAB ? LAB.height : spotHeightRamped, ground: LAB ? LAB.ground : spotGround, edges: spotEdges, spots: SPOT_SPOTS };
 // the edge layer drawn (debug, off by default, depth tested: never through the kid)
 const EDGE_COL = [0x9a9a9a, 0xff9a2e, 0xc77a3a, 0xffb347, 0x4fb3ff, 0x5ad16a];
@@ -90,7 +93,9 @@ const edgeLines = (() => {
 // (claude/bikepolish) the marks laid on the DRAWN surface (the stairs' treads, not the wheels' ramp over them); the dust by the ground's paint
 // (claude/bikeprops: on a built ramp the marks follow its boards; no dust off wood)
 const drawnH = LAB ? (x, z) => { const t = LAB.builtTop(x, z), h = spotHeight(x, z); return t > h ? t : h; } : spotHeight;
-const skidFx = createSkidFx(scene, drawnH, { dustKind: LAB ? (x, z) => (LAB.builtTop(x, z) > spotHeight(x, z) ? 0 : spotDustKind(x, z)) : spotDustKind });
+// (claude/bikepuddles) the splash / wet tracks read the same water as the shader and the grip (dry on a built ramp)
+const wetAt = LAB ? (x, z, out) => (LAB.builtTop(x, z) > spotHeight(x, z) ? ((out.water = 0), (out.mud = 0), out) : spotPuddleAt(x, z, out)) : spotPuddleAt;
+const skidFx = createSkidFx(scene, drawnH, { dustKind: LAB ? (x, z) => (LAB.builtTop(x, z) > spotHeight(x, z) ? 0 : spotDustKind(x, z)) : spotDustKind, wet: PUDDLE_STATE.on ? wetAt : null });
 const grindFx = createGrindFx(scene);
 const env = createBikeEnv({ sets: () => [COL], ground: W.ground, edges: W.edges, wallrides: null });
 envRef = env;
@@ -227,6 +232,11 @@ fr.add(P, "feel", ["new", "old"]).name("feel (new: high hop, drift)").onChange((
 fr.add(P, "fx").name("skid marks + dust").onChange((v) => { skidFx.S.on = v; if (!v) skidFx.clear(); });
 fr.add(skidFx.S, "dust").name("dust (?bikedust=0)");
 fr.add(skidFx.S, "skids").name("skid marks (?skids=0)").onChange((v) => { if (!v) skidFx.clear(); });
+// (claude/bikepuddles) the water level: 1 after the rain, 0 dried up (the shader, the grip and the splash follow it)
+if (PUDDLE_STATE.on) {
+  fr.add(PUDDLE_STATE, "level", 0, 1, 0.01).name("puddles: water level (0 dry)").onChange((v) => { uPuddleLevel.value = v; });
+  fr.add(skidFx.S, "puddles").name("splash + wet tracks");
+}
 fr.add(P, "pause").name("pause (P)");
 fr.add(P, "slow", 0.05, 1, 0.05).name("time scale");
 edgeLines.visible = P.edges;
@@ -307,7 +317,7 @@ tele.innerHTML = `<div class="big" id="tv">0<small> km/h</small></div>
 <div class="col"><span><span class="k">lean</span> <b id="tl">0</b>° <span class="k">pitch</span> <b id="tp">0</b>°</span><span><span class="k">grade</span> <b id="tg">0</b> % <span class="k">fps</span> <b id="tfps">0</b></span></div>
 <div class="col"><span id="tst"></span><span id="tland" class="k"></span></div>`;
 const $ = (id) => document.getElementById(id);
-window.__bike = { get lab() { return LAB; }, get propsDraw() { return propsDraw; }, get builder() { return builder; }, fx: skidFx, grindFx, menu, BIKE_GRIND, TRICKS, trickHud, CH, placeAt, applyFeel, get state() { return s; }, renderer, camera, orbit,
+window.__bike = { puddles: PUDDLE_STATE, uPuddleLevel, get lab() { return LAB; }, get propsDraw() { return propsDraw; }, get builder() { return builder; }, fx: skidFx, grindFx, menu, BIKE_GRIND, TRICKS, trickHud, CH, placeAt, applyFeel, get state() { return s; }, renderer, camera, orbit,
   /** a fixed look (orbit on, the bike paused): view([x, y, z], [tx, ty, tz]) */
   view(p, t) { if (!ORB.on) orbitToggle(true); ORB.fixed = true; camera.position.set(...p); orbit.target.set(...t); orbit.update(); }, ORB, orbitToggle, orbitPreset, look, BIKE, env, chase, place, P, K, mount, SPOT_SPOTS };
 
@@ -371,6 +381,7 @@ renderer.setAnimationLoop(() => {
   keys.apply(now);
   if (s.lastLanding && s.lastLanding.t !== landT) { landT = s.lastLanding.t; if (s.lastLanding.band === "sketchy") banner(`sketchy landing (${s.lastLanding.why})`); }
   snd.update(s, BIKE);
+  uPuddleLevel.value = PUDDLE_STATE.level;          // (the panel / a persisted slider: the shader follows the physics' level)
   if (!P.pause) { skidFx.update(s, fdt); grindFx.update(s, fdt); }
   grindHud(dt);
   trickHud.update(s, dt); CH.update(fdt);

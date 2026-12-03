@@ -36,6 +36,20 @@ export const wxLook = {
   uRipple: uniform(1.0),
 };
 
+/**
+ * THE PUDDLE LOOK (claude/bikepuddles: shared with the bike lab, debug/bikeSpotLook.js, so the lab's puddles are the
+ * city's): inside the water the ground's albedo x dark (the pores and the film under it), a mirror roughness, metalness
+ * so the city's SSR (viewer/post.js reads it) and the sky's environment reflect; round it a damp rim, darker and
+ * smoother. cityWeatherize.js (the city's gated layer) uses the same numbers (gate row `bikepuddles` reads them there).
+ */
+export const PUDDLE_LOOK = { rimDark: 0.25, rimRough: 0.6, dark: 0.42, metal: 0.55, rough: 0.025 };
+/** (col, rough, metal) under a puddle mask `puddle` and its rim `rim` (nodes) -> { col, rough, metal } */
+export function puddleLook(col, rough, metal, puddle, rim) {
+  const L = PUDDLE_LOOK;
+  const c1 = col.mul(float(1).sub(rim.mul(L.rimDark))), r1 = mix(rough, rough.mul(L.rimRough), rim);
+  return { col: mix(c1, c1.mul(L.dark), puddle), rough: mix(r1, float(L.rough), puddle), metal: mix(metal, float(L.metal), puddle) };
+}
+
 /** world-space direction -> view space */
 const toView = (n) => normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 
@@ -178,11 +192,7 @@ export function weatherize(m, o = {}) {
     puddle = smoothstep(level.add(e), level.sub(e), low).mul(horiz).mul(exposed).mul(wx.uPuddle.greaterThan(0.001).select(1, 0)).toVar();
     // rim: damp darker band round each puddle
     const rim = smoothstep(level.add(0.07), level, low).mul(horiz).mul(exposed).mul(wx.uPuddle.mul(4).min(1));
-    col = col.mul(float(1).sub(rim.mul(0.25)));
-    rough = mix(rough, rough.mul(0.6), rim);
-    col = mix(col, col.mul(0.42), puddle);
-    rough = mix(rough, float(0.025), puddle);
-    metal = mix(metal, float(0.55), puddle);
+    ({ col, rough, metal } = puddleLook(col, rough, metal, puddle, rim));      // (PUDDLE_LOOK: the bike lab's too)
     // ripple normals FILTERED for the reflection (polish 2026-11-11): the SSR pass traces at half resolution, so a
     // ripple slope that changes a lot between neighbouring pixels sends neighbouring rays to unrelated hits and the
     // near puddles blink under a sub-pixel move. dv = slope change per pixel (its screen footprint): where it is large
