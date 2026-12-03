@@ -6,6 +6,13 @@
 // day 15-26 Dec, 2026-11-27).
 //   node --import ./tools/road_audit/register.mjs tools/audit/wxRoadEdgeCheck.mjs [--quiet] [--old] [--tiles I6,E4]
 //   --old: evaluate the old formula (aLateral): the row must FAIL (the mutation test)
+// (claude/xmasfix, rule vote-whole-surface) THE SEAMS: a sett street's junction box cut by the tile grid voted pavers on
+// one side (Chaussee d'Alsemberg x Rue Xavier De Bue, streetsurface/11433, cut at z -500: E3 setts, E4 pavers), so a
+// triangle of pavers lay in the sett street; pavers are salted (saltMask 1) and the setts are not (0.15): a sharp bare
+// triangle in the white road on the snow days (2026-11-28). Checks: every carriageway surface the grid cuts votes ONE
+// code in all its tiles (the worker's vote with data/roads/streetVote.json bySurface); the table is what
+// tools/build_street_vote.mjs writes from the tiles as they are; 11433 is drawn as setts in E3 and E4 (the worker's build
+// through the gate tile cache: its asphalt triangles' aSurf); --old (?xmasfix=old) must fail them
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,5 +49,46 @@ for (const T of TILES) {
   out(laneLines > 0 && midBand === 0, `${T}: no snow / slush band on the ${laneLines} mid-carriageway lane-line vertices (|aLateral| > 0.85, |drain| < 0.6): ${midBand} in the band${useLat ? " (OLD formula)" : ""}`);
   out(gutters > 0 && gutterBand / gutters > 0.95, `${T}: the band is in the gutter: ${gutterBand} / ${gutters} vertices with |drain| > 0.95 get edge > 0.8`);
 }
+// ---- the seams (rule vote-whole-surface)
+{
+  const { wholeSurfaceVotes } = await import("../surfaceWhole.mjs");
+  const city = JSON.parse(fs.readFileSync(path.join(ROOT, "data/roads/streetVote.json"), "utf8"));
+  const fresh = wholeSurfaceVotes({ exact: city.exact, loose: city.loose });
+  const same = JSON.stringify(Object.entries(fresh.bySurface).sort()) === JSON.stringify(Object.entries(city.bySurface ?? {}).sort());
+  out(same, `seams: data/roads/streetVote.json bySurface is current (${Object.keys(city.bySurface ?? {}).length} surfaces; tools/build_street_vote.mjs from the tiles: ${Object.keys(fresh.bySurface).length})`);
+  const W = wholeSurfaceVotes(city, ROOT, { whole: !OLD });
+  const apart = [...W.per].filter(([, a]) => a.length > 1 && new Set(a.map((p) => p.vote)).size > 1);
+  out(apart.length === 0, `seams: the ${W.cut} named carriageway surfaces the tile grid cuts vote one code in all their tiles: ${apart.length} apart${apart.length ? ` (${apart.slice(0, 4).map(([id, a]) => `${id.split("/").pop()} ${a.map((p) => p.tile + ":" + p.vote).join(" ")}`).join("; ")})` : ""}${OLD ? " (OLD: each piece alone)" : ""}`);
+  // self-test: without the table the pieces DO vote apart (the check sees the class)
+  const raw = wholeSurfaceVotes(city, ROOT, { whole: false });
+  out(raw.split.length > 0 && raw.split.some((x) => x.id.endsWith("/11433")), `seams self-test: each piece alone, ${raw.split.length} cut surfaces vote apart (11433 among them)`);
+  // drawn: the worker's asphalt in E3 and E4, the 11433 pieces' triangles (aPiece phase = its id's hash) as setts
+  globalThis.location ??= { search: "" };
+  const { readFile } = await import("node:fs/promises");
+  const { pathToFileURL, fileURLToPath: f2p } = await import("node:url");
+  const nodeFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { const url = new URL(String(u)); if (url.protocol !== "file:") return nodeFetch(u, o);
+    try { return new Response(await readFile(f2p(new URL(url.pathname, "file:///"))), { status: 200 }); } catch { return new Response(null, { status: 404 }); } };
+  if (!globalThis.OffscreenCanvas) globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return new Proxy({}, { get: (t, k) => (k === "getImageData" ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: () => true }); } };
+  const { tileData } = await import(pathToFileURL(path.join(ROOT, "tools/gate/tileBuild.mjs")).href);
+  const { hashPhase } = await import(pathToFileURL(path.join(ROOT, "viewer/roadData.js")).href);
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "data/tiles/manifest.json"), "utf8"));
+  const entries = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/boot3/entries.json"), "utf8"));
+  const ph = hashPhase("be/id/streetsurface/11433");
+  for (const T of ["E3", "E4"]) {
+    const entry = { ...entries.find((e) => !e.lite).entry, ...manifest.tiles.find((t) => t.name === T), cache: false, ...(OLD ? { xmasFix: false } : {}) };
+    const log = console.log; console.log = () => {};
+    let d; try { d = await tileData(entry, pathToFileURL(path.join(ROOT, "data/tiles") + "/").href); } finally { console.log = log; }
+    const A = d.road.parts.asphalt, P = A.attributes.aPiece.array ?? A.attributes.aPiece, S = A.aSurf.array ?? A.aSurf, I = A.index;
+    let n = 0, sett = 0;
+    for (let t = 0; t < I.length; t += 3) {
+      if (Math.round(P[I[t] * 2] * 100) / 100 !== ph) continue;
+      n++; if ([0, 1, 2].every((q) => Math.round(S[I[t + q]]) === 1)) sett++;
+    }
+    out(n > 0 && sett === n, `seams: ${T} draws the Alsemberg x De Bue junction box (streetsurface/11433) as setts: ${sett} / ${n} triangles${OLD ? " (OLD)" : ""}`);
+  }
+}
+
 if (fails) { console.log(`wxRoadEdgeCheck: ${fails} FAIL`); process.exit(1); }
 console.log("wxRoadEdgeCheck: PASS");

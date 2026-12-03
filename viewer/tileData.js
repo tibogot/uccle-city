@@ -441,7 +441,7 @@ export async function buildTileData(entry, base) {
   // of a street with no surface tag take the vote of the measured surface they run in when that is not asphalt (the
   // engine carriageway kept over it drew a strip of asphalt between voted setts, e.g. Rue Geleytsbeek at Avenue du Lycée)
   if (surf && entry.surfVote !== false) {
-    surf.surfVote = surfaceVote(surf, roads, SURFACE, await streetVote(base));
+    surf.surfVote = surfaceVote(surf, roads, SURFACE, await streetVote(base), { whole: entry.xmasFix !== false });   // (xmasfix: whole-surface votes at the tile seams)
     surf.surfVote.fillUntagged();
   }
   if (tunnels?.length) tunnelRoads(roads, tunnels);                 // the lanes through the bores

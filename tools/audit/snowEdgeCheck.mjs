@@ -11,6 +11,12 @@
 //   foot      a wall's foot is not cut (the snow runs on into the wall: no 12.5 cm teeth along facades)
 //   ledge     a raised coping 0.3 m wide at 8 angles keeps no layer cell (its cap carries it: no thin zigzag strip);
 //             a raised 2 m platform and the ground keep theirs (never over-cut)
+//   ridge     (claude/xmasfix, rule snow-roof-crease) gable roofs of 40-55 deg, the ridge at 6 angles to the grid: no cut
+//             cell inside the roof and the depth off the pitch's shed rule by <= 0.05 (old: the flatter-side slope took
+//             every 2nd-3rd ridge cell for a 15-25 cm drop: a dotted cut, saw-teeth and full-depth bumps along ridges)
+//   shed      the DYNAMIC cut (too little snow past the shed pitch) along a curved roof's 62 deg line at 38-45 deg to the
+//             grid, on the outer chunks' 25 cm triangles: within 6 cm of its 1 m running mean (the depth's own 4 mm
+//             iso-line; old: the 0.42 line of a 0 / 1 vertex flag, 9-17 cm teeth)
 //   sources   the bake marks only what the camera draws (cityWeather mark: the pond's reflection trees on layer 9
 //             gave the police yard's young trees white domes + bare rings), the props / lamp extras as shelter
 import fs from "node:fs";
@@ -35,7 +41,7 @@ function readback(height) {
   }
   return px;
 }
-const shape = (solid, road = () => null, canopy = () => null, fillOld = OLD) => computeOverheadShape({ solidPx: readback(solid), canopyPx: readback(canopy), roadPx: readback(road), res: N, cell: CELL, origin: O, fillOld, sdfOld: OLD });
+const shape = (solid, road = () => null, canopy = () => null, fillOld = OLD) => computeOverheadShape({ solidPx: readback(solid), canopyPx: readback(canopy), roadPx: readback(road), res: N, cell: CELL, origin: O, fillOld, sdfOld: OLD, creaseOld: OLD });
 const C = N * CELL / 2;
 const rot = (x, z, a) => { const c = Math.cos(a), s = Math.sin(a); return [(x - C) * c + (z - C) * s, -(x - C) * s + (z - C) * c]; };
 
@@ -172,6 +178,63 @@ for (const [w, label, want] of [[0.3, "coping 0.3 m", 0], [0.42, "coping 0.42 m"
     "sources: cityWeatherize.js's filtered-fetch path blends the 4 cells' own exposure (?snowexp=old = the blended height's)");
 }
 
+// ---- ridge (rule snow-roof-crease): gable roofs, 8 m wide, 12 m long, eaves 6 m over the ground
+{
+  const { SHAPE } = await import(pathToFileURL(path.join(ROOT, "viewer/weather/overheadShape.js")).href);
+  let cuts = 0, cells = 0, dev = 0, worst = "";
+  for (const pitch of [40, 45, 50, 55]) for (const deg of [0, 7, 15, 22, 30, 37]) {
+    const a = deg * Math.PI / 180, W = 4, t = Math.tan(pitch * Math.PI / 180);
+    const r = shape((x, z) => { const [u, v] = rot(x, z, a); return Math.abs(v) > W || Math.abs(u) > 6 ? 10 : 16 + (W - Math.abs(v)) * t; });
+    const shed = 1 - Math.min(1, Math.max(0, (pitch - SHAPE.shedFrom) / (SHAPE.shedTo - SHAPE.shedFrom)));
+    let c = 0, d = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const [u, v] = rot((i + 0.5) * CELL, (j + 0.5) * CELL, a);
+      if (Math.abs(u) > 5 || Math.abs(v) > W - 0.8) continue;
+      const o = j * N + i, wx = (i + 0.5) * CELL, wz = (j + 0.5) * CELL;
+      const un = 1 + 0.12 * Math.sin(wx * 0.31 + Math.sin(wz * 0.17) * 2.1) * Math.sin(wz * 0.27 + 1.3) + 0.05 * Math.sin(wx * 1.9 + wz * 1.3);   // (the baked unevenness)
+      cells++; if (r.cut[o]) c++;
+      d = Math.max(d, Math.abs(r.shape[o] / un - shed));
+    }
+    cuts += c; if (d > dev) { dev = d; worst = `${pitch} deg at ${deg} deg`; }
+    if (!QUIET) console.log(`  ridge ${pitch} deg roof, ridge at ${deg} deg: ${c} cut cells, depth off the shed rule by ${d.toFixed(3)}`);
+  }
+  out(cuts === 0 && dev <= 0.05, `ridge: gable roofs of 40-55 deg at 6 angles: ${cuts} / ${cells} roof cells cut, the depth off the pitch's shed rule by ${dev.toFixed(3)} at most (${worst}; <= 0.05: no dotted cut, no bumps along the ridge)${OLD ? " (OLD)" : ""}`);
+}
+
+// ---- shed (rule snow-roof-crease): a curved roof, pitch 50 -> 70 deg across 6 m, at 38 / 42 / 45 deg to the grid; the
+// layer's dynamic cut (d0 = depth x shape < 4 mm) as its fragment does, on the outer chunks' 25 cm triangles
+{
+  const thA = (v) => (50 + 20 * (Math.min(3, Math.max(-3, v)) + 3) / 6) * Math.PI / 180;
+  const tab = new Float64Array(6001); for (let k = 1; k <= 6000; k++) tab[k] = tab[k - 1] + Math.tan(thA(-3 + (k - 0.5) / 1000)) / 1000;
+  const Hf = (v) => tab[Math.max(0, Math.min(6000, Math.round((v + 3) * 1000)))];
+  const tri = (val, stride) => (x, z) => {
+    const s = stride * CELL, u = x / s - 0.5 / stride, v = z / s - 0.5 / stride, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+    const f = (a, b) => val(a * stride, b * stride);
+    if (fu + fv <= 1) return f(i, j) + (f(i + 1, j) - f(i, j)) * fu + (f(i, j + 1) - f(i, j)) * fv;
+    return f(i + 1, j + 1) + (f(i, j + 1) - f(i + 1, j + 1)) * (1 - fu) + (f(i + 1, j) - f(i + 1, j + 1)) * (1 - fv);
+  };
+  const sl = fs.readFileSync(path.join(ROOT, "viewer/weather/snowLayer.js"), "utf8");
+  const iso = !OLD && /const DYN_ISO = SDF_EDGE && !\/\[\?&\]xmasfix=old/.test(sl) && /vDyn \? vDyn\.lessThan\(0\.004\) : vHide\.greaterThan\(cutAt\)/.test(sl);
+  let worst = 0;
+  for (const deg of [38, 42, 45]) {
+    const a = deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+    const r = shape((x, z) => { const [u, v] = rot(x, z, a); return Math.abs(u) < 8 && Math.abs(v) < 4 ? 10 + Hf(v) : 10; });
+    const cl = (i, j) => Math.min(N - 1, Math.max(0, j)) * N + Math.min(N - 1, Math.max(0, i));
+    const d0 = (i, j) => 0.15 * r.shape[cl(i, j)], hid = (i, j) => (d0(i, j) < 0.004 ? 1 : 0);
+    const soft = (I, J) => { const h = hid(I, J); return Math.max(h, (2 * h + hid(I - 1, J) + hid(I + 1, J) + hid(I, J - 1) + hid(I, J + 1)) / 6); };
+    const K = iso ? ((f) => (x, z) => f(x, z) >= 0.004)(tri(d0, 2)) : ((f) => (x, z) => f(x, z) <= 0.42)(tri(soft, 2));
+    const offs = [];
+    for (let t = -5; t <= 5; t += 0.01) {
+      for (let d = -1.5; d <= 3.5; d += 0.0025) { const x = C + t * c - d * sn, z = C + t * sn + d * c; if (!K(x, z)) { offs.push(d); break; } }
+    }
+    let dev = offs.length > 900 ? 0 : 1;
+    for (let k = 50; k < offs.length - 50; k++) { let m = 0; for (let q = k - 50; q <= k + 50; q++) m += offs[q]; dev = Math.max(dev, Math.abs(offs[k] - m / 101)); }
+    worst = Math.max(worst, dev);
+    if (!QUIET) console.log(`  shed ${deg} deg: ${offs.length} samples, the dynamic cut off its 1 m mean by ${(dev * 100).toFixed(1)} cm`);
+  }
+  out(worst < 0.06, `shed: a curved roof's dynamic cut (past the 62 deg shed pitch) at 3 angles on the 25 cm triangles stays within ${(worst * 100).toFixed(1)} cm of its 1 m running mean (< 6 cm; the 0 / 1 vertex flag: 9-17 cm teeth)${OLD || !iso ? " (OLD: the vertex flag)" : ""}`);
+}
+
 // ---- sources: the bake's mark() (cityWeather.js) and the overhead pass
 const cw = fs.readFileSync(path.join(ROOT, "viewer/weather/cityWeather.js"), "utf8");
 const drawnOk = /const drawn = \(o\) => DRAWN_OLD \|\| \(o\.layers\.mask & ~WX_LAYER_BITS & camMask\) !== 0;/.test(cw) && /if \(!drawn\(o\)\)/.test(cw);
@@ -187,7 +250,9 @@ out(/r\.sdA\.buffer/.test(wk) && /r\.cut\.buffer/.test(wk), "sources: the worker
 const sl = fs.readFileSync(path.join(ROOT, "viewer/weather/snowLayer.js"), "utf8");
 out(!OLD && /map\.sampleLin\(P\.xz\)/.test(sl) && /SDF_EDGE/.test(sl), "sources: the layer's fragment cuts at the signed distance (?snowsdf=old = the vertex flag)");
 const feats = fs.readFileSync(path.join(ROOT, "viewer/features.js"), "utf8");
-for (const k of ["snowsdf", "wxfill", "wxdrawn", "wxprops", "snowexp"]) out(new RegExp(`old\\("${k}"`).test(feats), `features.js: the ${k} row (the dev panel's A/B)`);
+const om = fs.readFileSync(path.join(ROOT, "viewer/weather/overheadMap.js"), "utf8");
+out(!OLD && /creaseOld: CREASE_OLD/.test(om) && /const CREASE_OLD = .*xmasfix=old/.test(om), "sources: the bake hands the crease rule to the shape pass (?xmasfix=old = before)");
+for (const k of ["snowsdf", "wxfill", "wxdrawn", "wxprops", "snowexp", "xmasfix"]) out(new RegExp(`old\\("${k}"`).test(feats), `features.js: the ${k} row (the dev panel's A/B)`);
 
 if (fails) { console.log(`snowEdgeCheck: ${fails} FAIL`); process.exit(1); }
 console.log("snowEdgeCheck: PASS");

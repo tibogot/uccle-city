@@ -1,19 +1,19 @@
-# Mesh audit: christmas chalet_lod1 (needle-vs-needle overlaps exempt: 6)
+# Mesh audit: christmas chalet_lod1 (needle-vs-needle overlaps exempt: 1)
 
-6,116 triangles, 3,442 welded vertices, 0 open edges, 0 rays, 144 ms.
+6,340 triangles, 3,642 welded vertices, 0 open edges, 0 rays, 309 ms.
 
-**0 blocking**, 1189 warnings. Clean (no blocking item).
+**0 blocking**, 1187 warnings. Clean (no blocking item).
 
 | check | severity | count |
 |---|---|---|
-| sliver | warn | 1183 |
+| sliver | warn | 1181 |
 | nonmanifold | warn | 6 |
-| seam | info | 142 |
-| backtoback | info | 177 |
+| seam | info | 190 |
+| backtoback | info | 179 |
 
 Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 
-## sliver (warn, 1183)
+## sliver (warn, 1181)
 
 | at | part | aspect | longest |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 | -0.39, 1.85, 1.01 | chalet_lod1/chalet_trim | 58 | 2.33 |
 | 0.39, 1.92, 1.01 | chalet_lod1/chalet_trim | 58 | 2.33 |
 
-(1143 more in the JSON)
+(1141 more in the JSON)
 
 ## nonmanifold (warn, 6)
 
@@ -71,54 +71,54 @@ Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 | 1.50, 1.85, 0.97 | chalet_lod1/chalet_trim | 4 |
 | -1.50, 1.00, 0.97 | chalet_lod1/chalet_trim | 4 |
 
-## seam (info, 142)
+## seam (info, 190)
 
 | at | parts | length_m | pieces | min_angle_deg |
 |---|---|---|---|---|
-| -1.67, 1.79, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.42 | 48 | 12.2 |
-| -0.66, 1.73, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.32 | 46 | 16.8 |
-| 0.34, 1.72, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.36 | 44 | 13.7 |
+| -1.59, 1.70, 1.30 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.35 | 39 | 25.2 |
 | -1.16, 1.99, 1.26 | chalet_lod1/chalet_wood + chalet_lod1/roof_felt | 9.44 | 36 | 58.7 |
+| 0.94, 1.69, 1.38 | chalet_lod1/metal_frame + chalet_lod1/fir_needles | 0.15 | 36 | 60.9 |
 | -1.25, 0.97, 1.00 | chalet_lod1/chalet_trim + chalet_lod1/chalet_wood | 5.08 | 34 | 90 |
-| 0.01, 1.67, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.25 | 34 | 12.2 |
-| -0.96, 1.69, 1.38 | chalet_lod1/metal_frame + chalet_lod1/fir_needles | 0.16 | 32 | 24 |
-| -1.32, 1.69, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.38 | 31 | 14.1 |
-| 0.17, 1.62, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.18 | 31 | 24.8 |
-| 0.68, 1.75, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.27 | 31 | 18.2 |
-| 0.94, 1.65, 1.33 | chalet_lod1/metal_frame + chalet_lod1/fir_needles | 0.17 | 30 | 31.5 |
-| -0.33, 1.71, 1.34 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.27 | 30 | 14.7 |
-| 1.01, 1.68, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.24 | 30 | 21.6 |
-| 1.34, 1.70, 1.35 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.29 | 30 | 15.9 |
-| -0.98, 1.67, 1.35 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.29 | 27 | 25.4 |
+| -0.96, 1.68, 1.38 | chalet_lod1/metal_frame + chalet_lod1/fir_needles | 0.15 | 33 | 43.2 |
+| 0.05, 1.68, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.3 | 27 | 19.4 |
 | -1.25, 1.00, 0.94 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 5.23 | 24 | 90 |
 | -0.75, 1.97, 1.02 | chalet_lod1/chalet_wood + chalet_lod1/sign_board | 3.26 | 24 | 76 |
-| -0.12, 1.68, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 24 | 34.4 |
-| -0.35, 1.72, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 22 | 34.1 |
-| -1.66, 1.77, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.16 | 21 | 35.3 |
-| -1.46, 1.72, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 21 | 43.1 |
-| -0.81, 1.71, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 20 | 24.5 |
-| -1.73, 1.97, -1.35 | chalet_lod1/chalet_trim + chalet_lod1/roof_felt | 7 | 19 | 56.5 |
-| -0.75, 2.11, 1.02 | chalet_lod1/chalet_wood + chalet_lod1/sign_board | 3.05 | 19 | 76 |
-| -1.23, 1.65, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.16 | 19 | 32.3 |
-| -0.34, 1.69, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.15 | 19 | 29.1 |
+| -0.95, 1.67, 1.37 | chalet_lod1/metal_frame + chalet_lod1/fir_needles | 0.14 | 20 | 17.3 |
+| -0.88, 1.60, 1.28 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.22 | 19 | 25 |
 | -1.54, 0.15, -1.05 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.35 | 18 | 90 |
 | 1.47, 0.15, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.35 | 18 | 90 |
-| 1.73, 1.97, 1.35 | chalet_lod1/chalet_trim + chalet_lod1/roof_felt | 7 | 18 | 56.5 |
-| -1.67, 1.78, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.13 | 18 | 50.6 |
-| -1.01, 1.67, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 18 | 42.4 |
-| -0.66, 1.73, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 18 | 50.4 |
-| -0.44, 1.74, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.17 | 18 | 40.3 |
-| 0.21, 1.68, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.16 | 18 | 51.3 |
-| 0.67, 1.74, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.15 | 18 | 35.4 |
-| 0.98, 1.68, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 18 | 40 |
-| 1.33, 1.67, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 18 | 63.4 |
+| -1.73, 1.97, 1.35 | chalet_lod1/chalet_trim + chalet_lod1/roof_felt | 7 | 18 | 56.5 |
+| -1.73, 1.97, -1.35 | chalet_lod1/chalet_trim + chalet_lod1/roof_felt | 7 | 18 | 56.5 |
+| -0.75, 2.11, 1.02 | chalet_lod1/chalet_wood + chalet_lod1/sign_board | 3.05 | 18 | 76 |
+| 1.50, 1.68, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.13 | 18 | 47.1 |
+| 0.90, 1.66, 1.29 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.18 | 18 | 29.6 |
 | -1.50, 0.73, -0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 4.25 | 17 | 90 |
 | 1.46, 0.16, -1.00 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 4.25 | 17 | 90 |
 | -1.50, 1.02, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 1.85 | 17 | 90 |
+| 1.50, 1.15, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 1.85 | 17 | 90 |
+| -0.75, 1.71, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.11 | 17 | 32.1 |
+| 0.32, 1.68, 1.30 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.12 | 17 | 37 |
+| 0.85, 1.68, 1.31 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.13 | 17 | 38 |
+| 1.00, 1.63, 1.34 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.12 | 17 | 37.2 |
+| 1.18, 1.67, 1.30 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.16 | 17 | 26.1 |
+| 1.46, 0.15, -0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.35 | 16 | 90 |
+| -1.55, 0.15, 1.05 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.35 | 16 | 90 |
+| -1.16, 1.01, 1.04 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.19 | 16 | 90 |
+| 1.11, 1.01, 1.04 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.19 | 16 | 90 |
+| -1.25, 1.01, 1.02 | chalet_lod1/chalet_trim + chalet_lod1/chalet_wood | 0.22 | 16 | 88.2 |
+| 1.25, 1.01, 1.02 | chalet_lod1/chalet_trim + chalet_lod1/chalet_wood | 0.22 | 16 | 88.2 |
+| -1.66, 1.74, 1.34 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.13 | 16 | 49.1 |
+| 0.21, 1.68, 1.38 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.11 | 16 | 40.2 |
+| 0.70, 1.70, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.11 | 16 | 48.7 |
+| 1.67, 1.76, 1.36 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.14 | 16 | 38.8 |
+| 0.12, 1.66, 1.37 | chalet_lod1/fir_needles + chalet_lod1/fir_needles | 0.18 | 16 | 36.1 |
+| -1.50, 0.29, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 1.85 | 15 | 90 |
+| 1.50, 0.43, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 1.85 | 15 | 90 |
+| -1.50, 1.91, 0.96 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.85 | 15 | 90 |
 
-(102 more in the JSON)
+(150 more in the JSON)
 
-## backtoback (info, 177)
+## backtoback (info, 179)
 
 | at | parts | area |
 |---|---|---|
@@ -130,6 +130,7 @@ Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 | 1.47, 0.15, 0.97 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.00401 |
 | 1.46, 0.15, -0.31 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.0564 |
 | 1.48, 0.15, 0.31 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.0564 |
+| 1.51, 0.15, -0.75 | chalet_lod1/chalet_trim + chalet_lod1/chalet_wood | 0.00414 |
 | 1.52, 0.15, -0.55 | chalet_lod1/chalet_trim + chalet_lod1/chalet_wood | 0.00414 |
 | 1.53, 0.15, -0.08 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.00906 |
 | 1.54, 0.15, 0.18 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.00906 |
@@ -161,6 +162,5 @@ Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 | -1.31, 1.00, 0.94 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.00141 |
 | -1.12, 1.00, 0.94 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.00019 |
 | 1.21, 1.00, 0.97 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.01181 |
-| 1.41, 1.00, 0.98 | chalet_lod1/chalet_trim + chalet_lod1/chalet_trim | 0.01059 |
 
-(137 more in the JSON)
+(139 more in the JSON)

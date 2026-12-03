@@ -34,6 +34,11 @@ const SOFT_EDGE = !polishOld("snowedge");
 // mesh's 12.5 cm (inner) / 25 cm (outer chunks) saw-teeth on every diagonal or curved edge (Place Saint-Job's paving,
 // 2026-11-27). The vertex flag keeps only the DYNAMIC cut (too little snow: the window's rim, steep roofs)
 const SDF_EDGE = SOFT_EDGE && !/[?&]snowsdf=old(&|$)/.test(location.search);
+// (claude/xmasfix, rule snow-roof-crease; ?xmasfix=old = before) the DYNAMIC cut (too little snow: a roof past the shed
+// pitch, the window's rim) at the 4 mm iso-line of the depth itself, interpolated over the triangles: a straight line
+// through each triangle that follows the depth, not the 0.42 line of a 0 / 1 vertex flag (12.5 / 25 cm teeth along a
+// steep roof's shed boundary)
+const DYN_ISO = SDF_EDGE && !/[?&]xmasfix=old(&|$)/.test(location.search);
 
 const NSTAMP = 6;
 // perf pass 2 (docs/perf/AUDIT.md step 12, ?snowlod=old = every chunk at full resolution): the layer is 8 x 8 chunks of
@@ -144,7 +149,7 @@ export function createSnowLayer({ renderer, map, track: sharedTrack = null, edge
   const yOf = (X) => (SDF_EDGE ? select(isCliff(X), hOf(X, float(0)), X.s.x.add(hOf(X, float(0)).sub(X.s.x).mul(float(1).sub(hideDynOf(X)))))
     : SOFT_EDGE ? X.s.x.add(hOf(X, float(0)).sub(X.s.x).mul(float(1).sub(hideOf(X)))) : hOf(X, float(0)));
   const stitchY = (y) => (SNOW_LOD ? select(st.greaterThan(1.5), yOf(U).add(yOf(D)).mul(0.5), select(st.greaterThan(0.5), yOf(L).add(yOf(R)).mul(0.5), y)) : y);
-  let vHide, cutAt;
+  let vHide, cutAt, vDyn = null;
   if (SOFT_EDGE) {
     // soft flag: 1 on a hidden vertex, (its hidden 4-neighbours) / 6 next to one; thickness x (1 - flag)^2 so the
     // surface meets the materials' own cover at the cut instead of ending in a 1-cell step
@@ -165,6 +170,7 @@ export function createSnowLayer({ renderer, map, track: sharedTrack = null, edge
       const yC = select(isCliff(C).and(m.lessThan(1e8)), m, C.s.x.add(hC.sub(C.s.x).mul(keepT)));
       mat.positionNode = vec3(positionGeometry.x, stitchY(yC).add(0.003), positionGeometry.z);
       vHide = varying(softD);
+      if (DYN_ISO) vDyn = varying(select(C.s.x.lessThan(-1000), float(0), C.d0));
     } else {
       const keepT = float(1).sub(soft).pow(2);
       mat.positionNode = vec3(positionGeometry.x, stitchY(C.s.x.add(hC.sub(C.s.x).mul(keepT))).add(0.003), positionGeometry.z);
@@ -221,7 +227,7 @@ export function createSnowLayer({ renderer, map, track: sharedTrack = null, edge
   }
   // ---- /snowtracks
   mat.colorNode = Fn(() => {
-    If(vHide.greaterThan(cutAt), () => { Discard(); });
+    If(vDyn ? vDyn.lessThan(0.004) : vHide.greaterThan(cutAt), () => { Discard(); });
     if (SDF_EDGE) {
       // the static cut at the signed distance's 0 line, per pixel (one filtered fetch: smooth, whatever the mesh)
       const cut = map.sampleLin(P.xz);
