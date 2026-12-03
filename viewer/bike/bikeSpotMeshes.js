@@ -16,6 +16,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { SPOT, SOLIDS, SOLID_BASE, TOE, terrainH, spotHeight, spotPaint, profAt, FUNBOX_RAIL, CONES, BINS, SPOT_PROPS, FENCES, LEDGE_TOP, handrailLine, SPOT_FURNITURE, NEAR_TREES, farH, labHouseLayout } from "./bikeSpot.js";
 import { BENCH } from "./bikeEdges.js";
 import { CORNER, kinkRailPts } from "./bikeCorner.js";
+// (claude/biketerrain) the dressing's data (pure): items, cans, young trees
+import { TERRAIN_STATE, dressItems, footRange, CANS, YOUNG_TREES } from "./bikeTerrain.js";
 
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 const rnd = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -109,7 +111,8 @@ function solidGeo(S) {
   const depth = S.w - 2 * BEV;
   let g = new THREE.ExtrudeGeometry(sh, { depth, steps: 1, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2, curveSegments: 1 });
   // local (s, y, across - BEV) -> world: x = x1 - BEV - lz, z = z0 + s (dir +1) / z0 - s (dir -1)
-  g = prep(g, (lx, ly, lz) => [lx, lz + BEV, 0, S.mat === "wood" ? 1 : 0]);
+  // (claude/biketerrain: aux.z = the DIY kickers' paint id - the plywood material's deck paint + tag; 0 the lab's own ramps)
+  g = prep(g, (lx, ly, lz) => [lx, lz + BEV, S.paint || 0, S.mat === "wood" ? 1 : 0]);
   const m = new THREE.Matrix4();
   if (S.dir > 0) m.set(0, 0, -1, S.x1 - BEV, 0, 1, 0, 0, 1, 0, 0, S.z0, 0, 0, 0, 1);
   else m.set(0, 0, 1, S.x0 + BEV, 0, 1, 0, 0, -1, 0, 0, S.z0, 0, 0, 0, 1);
@@ -303,10 +306,120 @@ function fixWinding(g) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ (claude/biketerrain) the dressing
+/** a geometry built in an item's local frame (y up from its foot) -> world: yaw, then tilted to the ground's normal at
+ *  (x, z) (a lying board / can follows the slope), its foot `sink` m under the ground there */
+function grounded(g, x, z, yaw, sink, tilt = true) {
+  const e = 0.25, gx = (terrainH(x + e, z) - terrainH(x - e, z)) / (2 * e), gz = (terrainH(x, z + e) - terrainH(x, z - e)) / (2 * e);
+  const n = new THREE.Vector3(-gx, 1, -gz).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tilt ? n : new THREE.Vector3(0, 1, 0)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, terrainH(x, z) - sink, z), q, new THREE.Vector3(1, 1, 1)));
+  return g;
+}
+/** the dressing items (viewer/bike/bikeTerrain.js dressItems / CANS): every piece a closed solid, the lowest ones sunk
+ *  2-4 cm under the LOWEST ground of their footprint (the joins rule: no floating edge on a slope), the ones above
+ *  touching what carries them (`on`), never two faces coplanar (a 3-5 mm gap or overlap) */
+function dressParts(add) {
+  if (!TERRAIN_STATE.on) return;
+  for (const it of dressItems()) {
+    const c = Math.cos(it.yaw), s = Math.sin(it.yaw), at = (u, v) => [it.x + u * c + v * s, it.z - u * s + v * c];
+    const [lo] = footRange(it, terrainH);
+    if (it.kind === "pallets") {
+      // a Euro-ish pallet 1.2 x 0.8 x 0.144: 3 bottom boards, 9 blocks, 3 stringer boards, 5 deck boards (pale, weathered:
+      // the bench wood's pallet flag aux.z = 2); each layer turned a little, 4 mm over the one under it
+      let y = lo - 0.03, prev = null;
+      for (let k = 0; k < it.opt.n; k++) {
+        const yw = it.yaw + (rnd(k * 7 + it.x) - 0.5) * 0.12, cc = Math.cos(yw), ss = Math.sin(yw), A = (u, v) => [it.x + u * cc + v * ss, it.z - u * ss + v * cc];
+        const P = [], aux = [0, 0, 2, 0], put = (w, h, d, u, yy, v, on) => { const [x, z] = A(u, v); const pc = add("benchwood", "pallet board", rbox(w, h, d, x, yy, z, yw, 0.004, aux, 1), on); P.push(pc); return pc; };
+        const base = [];
+        for (const v of [-0.35, 0, 0.35]) base.push(put(1.2, 0.022, 0.1, 0, y + 0.011, v, prev));
+        for (const u of [-0.525, 0, 0.525]) for (const v of [-0.35, 0, 0.35]) put(0.145, 0.083, 0.1, u, y + 0.022 + 0.0415 - 0.003, v, base);
+        const blocks = P.slice(3);
+        const str = [];
+        for (const u of [-0.525, 0, 0.525]) str.push(put(0.145, 0.022, 0.8, u, y + 0.1 + 0.011 - 0.003, 0, blocks));
+        for (const v of [-0.345, -0.172, 0, 0.172, 0.345]) put(1.2, 0.022, 0.11, 0, y + 0.128, v, str);
+        prev = P.slice(-5);
+        y += 0.141;
+      }
+    } else if (it.kind === "tyres") {
+      // car tyres (a torus, rubber), stacked, each 3 mm over the one under it, a little off-centre
+      let y = lo - 0.025 + 0.095, prev = null;
+      for (let k = 0; k < it.opt.n; k++) {
+        const g = new THREE.TorusGeometry(0.235, 0.095, 10, 22);
+        g.rotateX(Math.PI / 2);
+        const dx = (rnd(k + it.x) - 0.5) * 0.06, dz = (rnd(k + it.z) - 0.5) * 0.06;
+        const pc = add("rubber", "tyre", prep(g, [0, 0, 0, 0], new THREE.Matrix4().makeTranslation(it.x + dx, y, it.z + dz)), prev);
+        prev = [pc]; y += 0.19 - 0.004;
+      }
+    } else if (it.kind === "trolley") {
+      // a shopping trolley: 4 castors (rubber) on legs, a wire basket (steel tubes), the handle; nobody brought it back
+      const castors = [], legs = [];
+      const corners = [[-0.24, -0.38], [0.24, -0.38], [-0.2, 0.36], [0.2, 0.36]];
+      let top = -Infinity;
+      for (const [u, v] of corners) { const [x, z] = at(u, v); top = Math.max(top, terrainH(x, z)); }
+      const yB = top + 0.13;                                          // (the legs' top ring: over the highest castor)
+      const B = { u0: -0.28, u1: 0.28, v0: -0.46, v1: 0.42, y0: yB + 0.3, y1: yB + 0.78 };
+      const P3 = (u, y, v) => { const [x, z] = at(u, v); return [x, y, z]; };
+      const bc = [[B.u0, B.v0], [B.u1, B.v0], [B.u0, B.v1], [B.u1, B.v1]];
+      for (const [ci, [u, v]] of corners.entries()) {
+        const [x, z] = at(u, v), gy = terrainH(x, z) - 0.012;
+        const wg = new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14); wg.rotateZ(Math.PI / 2);
+        const cs = add("rubber", "trolley castor", prep(wg, [0, 0, 0, 0], new THREE.Matrix4().compose(new THREE.Vector3(x, gy + 0.055, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yaw), new THREE.Vector3(1, 1, 1))));
+        castors.push(cs);
+        // (each leg from its castor up to its basket corner: the frame tapers to the castors, as a trolley's does)
+        legs.push(add("steel", "trolley leg", tube([x, gy + 0.09, z], P3(bc[ci][0], B.y0, bc[ci][1]), 0.012, 8), [cs]));
+      }
+      const ring = (y, on) => { const pts = [[B.u0, B.v0], [B.u1, B.v0], [B.u1, B.v1], [B.u0, B.v1]]; return pts.map((p, i) => add("steel", "trolley frame", tube(P3(p[0], y, p[1]), P3(pts[(i + 1) % 4][0], y, pts[(i + 1) % 4][1]), 0.009, 6), on)); };
+      const r0 = ring(B.y0, legs);
+      const posts = [[B.u0, B.v0], [B.u1, B.v0], [B.u1, B.v1], [B.u0, B.v1]].map(([u, v]) => add("steel", "trolley post", tube(P3(u, B.y0, v), P3(u, B.y1, v), 0.009, 6), r0));
+      const r1 = ring(B.y1, posts);
+      for (let k = 1; k < 6; k++) { const v = B.v0 + (B.v1 - B.v0) * k / 6; add("steel", "trolley wire", tube(P3(B.u0, B.y0, v), P3(B.u0, B.y1, v), 0.004, 5), r0); add("steel", "trolley wire", tube(P3(B.u1, B.y0, v), P3(B.u1, B.y1, v), 0.004, 5), r0); add("steel", "trolley wire", tube(P3(B.u0, B.y0, v), P3(B.u1, B.y0, v), 0.004, 5), r0); }
+      for (let k = 1; k < 4; k++) { const u = B.u0 + (B.u1 - B.u0) * k / 4; add("steel", "trolley wire", tube(P3(u, B.y0, B.v0), P3(u, B.y1, B.v0), 0.004, 5), r0); add("steel", "trolley wire", tube(P3(u, B.y0, B.v1), P3(u, B.y1, B.v1), 0.004, 5), r0); }
+      const h0 = add("steel", "trolley handle post", tube(P3(B.u0, B.y1, B.v0), P3(B.u0, B.y1 + 0.16, B.v0 - 0.12), 0.011, 6), r1);
+      add("steel", "trolley handle post", tube(P3(B.u1, B.y1, B.v0), P3(B.u1, B.y1 + 0.16, B.v0 - 0.12), 0.011, 6), r1);
+      add("litter", "trolley handle", prep(new THREE.CylinderGeometry(0.018, 0.018, B.u1 - B.u0 + 0.04, 10).rotateZ(Math.PI / 2), [5, 0, 0, 0], new THREE.Matrix4().compose(new THREE.Vector3(...P3(0, B.y1 + 0.16, B.v0 - 0.12)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), it.yaw), new THREE.Vector3(1, 1, 1))), [h0]);
+    } else if (it.kind === "scaffold") {
+      // a scaffold tower (the kids' lookout): 4 standards on base plates, ledgers at 0.15 / 1.0 / 1.95 m, two braces, a
+      // board deck on top + two boards half way (pale scaffold boards: the pallet wood)
+      const hx = 0.98, hz = 0.6, std = [];
+      const yTop = Math.max(...[[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([u, v]) => terrainH(...at(u, v)))) + 2.0;
+      for (const [u, v] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]) {
+        const [x, z] = at(u, v), gy = terrainH(x, z);
+        const plate = add("steel", "scaffold base plate", rbox(0.15, 0.012, 0.15, x, gy - 0.004, z, it.yaw, 0.002, [0, 0, 0, 0], 1));
+        std.push(add("steel", "scaffold standard", tube([x, gy - 0.004, z], [x, yTop + 0.05, z], 0.024, 10), [plate]));
+      }
+      const P3 = (u, y, v) => { const [x, z] = at(u, v); return [x, y, z]; };
+      const ledgers = [];
+      for (const yl of [yTop - 1.85, yTop - 1.0, yTop - 0.05]) for (const [a, b] of [[[-hx, -hz], [hx, -hz]], [[hx, -hz], [hx, hz]], [[hx, hz], [-hx, hz]], [[-hx, hz], [-hx, -hz]]]) {
+        const sa = a[0] === b[0] ? 0.03 : 0, sb = a[1] === b[1] ? 0.03 : 0;     // (clamped beside the standards: never inside one)
+        ledgers.push(add("steel", "scaffold ledger", tube(P3(a[0] + sa * Math.sign(a[0]), yl, a[1] + sb * Math.sign(a[1])), P3(b[0] + sa * Math.sign(b[0]), yl, b[1] + sb * Math.sign(b[1])), 0.022, 8), std));
+      }
+      add("steel", "scaffold brace", tube(P3(-hx, yTop - 1.85, -hz - 0.035), P3(hx, yTop - 0.05, -hz - 0.035), 0.02, 8), ledgers);
+      add("steel", "scaffold brace", tube(P3(-hx, yTop - 1.85, hz + 0.035), P3(hx, yTop - 0.05, hz + 0.035), 0.02, 8), ledgers);
+      for (const [yl, n] of [[yTop - 0.05, 5], [yTop - 1.0, 2]]) for (let k = 0; k < n; k++) {
+        const v = n === 2 ? (k ? 0.16 : -0.3) : -hz + 0.16 + k * (2 * hz - 0.32) / (n - 1);
+        add("benchwood", "scaffold board", rbox(2 * hx + 0.3, 0.038, 0.225, ...P3(0, yl + 0.022 + 0.019 - 0.002, v), it.yaw, 0.006, [0, 0, 2, 0], 1), ledgers);
+      }
+    } else if (it.kind === "board") {
+      // a fence board that came off at the gap, lying in the grass along the slope
+      add("fence", "fallen fence board", grounded(prep(new RoundedBoxGeometry(2.0, 0.022, 0.15, 1, 0.004), [0, 0, 0, 0], new THREE.Matrix4().makeTranslation(0, 0.011, 0)), it.x, it.z, it.yaw, 0.008));
+    }
+  }
+  // the litter: drink cans lying in the grass (our own colours, no brand), each along the slope
+  for (const [x, z, yaw, col] of CANS) {
+    const g = new THREE.CylinderGeometry(0.033, 0.033, 0.122, 12);
+    const p = prep(g, (lx, ly) => [col, ly / 0.122 + 0.5, 0, 0]);
+    p.rotateZ(Math.PI / 2); p.translate(0, 0.033, 0);
+    add("litter", "can", grounded(p, x, z, yaw, 0.014));
+  }
+}
+
 // ------------------------------------------------------------------------------------------------ the trees
 /** tree placements { x, z, height } round the spot (none on a line: the riding area keeps its few NEAR_TREES) */
 export function treePlan(houses) {
   const T = NEAR_TREES.map(([x, z], i) => ({ x, z, height: 9 + rnd(i + 400) * 6 }));
+  // (claude/biketerrain) young trees on the banks (the same instanced field: 0 draws)
+  if (TERRAIN_STATE.on) for (const [x, z, h] of YOUNG_TREES) T.push({ x, z, height: h });
   const F = SPOT.fine;
   const nearHouse = (x, z) => houses.some((h) => hyp(x - h.cx, z - h.cz) < 11);
   for (let k = 0; T.length < 230 && k < 6000; k++) {
@@ -380,8 +493,10 @@ export function buildSpotMeshes({ keepPieces = true } = {}) {
       legs.push(add("darksteel", "bench leg", rbox(0.05, backH + 0.06, 0.05, xb, (backH - 0.06) / 2, zb, b.yaw, 0.008)));
     }
     const rails = [-d.hx + 0.15, d.hx - 0.15].map((u) => { const [xs, zs] = at(u, 0); return add("darksteel", "bench rail", rbox(0.045, 0.04, 2 * d.hz - 0.06, xs, d.seat - 0.06, zs, b.yaw, 0.008), legs); });
-    for (let i = 0; i < 4; i++) { const v = -d.hz + 0.06 + i * ((2 * d.hz - 0.12) / 3), [x, z] = at(0, v); add("benchwood", "bench slat", rbox(2 * d.hx, 0.04, 0.1, x, d.seat - 0.02, z, b.yaw, 0.01), rails); }
-    if (b.piece !== "bench_backless") for (let i = 0; i < 2; i++) { const [x, z] = at(0, -d.hz + 0.03); add("benchwood", "bench back", rbox(2 * d.hx, 0.11, 0.035, x, 0.6 + i * 0.15, z, b.yaw, 0.01), legs); }
+    // (claude/biketerrain: the spot's own bench carries the kids' stickers - aux.z = 1, the bench wood material's flag)
+    const st = TERRAIN_STATE.on && b.id === "spot:bench" ? [0, 0, 1, 0] : [0, 0, 0, 0];
+    for (let i = 0; i < 4; i++) { const v = -d.hz + 0.06 + i * ((2 * d.hz - 0.12) / 3), [x, z] = at(0, v); add("benchwood", "bench slat", rbox(2 * d.hx, 0.04, 0.1, x, d.seat - 0.02, z, b.yaw, 0.01, st), rails); }
+    if (b.piece !== "bench_backless") for (let i = 0; i < 2; i++) { const [x, z] = at(0, -d.hz + 0.03); add("benchwood", "bench back", rbox(2 * d.hx, 0.11, 0.035, x, 0.6 + i * 0.15, z, b.yaw, 0.01, st), legs); }
   }
   // ---- (claude/bikegrind) THE STREET CORNER (viewer/bike/bikeCorner.js): Brussels street furniture, every piece a
   // closed solid standing on the ground or touching what carries it; joints sunk 5 mm (never two faces coplanar)
@@ -408,6 +523,8 @@ export function buildSpotMeshes({ keepPieces = true } = {}) {
       add("fence", "fence panel", rbox(L / n - 0.12, top - g0, 0.035, mx, (top + g0) / 2, mz, yaw, 0.008, [0, 0, 0, 0], 1));
     }
   }
+  // ---- (claude/biketerrain) THE DRESSING: pallets, tyres, the trolley, the scaffold tower, a fallen fence board, litter
+  dressParts(add);
   // ---- the houses (the far terraces + (claude/bikepolish) the lab's two near rows: the same builder, every detail)
   const lab = labHouseLayout();
   const houses = [...housePlan(), ...lab.houses];

@@ -22,7 +22,10 @@ import { Grass } from "../viewer/grass/grass.js";
 import { STREET, setTreeRenderer, setTreeLighting } from "../viewer/treesStylized.js";
 import { lodEye } from "../viewer/lodFade.js";
 import { wind } from "../viewer/foliage/wind.js";
-import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth, labHouseAt } from "../viewer/bike/bikeSpot.js";
+import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth, labHouseAt, NEAR_TREES } from "../viewer/bike/bikeSpot.js";
+// (claude/biketerrain, rule bike-terrain-one-field) the new ground's wild edges + the dressing (data there, drawn here)
+import { TERRAIN_STATE, wildness, weedPlan, dressAt, YOUNG_TREES } from "../viewer/bike/bikeTerrain.js";
+import { buildWeeds, tagAtlas, dressMaterials } from "./bikeDressLook.js";
 import { buildSpotMeshes } from "../viewer/bike/bikeSpotMeshes.js";
 // (claude/bikelight, rules shadow-fit-bounded / lab-time-of-day) the shadow fitted to the lab + its soft filter, the
 // time of day on the city's own sun, the lab's lamps on the city's fixed lamp-light pool
@@ -213,6 +216,8 @@ function concreteMat({ joints = true, tint = 0xc2beb5 } = {}) {
   m.roughnessNode = mix(float(0.9), float(0.6), wear.mul(normalWorld.y.max(0)));
   return m;
 }
+let tagTex = null;
+const TAGS = () => (tagTex ??= tagAtlas());
 /** (claude/bikemat) THE RAMPS: painted plywood (the plywood scan under a deck paint), aux = (s along the run, across).
  *  Sheets 1.22 x 2.44 m (a seam + a screw row along each sheet edge), the paint (a weathered grey-green deck paint)
  *  worn through to the plywood down the two wheel tracks, at the lip / the foot and the sheet edges (the scan's own
@@ -240,14 +245,27 @@ function plywoodMat() {
   const edgeW = smoothstep(0.035, 0.0, dEdge).mul(0.3);
   // (patches, not stripes: the tracks only raise the odds; two noise scales + the grain decide the shape)
   const wearRaw = track.mul(0.4).add(edgeW).add(n3(1.3, 21).sub(0.5).mul(0.7)).add(n3(5.5, 4).sub(0.5).mul(0.35)).add(grain.sub(0.8).mul(0.35));
-  const worn = smoothstep(0.5, 0.7, wearRaw).mul(one.sub(side.mul(0.7)));
+  const worn = smoothstep(0.5, 0.7, wearRaw.add(diy.mul(0.16))).mul(one.sub(side.mul(0.7)));
   // (a thin deck paint: the plywood's grain and figure still read through it, matte; a little dirt in its low spots)
-  const paintC = mix(color(0x4f6470), color(0x5d7079), n3(0.8, 5)).mul(mix(float(0.92), float(1.06), n3(6, 2))).mul(grain.mul(0.22).add(0.82));
+  let paintC = mix(color(0x4f6470), color(0x5d7079), n3(0.8, 5)).mul(mix(float(0.92), float(1.06), n3(6, 2))).mul(grain.mul(0.22).add(0.82));
+  // (claude/biketerrain) the DIY kickers (aux.z = 1 / 2): the kids' own leftover paint - a faded red / an ochre yellow,
+  // worn through much further (the rain, the sun, every landing), their tag sprayed on the deck (tagAtlas: our own)
+  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;
+  const diyPaint = mix(color(0x8c3a2e), color(0xb08d38), step(1.5, diyId)).mul(mix(float(0.85), float(1.1), n3(2.2, 9))).mul(grain.mul(0.2).add(0.82));
+  paintC = mix(paintC, diyPaint, diy);
   const plyC = mix(ply.col, vec3(ply.col.g.mul(1.1)), 0.25).mul(vec3(1.0, 0.97, 0.92));     // (sun-greyed under the paint)
   let c = mix(paintC, plyC.mul(0.92), worn);
   // the sides: raw plywood with the edge plies (pale / dark layers along the height) where the face is cut
   const plies = mix(float(0.86), float(1.08), smoothstep(0.4, 0.6, fract(P.y.mul(55))));
   c = mix(c, mix(plyC.mul(plies), paintC, 0.35), side);
+  // the DIY tag: one cell of the atlas (by paint id) over the deck's first metre (s 0.2..1.25 along, v 0.1..1.15 across),
+  // flaked where the paint wore through
+  {
+    const tu = v.sub(0.1).div(1.05), tv = s.sub(0.2).div(1.05);
+    const inT = step(0, tu).mul(step(tu, 1)).mul(step(0, tv)).mul(step(tv, 1)).mul(diy).mul(one.sub(side));
+    const tg = texture(TAGS(), vec2(tu.clamp(0.002, 0.998).add(step(1.5, diyId)).mul(0.5), tv.clamp(0.002, 0.998)));
+    c = mix(c, tg.rgb.mul(grain.mul(0.15).add(0.85)), tg.a.mul(inT).mul(one.sub(worn.mul(0.75))));
+  }
   c = c.mul(one.sub(seam.mul(0.55))).mul(one.sub(screw.mul(0.5)));
   c = mix(c, color(0x8a8f94).mul(0.6), screw.mul(0.6));
   c = c.mul(mix(float(0.72), one, smoothstep(0.02, 0.2, P.y)));                // damp + grime at the foot
@@ -285,6 +303,27 @@ function steelPbrMat() {
   m.colorNode = t.col.mul(mix(float(1), float(1.25), top)).mul(mix(float(1), float(0.55), under)).min(0.95);
   m.roughnessNode = mix(t.rough.mul(1.1).add(0.12), t.rough.mul(0.5).add(0.08), top).mul(mix(float(1), float(1.4), under)).clamp(0.08, 0.95);
   m.normalNode = triplanarNormal(t.dN.mul(0.6));
+  return m;
+}
+/** the bench / pallet / scaffold-board wood: aux.z 0 the bench's stained slats, 1 the same + the kids' stickers
+ *  (claude/biketerrain: square stickers on a 14 cm 3-D cell grid, a white rim, four colours, peeled at the corners),
+ *  2 pale sun-greyed pallet / scaffold-board wood */
+function benchWoodMat() {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.7 });
+  const fib = mx_noise_float(vec3(P.x.mul(20), P.y.mul(2), P.z.mul(20))).mul(0.5).add(0.5);
+  let c = mix(color(0x7a4a2a), color(0x9a6238), n3(4, 2)).mul(mix(float(0.85), one, fib));
+  if (TERRAIN_STATE.on) {
+    const pale = mix(color(0x9c9078), color(0x7c705e), n3(3, 5)).mul(mix(float(0.8), one, fib));
+    const cell = floor(P.mul(7)), f = fract(P.mul(7)).sub(0.5).abs();
+    const h = hash(cell.x.add(cell.y.mul(57.3)).add(cell.z.mul(113.7))), h2 = hash(cell.x.mul(3.1).add(cell.z.mul(7.7)).add(cell.y.mul(17.1)).add(4.2));
+    const d = max(max(f.x, f.y), f.z);
+    const on = step(0.8, h).mul(step(1.5, aux.z).oneMinus()).mul(step(0.5, aux.z));
+    const stick = step(d, 0.34).mul(on), inner = step(d, 0.27);
+    const sc = mix(mix(color(0xd8342c), color(0xf2c12e), step(0.25, h2)), mix(color(0x2e7dd6), color(0x1d1d1d), step(0.75, h2)), step(0.5, h2));
+    c = mix(c, mix(color(0xf2f0ea), sc, inner), stick);
+    c = mix(c, pale, step(1.5, aux.z));
+  }
+  m.colorNode = c;
   return m;
 }
 /** THE PIECE (owner 2026-11-28: "K51"): 90s bubble letters - a spray cloud behind, a deep 3-D block, a fat black
@@ -444,7 +483,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
     wood: NEW ? plywoodMat() : woodMat(), concrete: NEW ? concretePbrMat() : concreteMat(), steel,
     // (claude/bikepolish) the lab houses' garden paths: concrete slabs on a 0.6 m grid, a touch darker
     paving: NEW ? concretePbrMat({ tint: 0.9 }) : concreteMat({ tint: 0xb3aea4 }), graffiti: graffitiMat(SPOT.wall.x0, SPOT.wall.x1, SPOT.wall.h),
-    benchwood: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.7 }); m.colorNode = mix(color(0x7a4a2a), color(0x9a6238), n3(4, 2)).mul(mix(float(0.85), one, mx_noise_float(vec3(P.x.mul(20), P.y.mul(2), P.z.mul(20))).mul(0.5).add(0.5))); return m; })(),
+    benchwood: benchWoodMat(),
     darksteel: new THREE.MeshStandardNodeMaterial({ color: 0x24382e, roughness: 0.5, metalness: 0.35 }),
     bin: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.2 }); m.colorNode = mix(color(0x2b4a38), color(0x3c6b4e), smoothstep(0.84, 0.86, aux.x)).mul(mix(float(0.8), one, n3(5, 1))); return m; })(),
     cone: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.6 }); const band = smoothstep(0.21, 0.215, aux.x).mul(smoothstep(0.33, 0.325, aux.x)); m.colorNode = mix(mix(color(0xe0531c), color(0x2a2a2a), step(aux.x, 0.035)), color(0xf0f0ea), band).mul(mix(float(0.78), one, n3(6, 4))); return m; })(),
@@ -463,6 +502,8 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
     soil: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); m.colorNode = mix(color(0x2e2117), color(0x4a3726), n3(8, 2)); return m; })(),
     shrub: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.8 }); m.colorNode = mix(color(0x23401d), color(0x3f6a2c), n3(12, 6)).mul(mix(float(0.7), one, smoothstep(0.2, 0.6, n3(40, 3)))); return m; })(),
     bollard: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.48, metalness: 0.5 }); m.colorNode = mix(color(0x2a2c2e), color(0x8a2a22), smoothstep(0.37, 0.375, aux.x).mul(smoothstep(0.44, 0.435, aux.x))); return m; })(),
+    // (claude/biketerrain) the dressing: tyres / castors, the cans + the trolley's handle (debug/bikeDressLook.js)
+    ...(TERRAIN_STATE.on ? dressMaterials(aux) : {}),
     advert: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3 }); m.colorNode = color(0xdfe6ea); m.emissiveNode = mix(color(0x2c5f8f), color(0xf2c12e), smoothstep(0.4, 0.6, fract(P.y.mul(0.45).add(P.z.mul(0.2))))).mul(0.35); return m; })(),
   };
   const gm = groundMat(G);
@@ -511,7 +552,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
       grass = new Grass(renderer, { preset: quality, lights: [lighting.sun, lighting.hemi].filter(Boolean) });
       grass.groundAt = (x, z) => terrainH(x, z);
       const F = SPOT.fine, GW = F.x1 - F.x0, GH = F.z1 - F.z0, data = new Uint8Array(GW * GH * 4), w = [0, 0, 0, 0];
-      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; if (SPOT_LAMPS.some((l) => Math.abs(l.x - x) < 0.8 && Math.abs(l.z - z) < 0.8)) return false; return !labHouseAt(x, z, 0.5); };
+      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; if (SPOT_LAMPS.some((l) => Math.abs(l.x - x) < 0.8 && Math.abs(l.z - z) < 0.8)) return false; if (TERRAIN_STATE.on && dressAt(x, z, 0.3)) return false; return !labHouseAt(x, z, 0.5); };
       for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
         const x = F.x0 + i + 0.5, z = F.z0 + j + 0.5;
         spotPaint(x, z, w);
@@ -521,12 +562,30 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
         // (the blades thin out over the raster's last 10 m: no straight edge where the field ends)
         const edge = Math.min(x - F.x0, F.x1 - x, z - F.z0, F.z1 - z), fade = Math.max(0, Math.min(1, (edge - 1) / 9)) ** 1.5;
         data[k] = Math.round(200 * (1 - worn * 0.7) * fade); data[k + 1] = Math.round((70 + 90 * v) * (1 - worn * 0.5)); data[k + 2] = Math.round(30 + 60 * (1 - v) + 80 * worn); data[k + 3] = v > 0.8 ? 40 : 0;
+        // (claude/biketerrain) the wild edges: uncut grass - longer, thicker, drier, flowering (wildness: the banks, the
+        // fences' feet, the bowl's outer rim, round the young trees; soft over metres, the raster bilinear: no step)
+        if (TERRAIN_STATE.on) { const wl = wildness(x, z) * (1 - worn); if (wl > 0) { data[k] = Math.min(255, Math.round(data[k] * (1 + 0.25 * wl))); data[k + 1] = Math.round(data[k + 1] + (250 - data[k + 1]) * wl); data[k + 2] = Math.round(data[k + 2] + (150 - data[k + 2]) * wl * 0.6); data[k + 3] = Math.max(data[k + 3], Math.round(70 * Math.max(0, wl - 0.5) * 2)); } }
       }
       const coverTex = new THREE.DataTexture(new Uint8Array(16), 2, 2, THREE.RGBAFormat); coverTex.needsUpdate = true;
       scene.add(grass.group);
       grass.field.addTile("spot", { terrain: fine, solids: [], trunks: [], cover: coverTex, types: { data, W: GW, H: GH }, bounds: { x0: F.x0, x1: F.x1, z0: F.z0, z1: F.z1 } });
     }
   } catch (e) { console.warn("[bike spot] grass failed:", e); grass = null; }
+  // ---- (claude/biketerrain) the weed clumps on the wild edges: one instanced draw, off every line
+  let weeds = null;
+  if (TERRAIN_STATE.on) {
+    const trunks = [...NEAR_TREES, ...YOUNG_TREES];
+    const keep = (x, z) => {
+      const w = spotPaint(x, z, [0, 0, 0, 0]);
+      if (w[0] + w[1] + w[2] + w[3] > 0.12) return false;
+      for (const [dx, dz] of [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) if (solidAt(x + dx, z + dz)) return false;
+      if (dressAt(x, z, 0.5) || labHouseAt(x, z, 0.6)) return false;
+      if (trunks.some(([tx, tz]) => (tx - x) ** 2 + (tz - z) ** 2 < 0.5) || SPOT_LAMPS.some((l) => (l.x - x) ** 2 + (l.z - z) ** 2 < 0.8)) return false;
+      return true;
+    };
+    weeds = buildWeeds(weedPlan(keep), terrainH);
+    if (weeds) scene.add(weeds);
+  }
   // ---- trees (the city's stylised ones, one instanced field)
   let trees = null;
   try {
@@ -537,7 +596,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
 
   console.log(`[bike spot look] ${(performance.now() - t0).toFixed(0)} ms: ground ${M.ground.fine.count} + ${M.ground.far.count} verts, ${M.parts.length} merged parts, ${M.houses.length} houses, ${M.trees.length} trees, grass ${!!grass}`);
   return {
-    lighting, pipe, ground: fine, far, meshes, grass, trees, M, lamps, time: T0, PCSS, PCSS_STATE, mats, pbr: LAB_MAT.pbr ? PBR : null,
+    lighting, pipe, ground: fine, far, meshes, grass, trees, M, lamps, weeds, time: T0, PCSS, PCSS_STATE, mats, pbr: LAB_MAT.pbr ? PBR : null,
     setTime(id) { lighting.apply(id); pipe.look(id); },
     /** (claude/bikelight) a lab time { base, hour, day } (viewer/bike/bikeTime.js): uniforms + sky only, no light added */
     setLabTime(t) { applyLabTime(lighting, pipe, t); this.time = t; },
