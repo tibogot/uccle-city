@@ -25,10 +25,23 @@ export async function buildBundle(root) {
     entryPoints: [path.join(root, "viewer", "tileWorker.js")], bundle: true, format: "esm", target: "es2022",
     write: false, metafile: true, legalComments: "inline", banner: { js: BANNER }, nodePaths: [mods], absWorkingDir: root, preserveSymlinks: true, logLevel: "silent",
   });
-  const src = r.outputFiles[0].text.replace(/\s*$/, "\n");
+  const src = canonical(r.outputFiles[0].text);
   const hash = createHash("sha1").update(src).digest("hex").slice(0, 16);
   const inputs = Object.keys(r.metafile.inputs).map((f) => f.replace(/\\/g, "/")).filter((f) => !f.includes("node_modules"));
   return { code: src + `self.__TILE_CODE_HASH = "${hash}";\n`, hash, inputs };
+}
+
+// rule bundle-same-everywhere (claude/smallfix1 2026-12-03, docs/rules/bundle-same-everywhere.md): esbuild writes one
+// "// <path>" comment per bundled module, the path RELATIVE TO absWorkingDir. The repo's own modules are inside the
+// checkout ("// viewer/tileData.js"), but the two from node_modules (meshoptimizer, three's earcut) are wherever
+// tools/worker/node_modules really is: through a worktree's junction (tools/build_worker.mjs had no preserveSymlinks)
+// "// ../../uccle-city/tools/worker/node_modules/...", from a temp copy "// ../../../Downloads/uccle-jobs/x/tools/...".
+// Same code, another stamp: every branch that ran build_worker.mjs in its worktree committed such a bundle and
+// tools/merge.mjs re-committed it after the merge ("Rebuild ... after merging ..." with 3 lines changed). So every
+// node_modules path comment is written as the main checkout writes it, and line ends are LF whatever the checkout has
+// (esbuild already writes LF from CRLF sources: kept as a guard, the gate row checks both).
+export function canonical(text) {
+  return text.replace(/\r\n?/g, "\n").replace(/^\/\/ [^\n]*?node_modules\//gm, "// tools/worker/node_modules/").replace(/\s*$/, "\n");
 }
 
 /** the committed bundle's stamped hash in a checkout (null if none) */

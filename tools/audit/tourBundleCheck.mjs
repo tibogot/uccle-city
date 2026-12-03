@@ -22,9 +22,10 @@ const QUIET = process.argv.includes("--quiet");
 let fails = 0;
 const check = (name, ok, msg) => { if (!ok) fails++; if (!ok || !QUIET) console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${msg}`); };
 
-// 1. the fresh build reproduces the committed stamp, built IN PLACE (the committed bundle is built from the working
-// copy, CRLF on Windows: a git-archive copy has LF and hashes differently) when no worker input changed since the
-// merge base; on a branch that changed one, the committed bundle is stale by design (only tools/merge.mjs rebuilds it)
+// 1. the fresh build reproduces the committed stamp, built IN PLACE when no worker input changed since the merge base
+// (claude/smallfix1: line ends never mattered - esbuild writes LF from CRLF sources, and git archive applies core.autocrlf
+// anyway; a copy elsewhere hashed differently only through its node_modules path comments, now canonical: gate row
+// bundlerepro); on a branch that changed one, the committed bundle is stale by design (only tools/merge.mjs rebuilds it)
 const git = (...a) => execFileSync("git", a, { cwd: HERE, encoding: "utf8" }).trim();
 let base = null;
 try { base = git("merge-base", "HEAD", "claude/foundation"); } catch { base = git("rev-parse", "HEAD"); }
