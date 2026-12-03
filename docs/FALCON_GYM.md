@@ -109,6 +109,19 @@ blender --factory-startup -b -P tools/blender/falconV2preview.py -- --glb <raw.g
 
 The build takes ~20 s; the pack ~80 s.
 
+**The peregrine look (2026-12-03, claude/falconB2, rule falcon-look).** The build's default is now `--look peregrine`
+and ships to `models/bird/v2p/` (the commands above with `v2p` for `v2`); `--look old` rebuilds the approved v2, which
+stays in `models/bird/v2/` for `?falconlook=old`. The look paints the black hood, the malar beside white cheeks, the
+white throat, the dark slate upperparts and blackish primaries on the same UVs (the face read on the Perch's frame 1 in
+the head bone's frame), shortens the tail's free part by 4 cm (`TAIL_CUT`), and in the Glide and the Flap closes the
+hand (`--hand 8,11,9,7`: deg per wing_feather_N_1 bone) and the tail (`--tailclose 13`, lifted 18 deg). Same mesh,
+rig, clips, triangles and texture sizes. Compare sheets (Cycles, OptiX, the same cameras for every glb):
+
+```
+blender --factory-startup -b -P tools/blender/falconLookSheet.py -- --glb <old.raw.glb> --glb <new.raw.glb> --names old,new --plumage adult|juvenile --out <dir>
+node tools/falconLookTest.mjs [<glb>]     # the gate row falconlook
+```
+
 - **The rig.** The download's own 95 joints, renamed to our bird rig's names where one exists (`BONEMAP`: Pelvis = hips, Humerus / Ulna / Aula = wing_1 / 2 / 3, TF2 / TF3 = tail_fan_1 / 2, Thigh ... Toe = UpperLeg ... Foot...). The others are kept as `b_<name>` (digits, clavicles, Spine2...), and our helpers are added: root, spine_3, tail_tip, wing_tip. 100 bones.
 - **The bind.** The importer's bone rest does not match the skin's bind, so the bind is the idle's frame 48 (`--bind`). The perch is exact.
 - **The frame.** Nose -Y, scaled so the glide's tips span 1.05 m (x0.587), the feet at the origin.
