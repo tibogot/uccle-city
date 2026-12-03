@@ -54,7 +54,7 @@ let codeP = null;
 const codeHash = () => (codeP ||= self.__TILE_CODE_HASH ? Promise.resolve(self.__TILE_CODE_HASH) : fetch(self.location.href, { cache: "no-cache" }).then((r) => r.text()).then(hash).catch(() => null));
 
 export function cacheKey(entry, lite, base, code) {
-  const { cache, cacheStore, ...e } = entry;
+  const { cache, cacheStore, spawn2Old, ...e } = entry;   // (claude/spawn2: ?spawn2=old reads / writes the same entries, one cache for the A/B)
   return hash(JSON.stringify({ e, lite: !!lite, base, code }));
 }
 
@@ -122,12 +122,13 @@ const deadline = (p, ms, what) => Promise.race([p, new Promise((res) => setTimeo
 // happens after the tile went back to the page (packed first, then put in the background).
 import { packTile, unpackTile } from "./tilePack.js";
 if (typeof caches !== "undefined") caches.delete("tilecache-v1").catch(() => {});   // (v1: the packer without shared references)
-const CNAME = "tilecache-v2", CAP_BYTES = 800 * 1048576;   // (~16 full tiles + the far ring)
+const CNAME = "tilecache-v2";
+let CAP_BYTES = 800 * 1048576;   // (~16 full tiles + the far ring)
 let warnedNull = false, warnedBad = false;
 const urlOf = (key, what) => `${self.location.origin}/__tilecache/${key}/${what}`;
 const tagMemo = new Map();          // url -> Promise<tag> (one HEAD per url per worker session)
 const tagNow = (url) => { if (!tagMemo.has(url)) tagMemo.set(url, realFetch(url, { method: "HEAD", cache: "no-cache" }).then((r) => tagOf(r)).catch(() => null)); return tagMemo.get(url); };
-async function capiGet(entry, lite, base) {
+async function capiGetOld(entry, lite, base) {
   if (entry.cache !== true || typeof caches === "undefined") return null;
   const code = await codeHash(); if (!code) return null;
   const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME);
@@ -150,7 +151,7 @@ async function capiGet(entry, lite, base) {
   c.put(urlOf(key, "meta"), new Response(JSON.stringify({ ...meta, at: Date.now() }), { headers: { "content-type": "application/json" } })).catch(() => {});   // (recently used)
   return r;
 }
-function capiPut(entry, lite, base, r, deps) {
+function capiPutOld(entry, lite, base, r, deps) {
   if (entry.cache !== true || typeof caches === "undefined") return;
   if ([...deps.values()].some((t) => t == null)) {                         // a dependency we cannot re-check: not cached
     if (!warnedNull) { warnedNull = true; console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: no ETag / Last-Modified on ${[...deps].filter(([, t]) => t == null).map(([u]) => u).slice(0, 4).join(", ")}`); }
@@ -179,6 +180,121 @@ function capiPut(entry, lite, base, r, deps) {
   })().catch((e) => console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: ${e?.message || e}`));
 }
 
+// ------------------------------------------------------------------------------- one tile = one pair (claude/spawn2)
+// (rule tile-cache-pair, docs/perf/SPAWN2_2026-12-03.md; ?spawn2=old: capiGetOld / capiPutOld above) a tile is TWO Cache
+// API entries, its blob ("tile") and its small "meta" (dependencies, LRU time, bytes). The old code let them part:
+//   - the LRU bump (a blind put of the meta after the read) could land after another worker's sweep had deleted both:
+//     the meta came back without its tile ("meta without its tile", 7 tiles in one falcon boot of 2026-12-02), and a
+//     read of it was a miss that left the orphan in place (read again on every visit, its bytes still counted by the
+//     sweep, so it evicted real tiles for it);
+//   - a blob whose meta never landed (the tab closed between the two puts, a failed put) was never seen by the sweep
+//     (it lists metas only): bytes on disk outside the cap, forever;
+//   - the deletes were fired without awaiting, in either order.
+// Now: the meta is the pair's commit record (the tile is written first, the meta last; a delete removes the meta first,
+// awaited, then the tile), both carry one write id (x-tile-id / meta.id: a meta and a blob of two different writes are
+// a stale pair), a half-present / stale / unreadable / short entry is a CLEAN miss that removes what is left of it
+// (said in the miss reason and logged in __tileTrace.cacheFix), the bump checks that the tile is still there (else it
+// takes its meta back out), and the sweep removes orphan metas, orphan blobs older than ORPHAN_MS (a younger one may be
+// another worker's write between its two puts) and counts every blob it keeps.
+let ORPHAN_MS = 120000;
+/** (claude/spawn2) half entries found and removed, handed to the page with the worker's next answer (tileWorker.js tt.cacheFix) */
+export const cacheFix = [];
+const fixed = (what, name, why) => { cacheFix.push({ what, name, why, at: Date.now() }); if (cacheFix.length > 64) cacheFix.shift(); };
+let writeN = 0;
+const newId = () => `${Date.now().toString(36)}-${(++writeN).toString(36)}-${Math.floor(Math.random() * 2 ** 31).toString(36)}`;
+/** remove one tile's pair: the meta first (a reader that finds no meta has a clean miss), then the blob */
+async function dropPair(c, key) {
+  await c.delete(urlOf(key, "meta")).catch(() => false);
+  await c.delete(urlOf(key, "tile")).catch(() => false);
+}
+async function capiGet(entry, lite, base) {
+  if (entry.cache !== true || typeof caches === "undefined") return null;
+  const code = await codeHash(); if (!code) return null;
+  const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME);
+  const half = async (why) => { say(entry, lite, `miss (half entry: ${why}, dropped)`); fixed("read", entry.name + (lite ? " (far)" : ""), why); await dropPair(c, key); return null; };
+  const metaR = await c.match(urlOf(key, "meta"));
+  if (!metaR) {
+    // a blob without its meta: another worker's write between its two puts (young), or an orphan (old: removed)
+    const t = await c.match(urlOf(key, "tile"));
+    if (t && Date.now() - (+t.headers.get("x-tile-at") || 0) > ORPHAN_MS) return half("tile without its meta");
+    say(entry, lite, "miss (not cached)", key); return null;
+  }
+  let meta = null;
+  try { meta = await metaR.json(); } catch {}
+  if (!meta || !Array.isArray(meta.deps)) return half("unreadable meta");
+  const tags = await Promise.all(meta.deps.map(([u]) => tagNow(u)));
+  if (meta.deps.some(([, t], i) => tags[i] !== t)) { say(entry, lite, `miss (a dependency changed: ${meta.deps.filter(([, t], i) => tags[i] !== t).slice(0, 2).map(([u, t]) => `${u.split("/").slice(-2).join("/")} ${t} -> ${tags[meta.deps.findIndex((d) => d[0] === u)]}`).join("; ")})`); await dropPair(c, key); return null; }
+  const res = await c.match(urlOf(key, "tile"));
+  if (!res) return half("meta without its tile");
+  const tid = res.headers.get("x-tile-id");
+  if ((meta.id || tid) && meta.id !== tid) return half("meta and tile of two different writes");
+  let buf;
+  try { buf = await res.arrayBuffer(); } catch (e) { return half(`tile body unreadable: ${e?.message || e}`); }
+  if (meta.bytes != null && buf.byteLength !== meta.bytes) return half(`tile ${buf.byteLength} bytes, its meta says ${meta.bytes}`);
+  let r;
+  try { r = unpackTile(buf, { old: entry.packOld === true }); }
+  catch (e) {
+    say(entry, lite, `miss (unreadable: ${e?.message || e})`);
+    if (!warnedBad) { warnedBad = true; console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: the stored tile does not read back (${e?.message || e}): dropped, rebuilt`); }
+    fixed("read", entry.name + (lite ? " (far)" : ""), "unreadable tile");
+    await dropPair(c, key); return null;
+  }
+  // (recently used) the bump, then the tile checked again: a sweep that removed the pair meanwhile does not get its meta back
+  (async () => {
+    await c.put(urlOf(key, "meta"), new Response(JSON.stringify({ ...meta, at: Date.now() }), { headers: { "content-type": "application/json" } }));
+    if (!(await c.match(urlOf(key, "tile")))) { await c.delete(urlOf(key, "meta")); fixed("bump", entry.name + (lite ? " (far)" : ""), "the tile left during the read: its meta taken back out"); }
+  })().catch(() => {});
+  return r;
+}
+/** store a built tile (the blob, then its meta = the commit), then the sweep; returns the background write's promise */
+function capiPut(entry, lite, base, r, deps) {
+  if (entry.cache !== true || typeof caches === "undefined") return null;
+  if ([...deps.values()].some((t) => t == null)) {                         // a dependency we cannot re-check: not cached
+    if (!warnedNull) { warnedNull = true; console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: no ETag / Last-Modified on ${[...deps].filter(([, t]) => t == null).map(([u]) => u).slice(0, 4).join(", ")}`); }
+    return null;
+  }
+  let blob;
+  try { blob = packTile(r, { old: entry.packOld === true }); } catch (e) { say(entry, lite, "not stored: " + e.message); return null; }   // (packed now: the caller transfers r's buffers)
+  return (async () => {
+    const code = await codeHash(); if (!code) return;
+    const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME), id = newId(), at = Date.now();
+    try {
+      await c.put(urlOf(key, "tile"), new Response(blob, { headers: { "content-type": "application/octet-stream", "x-tile-id": id, "x-tile-at": String(at), "x-tile-bytes": String(blob.byteLength) } }));
+      await c.put(urlOf(key, "meta"), new Response(JSON.stringify({ name: entry.name, lite: !!lite, at, bytes: blob.byteLength, id, deps: [...deps.entries()] }), { headers: { "content-type": "application/json" } }));
+    } catch (e) { await dropPair(c, key); throw e; }                       // (a quota error between the two: no half entry left)
+    await sweep(c);
+  })().catch((e) => console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: ${e?.message || e}`));
+}
+/** over CAP_BYTES: the least recently used PAIRS go (bytes, not a count); orphans of either half go first */
+async function sweep(c) {
+  const byKey = new Map();
+  for (const q of await c.keys()) {
+    const m = /\/__tilecache\/([^/]+)\/(meta|tile)$/.exec(q.url); if (!m) continue;
+    const e = byKey.get(m[1]) || {}; e[m[2]] = q; byKey.set(m[1], e);
+  }
+  const live = [];
+  let total = 0;
+  // (another worker's sweep can delete an entry between keys() and match(): it is skipped)
+  await Promise.all([...byKey].map(async ([key, e]) => {
+    if (e.meta && !e.tile) { await c.delete(e.meta).catch(() => false); fixed("sweep", key, "meta without its tile"); return; }
+    if (e.tile && !e.meta) {
+      const t = await c.match(e.tile); if (!t) return;
+      if (Date.now() - (+t.headers.get("x-tile-at") || 0) > ORPHAN_MS) { await c.delete(e.tile).catch(() => false); fixed("sweep", key, "tile without its meta"); }
+      else total += +t.headers.get("x-tile-bytes") || 0;                   // (another worker's write in progress: counted, kept)
+      return;
+    }
+    const res = await c.match(e.meta); if (!res) return;
+    const m = await res.json().catch(() => null);
+    if (!m) { await dropPair(c, key); fixed("sweep", key, "unreadable meta"); return; }
+    live.push([key, m.at || 0, m.bytes || 0]); total += m.bytes || 0;
+  }));
+  if (total <= CAP_BYTES) return;
+  live.sort((a, b) => a[1] - b[1]);
+  for (const [key, , b] of live) { if (total <= CAP_BYTES) break; await dropPair(c, key); total -= b; }
+}
+/** (claude/spawn2) for tools/audit/tileCachePairCheck.mjs: the Cache API store's steps, the cap and the orphan age */
+export const __capi = { get: capiGet, put: capiPut, getOld: capiGetOld, putOld: capiPutOld, sweep, setCap: (n) => { CAP_BYTES = n; }, setOrphanMs: (n) => { ORPHAN_MS = n; } };
+
 /** Build through the cache: returns the result (the caller then transfers its buffers). */
 export async function cached(entry, lite, base, build) {
   if (entry.cacheStore !== "idb") {
@@ -186,14 +302,15 @@ export async function cached(entry, lite, base, build) {
     // (round 4: no "cache off" on a slow read any more: the read's wall time includes OTHER tiles' builds on this worker
     // (a build runs for seconds without yielding; this worker holds several requests), which is what fired the 2.5-8 s
     // deadlines on 2026-11-16, with an empty cache too. A read past 30 s is a miss for that tile only)
-    const hit = await Promise.race([capiGet(entry, lite, base).catch((e) => { say(entry, lite, `miss (read error: ${e?.message || e})`); return null; }), new Promise((res) => setTimeout(() => res(null), 30000))]);
+    const get = entry.spawn2Old === true ? capiGetOld : capiGet, put = entry.spawn2Old === true ? capiPutOld : capiPut;   // (claude/spawn2, rule tile-cache-pair)
+    const hit = await Promise.race([get(entry, lite, base).catch((e) => { say(entry, lite, `miss (read error: ${e?.message || e})`); return null; }), new Promise((res) => setTimeout(() => res(null), 30000))]);
     if (hit) { hit.times = { ...(hit.times || {}), cache: true }; return hit; }
     const deps = new Map();
     recording.add(deps);
     let r;
     try { r = await build(); } finally { recording.delete(deps); }
     for (const [u, tg] of everFetched) if (!deps.has(u)) deps.set(u, tg);
-    if (!dead) capiPut(entry, lite, base, r, deps);
+    if (!dead) put(entry, lite, base, r, deps);
     return r;
   }
   if (dead) entry = { ...entry, cache: false };

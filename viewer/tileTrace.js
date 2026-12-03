@@ -13,7 +13,7 @@
 // plus the overlapping CPU users (the lazy collision world's per-tile builds, the hold's in-flight loads) per moment.
 const OFF = /[?&]tiletrace=0(&|$)/.test(location.search);
 const now = () => performance.now();
-const T = (globalThis.__tileTrace ||= { reqs: [], loads: [], cols: [], marks: [] });
+const T = (globalThis.__tileTrace ||= { reqs: [], loads: [], cols: [], marks: [], cacheFix: [] });
 
 /** a worker request: returns its record (filled by traceAnswer) */
 export function traceReq(name, lite, w, why) {
@@ -26,7 +26,10 @@ export function traceReq(name, lite, w, why) {
 export function traceAnswer(rec, tt) {
   if (!rec) return;
   rec.recv = now();
-  if (tt) { const o = performance.timeOrigin; rec.wIn = tt.in - o; rec.wOut = tt.out - o; rec.hit = tt.hit; rec.wHeld = tt.held; rec.cacheMs = tt.cacheMs; rec.buildMs = tt.buildMs; if (tt.miss) rec.miss = tt.miss; }
+  if (tt) { const o = performance.timeOrigin; rec.wIn = tt.in - o; rec.wOut = tt.out - o; rec.hit = tt.hit; rec.wHeld = tt.held; rec.cacheMs = tt.cacheMs; rec.buildMs = tt.buildMs; if (tt.miss) rec.miss = tt.miss;
+    // (claude/spawn2, rule tile-cache-pair) the half cache entries (meta without its tile, tile without its meta, a stale
+    // pair, unreadable) the worker found and removed: { what: read / bump / sweep, name, why, at }
+    if (tt.cacheFix) for (const f of tt.cacheFix) (T.cacheFix ||= []).push({ ...f, w: rec.w }); }
 }
 /** one loadTile: steps / waits recorded on it */
 export function traceLoad(name, why) {
@@ -43,6 +46,14 @@ export function traceLoad(name, why) {
     got(label, p) { p?.then?.(() => { rec.got[label] = Math.round(now() - rec.t0); }, () => { rec.got[label] = -1; }); return p; },
     done(extra) { rec.end = now(); Object.assign(rec, extra); },
   };
+}
+/** (claude/spawn2) one far tile load (main.js loadLiteTile): when each of its steps ended, ms after its start
+ *  (__tileTrace.lite: { name, t0, marks: [[label, ms]] }) */
+export function traceLite(name) {
+  if (OFF) return { mark() {} };
+  const rec = { name, t0: now(), marks: [] };
+  (T.lite ||= []).push(rec);
+  return { mark(label) { rec.marks.push([label, Math.round(now() - rec.t0)]); } };
 }
 /** the lazy collision world's tile build (character/cityHook.js): its wall span, for the overlap columns */
 export function traceCol(name, t0, t1, parts) { if (!OFF) T.cols.push({ name, t0, t1, ...parts }); }

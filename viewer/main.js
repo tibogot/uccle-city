@@ -7,7 +7,7 @@
 import { QUICK, quickCamera, quickReady } from "./quick.js";   // FIRST of all: ?quick=1 rewrites the URL's switches before any module reads them (docs/QUICKTEST.md)
 import { soundGate } from "./audio/soundGate.js";
 import { installKeyGuard, setBootGame, clearBoot, bindDev } from "./game/gameKeys.js";   // claude/gamekeys: ONE key registry per game state (rule game-keys-whitelist)
-import { traceReq, traceAnswer, traceLoad, traceMark } from "./tileTrace.js";   // claude/tilespeed: the per-tile timeline (window.__tileTimeline)   // FIRST: every AudioContext after it is gated (all sound off by default; ?sound=1)
+import { traceReq, traceAnswer, traceLoad, traceMark, traceLite } from "./tileTrace.js";   // claude/tilespeed: the per-tile timeline (window.__tileTimeline)   // FIRST: every AudioContext after it is gated (all sound off by default; ?sound=1)
 import { laneHits } from "./traffic/borderPark.js";   // trafpark: parked cars under a neighbour tile's lanes
 import { createCarProbe, CARPROBE_OFF } from "./carProbe.js";   // claude/cars1: the cars' reflection probe
 import * as THREE from "three/webgpu";
@@ -128,10 +128,13 @@ import { cityWeather } from "./weather/cityWeather.js";   // WEATHER: rain, snow
 import { farBuildingMaterial } from "./farLook.js";   // farcity: the far tiles' façades (docs/FARCITY.md)
 import { RING_TEST, ringSet, inRing as inRingCC } from "./ringTest.js";   // allocrate: point-in-ring tests without iterator garbage (?ringtest=old)
 import { placeLink, bootTile, atBearing, parseAt } from "./placeLink.js";   // villamark: ?place=<id> links, the boot tile under ?at, the third-person start at ?at
-import { setBootStart, coverLifted, whenNeeded, whenXmasNeeded, neededAtReveal, setRevealCamera, nearModel, gatesPending } from "./bootGate.js";   // boot2: ?bootdefer=1: far landmarks / bridges after the cover (off by default)
+import { setBootStart, coverLifted, afterCover, whenNeeded, whenXmasNeeded, neededAtReveal, setRevealCamera, nearModel, gatesPending } from "./bootGate.js";   // boot2: ?bootdefer=1: far landmarks / bridges after the cover (off by default)
 
 const DATA = new URL("../data/tiles/", import.meta.url);
 const params = new URLSearchParams(location.search);
+// claude/spawn2 (docs/perf/SPAWN2_2026-12-03.md, rules tile-cache-pair + spawn-layers-early): ?spawn2=old = the tile cache's
+// meta / blob apart (viewer/tileCache.js capiGetOld / capiPutOld) AND loadTile's layers started only when loadTile starts
+const SPAWN2_OLD = params.get("spawn2") === "old";
 // claude/gamekeys (rule game-keys-whitelist, ?gamekeys=old = before): the key guard first, before any other key listener;
 // a ?game= boot is that game's keys from the first frame (viewer/game/gameKeys.js)
 installKeyGuard(); setBootGame(params.get("game"));
@@ -904,6 +907,7 @@ function tileData(entry, lite = false, viaBoot = false, viaHold = false, why = "
     roadsR: ROADS_R,                                                                                 // claude/roads (rule 38): smooth lane offsets, the band only off measured streets, restricted service roads out of the traffic (docs/ROADS_R.md), ?roads=old = before
     tramFit: params.get("tramfit") !== "old",                                                       // claude/tramfit (rule 32): the tram tracks fitted to the measured street (data/tramfit, viewer/track.js tramTracks), ?tramfit=old = the OSM ways as they are (rails under the kerb / on the sidewalk)
     cache: params.get("tilecache") !== "0",
+    spawn2Old: SPAWN2_OLD,                                                                           // claude/spawn2 (rule tile-cache-pair): ?spawn2=old = the cache's meta and blob evicted / bumped apart (half entries left in place); not in the cache key
     packOld: params.get("tilepack") === "old",                                                       // claude/tilespeed (rule tile-cache-roundtrip): ?tilepack=old = the cache blob layout before (6 of 9 police ring tiles never read back)
     cacheStore: params.get("tilecache") === "idb" ? "idb" : "capi" };                               // perfgame round 4: the Cache API store (viewer/tileCache.js), ?tilecache=idb = IndexedDB as before                                                        // built tiles kept in IndexedDB (viewer/tileCache.js); boot2: ON by default (return visits: cover 30-31 s -> 20-25 s, docs/BOOT.md), ?tilecache=0 off
   const key = `${entry.name}|${lite ? 1 : 0}`;
@@ -943,6 +947,7 @@ function prefetchTiles(entries, lite = false, viaBoot = false, viaHold = false) 
     if (tilePrefetch.has(key)) continue;
     if (TILE_ONCE && (inFlight.has(key) || (!lite && tileTaken(e.name)))) continue;   // (tile-request-once: building, loaded or loading already)
     const p = tileData(e, lite, viaBoot, viaHold, "prefetch");
+    if (!lite) prefetchLayers(e);                // (claude/spawn2, rule spawn-layers-early) its other files now, beside the worker build
     p.catch(() => tilePrefetch.delete(key));
     tilePrefetch.set(key, p);
   }
@@ -1013,7 +1018,9 @@ function pumpBoot() {
  *  flat-coloured UrbIS solids. 2 draw calls, no shadows, no per-frame work. */
 const texLoader = new THREE.TextureLoader();
 async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe: the cars' reflection probe's copy, viewer/carProbe.js: no trees, no main-view compile)
+  const TL = traceLite(entry.name + (probe ? " (probe)" : ""));     // (claude/spawn2: __tileTrace.lite)
   const d = await tileData(entry, true);
+  TL.mark("data");
   const g = new THREE.Group();
   g.name = `${entry.name}-lite`;
   const tg = new THREE.BufferGeometry();
@@ -1028,6 +1035,7 @@ async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe:
     if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tm.map = tex; tm.color.set(0xffffff); textures.push(tex); treeKit()?.noteGround(tex.image); }
     // (claude/autumncrowns, rule autumn-crowns) the photo's canopy turns with the city's crowns (crownLook.js orthoAutumn)
     if (tex && CROWNS_POOL) tm.colorNode = orthoAutumnColor();
+    TL.mark("ortho");
   }
   g.add(new THREE.Mesh(tg, tm));
   const bg = new THREE.BufferGeometry();
@@ -1049,14 +1057,17 @@ async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe:
   let trees = null;
   if (SMOOTH && entry.files.features && !probe) {
     const f = await getJSON(entry.files.features).catch(() => null);
+    TL.mark("features");
     const b = { x0: entry.bounds.x[0], x1: entry.bounds.x[1], z0: entry.bounds.z[0], z1: entry.bounds.z[1] };
     if (f?.trees) f.trees = await groundTreesClear(villaTreesClear(cityFuel.treesClear(f.trees)));   // as the full tile (viewer/fuel/cityFuel.js; the villa's built rings)
     const ys = new Map((f?.trees || []).map((t) => [`${t.x},${t.z}`, t.y]));
     trees = f?.trees?.length && ys.values().next().value != null
       ? buildFarTreeField(f.trees, (x, z) => ys.get(`${x},${z}`), (x, z) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) : null;
     if (trees) { g.add(trees.mesh); updaters.push(trees.update); }
+    TL.mark("trees");
   }
   if (!probe) await preCompile(g, TILE_FADE);       // its shaders (and its fading copies') before its first frame
+  TL.mark("compiled");   // (claude/spawn2: under the play loader the far tiles' data + photo + trees take ~0.5-2 s, this await the rest: the hold's compile queue)   // (claude/spawn2: under the play loader the far tiles' data + photo + trees take ~0.5 s, this await the rest: the hold's compile queue)
   if (group) group.add(g);
   // heap (docs/HEAP.md, ?litedrop=old): its terrain and solids are read by nothing on the CPU once uploaded
   if (LITE_DROP) { dropAfterUpload(g, { tag: "far", filter: (o) => o.name !== "far-trees" && o !== trees?.mesh }); }
@@ -1070,6 +1081,51 @@ async function loadLiteTile(entry, group, { probe = false } = {}) {   // (probe:
       g.removeFromParent();
     },
   };
+}
+
+// ---------------------------------------------------------------- a tile's other files, early (claude/spawn2)
+// (rule spawn-layers-early, docs/perf/SPAWN2_2026-12-03.md; ?spawn2=old: started when loadTile starts, as before)
+// loadTile waits for a tile's other files (the street life's worker layout, gardens, plants, stops, furniture, street
+// kit, fuel, two-wheelers, ivy, the street-life doc, the orthophoto) only once the tile worker has answered and the
+// loadTile has started; under the boot cover / the play loader the ring's answers wait (parked) for the main thread,
+// and THEN each layer's fetch, its JSON parse and the street-life worker's queue (one tile after the other, the spawn's
+// last tile behind all others) started: 0.3-5 s of waits per tile, street life 4.6-8.9 s. Now a full tile prefetched
+// while the cover / the loader is up (the boot ring, the hold's ring) starts them at its worker request; loadTile takes
+// them. The same files and the same work, only sooner; after the boot (no cover, no loader) nothing changes.
+const LAYERS_EARLY = !SPAWN2_OLD;
+const LAYERS_TTL = 120000;                       // (a prefetched tile the stream never loads: its files dropped)
+const layerPre = new Map();                     // name -> { at, L }
+let coverDone = false;
+afterCover().then(() => { coverDone = true; });
+/** start one full tile's other files: { streetLife (true: its worker layout posted), fuel, stops, furn, sk, tw, slDoc, gardens, ivy, plants, ortho } */
+function tileLayers(entry) {
+  const F = entry.files;
+  if (VILLA_GARDEN_V3) cityGardens.extraHedges = { H9: VILLA_HEDGE_RUNS };   // (as loadTile sets it before the gardens' fetch)
+  return {
+    at: performance.now(),
+    streetLife: cityStreetLife.prefetch(entry.name),
+    fuel: cityFuel.fetchTile(entry.name), stops: cityStops.fetchTile(entry.name), furn: cityFurniture.fetchTile(entry.name),
+    sk: cityStreetKit.fetchTile(entry.name), tw: cityTwoWheelers.fetchTile(entry.name),
+    slDoc: LAMP_EXTRAS || KERB_BARRIERS ? fetch(new URL(`../streetlife/${entry.name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+    gardens: cityGardens.fetchTile(entry.name), ivy: cityIvy.fetchTile(entry.name), plants: cityPlants.fetchTile(entry.name),
+    ortho: F.ortho ? texLoader.loadAsync(new URL(F.ortho, DATA).href).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }).catch(() => null) : null,
+  };
+}
+/** (prefetchTiles) a full tile's worker request while the boot cover / the play loader is up: its other files too */
+function prefetchLayers(entry) {
+  if (!LAYERS_EARLY || layerPre.has(entry.name) || (coverDone && !playLoader.active)) return;
+  const t = performance.now();
+  for (const [k, v] of layerPre) if (t - v.at > LAYERS_TTL) { layerPre.delete(k); v.L.ortho?.then((x) => x?.dispose()); }
+  layerPre.set(entry.name, { at: t, L: tileLayers(entry) });
+  traceMark(`layers ${entry.name} early`);
+}
+/** loadTile: the files started early for this tile (taken once), or null */
+function takeLayers(entry) {
+  const p = layerPre.get(entry.name);
+  if (!p) return null;
+  layerPre.delete(entry.name);
+  if (performance.now() - p.at > LAYERS_TTL) { p.L.ortho?.then((x) => x?.dispose()); return null; }
+  return p.L;
 }
 
 /** Load and build one tile into the shared layer groups. Returns what the viewer needs from it. */
@@ -1092,24 +1148,29 @@ async function loadTile(entry, { layers, contourOn, verbose, why = "stream" }) {
   const ups = [];
   const t0 = performance.now();
   // the street-life layer (viewer/streetlife/cityStreetLife.js) builds in its own worker meanwhile, into the features group
+  // (claude/spawn2, rule spawn-layers-early) the files a prefetch started already (its worker request under the cover /
+  // the loader), else started now (?spawn2=old: always now)
+  const E = takeLayers(entry);
+  if (E && TR.on) TR.rec.early = Math.round(t0 - E.at);
   const streetLifeP = TR.got("streetlife", cityStreetLife.tile(entry.name, own.features));
-  const fuelP = TR.got("fuel", cityFuel.fetchTile(entry.name));         // the petrol stations (viewer/fuel/cityFuel.js), ?fuel=old off
-  const stopsP = TR.got("stops", cityStops.fetchTile(entry.name));       // the STIB stops and ad panels (viewer/stops/cityStops.js), ?stops=old off
-  const furnP = TR.got("furniture", cityFurniture.fetchTile(entry.name));    // benches, bike hoops / boxes, bins, glass banks (viewer/furniture2/), ?furniture=old off
-  const skP = TR.got("streetkit", cityStreetKit.fetchTile(entry.name));      // road signs, plate posts, Villo stations (viewer/streetkit/), ?streetkit=old off
-  const twP = TR.got("twowheel", cityTwoWheelers.fetchTile(entry.name));    // (motorbike round 2: the shops the parked two-wheelers gather near)
+  const fuelP = TR.got("fuel", E ? E.fuel : cityFuel.fetchTile(entry.name));         // the petrol stations (viewer/fuel/cityFuel.js), ?fuel=old off
+  const stopsP = TR.got("stops", E ? E.stops : cityStops.fetchTile(entry.name));       // the STIB stops and ad panels (viewer/stops/cityStops.js), ?stops=old off
+  const furnP = TR.got("furniture", E ? E.furn : cityFurniture.fetchTile(entry.name));    // benches, bike hoops / boxes, bins, glass banks (viewer/furniture2/), ?furniture=old off
+  const skP = TR.got("streetkit", E ? E.sk : cityStreetKit.fetchTile(entry.name));      // road signs, plate posts, Villo stations (viewer/streetkit/), ?streetkit=old off
+  const twP = TR.got("twowheel", E ? E.tw : cityTwoWheelers.fetchTile(entry.name));    // (motorbike round 2: the shops the parked two-wheelers gather near)
   if (VILLA_GARDEN_V3) cityGardens.extraHedges = { H9: VILLA_HEDGE_RUNS };   // (villa3 job 5: the villa's hedges are the city's modules)
   // (claude/reality2, rule lamp-extras) the street life's shopfront faces: wall lanterns, baskets, green tram poles
   // (rule kerb-furniture) and its school faces: the hairpin barriers along their kerb
-  const slDocP = LAMP_EXTRAS || KERB_BARRIERS ? fetch(new URL(`../streetlife/${entry.name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null);
+  const slDocP = E ? E.slDoc : LAMP_EXTRAS || KERB_BARRIERS ? fetch(new URL(`../streetlife/${entry.name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null);
   const faceOf = ({ face: f }) => ({ x: f.x, z: f.z, y: f.y, nx: f.nx, nz: f.nz, w: f.w, eaves: f.eaves });
   const frontsP = slDocP.then((d) => (d?.pois || []).filter((p) => p.face && !["atm", "school", "civic"].includes(p.kind)).map(faceOf));
   const schoolsP = slDocP.then((d) => (d?.pois || []).filter((p) => p.face && p.kind === "school").map(faceOf));
-  const gardensP = TR.got("gardens", cityGardens.fetchTile(entry.name));   // front-garden walls, railings, gates, hedges (viewer/gardens/), on by default, ?gardens=0 off
-  const ivyP = TR.got("ivy", cityIvy.fetchTile(entry.name));           // ivy on walls, climbers on railings (viewer/plants/cityIvy.js), ?ivy=0 off
-  const plantsP = TR.got("plants", cityPlants.fetchTile(entry.name));     // shrubs, bed plants, beds, window boxes (viewer/plants/), on by default, ?plants=0 off
+  const gardensP = TR.got("gardens", E ? E.gardens : cityGardens.fetchTile(entry.name));   // front-garden walls, railings, gates, hedges (viewer/gardens/), on by default, ?gardens=0 off
+  const ivyP = TR.got("ivy", E ? E.ivy : cityIvy.fetchTile(entry.name));           // ivy on walls, climbers on railings (viewer/plants/cityIvy.js), ?ivy=0 off
+  const plantsP = TR.got("plants", E ? E.plants : cityPlants.fetchTile(entry.name));     // shrubs, bed plants, beds, window boxes (viewer/plants/), on by default, ?plants=0 off
   // the orthophoto for the textured ground's far blend (docs/materials/GROUND.md), fetched alongside the tile data
-  const orthoP = groundLook() && F.ortho ? texLoader.loadAsync(new URL(F.ortho, DATA).href).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }).catch(() => null) : null;
+  if (E?.ortho && !groundLook()) E.ortho.then((t) => t?.dispose());   // (no textured ground: no far blend, the early photo unused)
+  const orthoP = E && groundLook() && F.ortho ? E.ortho : groundLook() && F.ortho ? texLoader.loadAsync(new URL(F.ortho, DATA).href).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }).catch(() => null) : null;
   if (TR.on) TR.got("slDoc", slDocP), TR.got("ortho", orthoP);
   let d = await tileData(entry);                    // (heap: let go at the end, docs/HEAP.md: only what the tile keeps stays)
   if (TR.on) TR.rec.got.data = Math.round(performance.now() - TR.rec.t0);

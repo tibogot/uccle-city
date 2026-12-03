@@ -61,6 +61,8 @@ const C = read("viewer/tileCache.js");
 ok(!/capiGet\([^)]*\)\.catch\(\(\) => null\)/.test(C), "tileCache: capiGet's failure is not swallowed silently (.catch(() => null) gone)");
 ok(/catch \(e\) \{\s*say\(entry, lite, `miss \(unreadable:/.test(C) && /c\.delete\(urlOf\(key, "meta"\)\); c\.delete\(urlOf\(key, "tile"\)\); return null;\s*\}/.test(C), "tileCache: an unreadable blob is said (the miss reason) and dropped");
 ok(/if \(!warnedBad\) \{ warnedBad = true; console\.warn\(/.test(C), "tileCache: an unreadable blob is warned once a session");
+// (claude/spawn2, rule tile-cache-pair) the default store is capiGet's pair version (capiGetOld = ?spawn2=old): there too
+ok(/catch \(e\) \{\s*say\(entry, lite, `miss \(unreadable:[\s\S]{0,400}?await dropPair\(c, key\); return null;\s*\}/.test(C.slice(C.indexOf("async function capiGet(entry"))), "tileCache (pair store): an unreadable blob is said and its pair dropped");
 ok(/unpackTile\(await res\.arrayBuffer\(\), \{ old: entry\.packOld === true \}\)/.test(C) && /packTile\(r, \{ old: entry\.packOld === true \}\)/.test(C), "tileCache: ?tilepack=old switches both the writer and the reader");
 const W = read("viewer/tileWorker.js");
 ok(/tt\.miss = missWhy\.get\(/.test(W), "tileWorker: the miss reason goes back to the page with the answer (__tileTrace)");

@@ -3,7 +3,7 @@
 // workers don't see the page's import map and vendor/roads imports three's earcut by bare name.
 // Built tiles are kept in IndexedDB (viewer/tileCache.js): a second visit reads them back instead (?tilecache=0: off).
 import { buildTileData, buildLiteData, transferables, setBuiltTiles } from "./tileData.js";
-import { cached, missWhy } from "./tileCache.js";
+import { cached, missWhy, cacheFix } from "./tileCache.js";
 
 // errors outside a build's own try (a rejected promise nobody awaits, a throw in a callback) never reached the page:
 // forwarded as { fatal } (main.js: console.error + the loader's error line)
@@ -24,6 +24,7 @@ self.onmessage = async (e) => {
     if (tt.hit) tt.cacheMs = Math.round(epoch() - tt.in);
     tt.out = epoch(); held--;
     if (!tt.hit) tt.miss = missWhy.get(`${entry.name}|${lite ? 1 : 0}`) ?? "?";
+    if (cacheFix.length) tt.cacheFix = cacheFix.splice(0);   // (claude/spawn2, rule tile-cache-pair) half entries this worker removed since its last answer
     self.postMessage({ id, r, tt }, [...transferables(r)]);
   } catch (err) {
     held = Math.max(0, held - 1);

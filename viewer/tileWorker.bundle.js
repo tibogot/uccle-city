@@ -6181,14 +6181,14 @@ function buildRoundaboutGeometry(node, arms) {
       const pts = [armPoint(a, a.trim, tR)];
       if (fr2) pts.push(...fr2.pts);
       if (fr2 && fl2) {
-        let sweep = wrap2Pi(fl2.angle - fr2.angle);
-        if (sweep > gap + 0.35) {
+        let sweep2 = wrap2Pi(fl2.angle - fr2.angle);
+        if (sweep2 > gap + 0.35) {
           if (isCurb && !node.issues.some((q) => q.code === "ring-crowded")) {
             node.issues.push({ level: "error", code: "ring-crowded", msg: "Roundabout entries overlap \u2014 spread the roads or enlarge the ring", x: node.x, z: node.z, nodeId: node.id });
           }
-          sweep = 0;
+          sweep2 = 0;
         }
-        pts.push(...arcPoints(node.x, node.z, rad, fr2.angle, fr2.angle + sweep, 0.08));
+        pts.push(...arcPoints(node.x, node.z, rad, fr2.angle, fr2.angle + sweep2, 0.08));
         pts.push(...fl2.pts.slice().reverse());
       }
       pts.push(armPoint(b, b.trim, tL));
@@ -6580,15 +6580,15 @@ function roundaboutConnectors(node, arms) {
         const out = inner ? aj.depart[0] : aj.depart[aj.depart.length - 1];
         const aIn = ai.th - Math.asin(clamp(lane.t / rr, -0.95, 0.95)) - 0.3;
         const aOut = aj.th + Math.asin(clamp(-out.t / rr, -0.95, 0.95)) + 0.3;
-        let sweep = wrap2Pi(aIn - aOut);
-        if (sweep < 0.15) sweep += Math.PI * 2;
+        let sweep2 = wrap2Pi(aIn - aOut);
+        if (sweep2 < 0.15) sweep2 += Math.PI * 2;
         const pIn = [node.x + Math.cos(aIn) * rr, node.z + Math.sin(aIn) * rr];
-        const pOut = [node.x + Math.cos(aIn - sweep) * rr, node.z + Math.sin(aIn - sweep) * rr];
+        const pOut = [node.x + Math.cos(aIn - sweep2) * rr, node.z + Math.sin(aIn - sweep2) * rr];
         const p0 = armPoint(ai, ai.trim, lane.t);
         const p3 = armPoint(aj, aj.trim, out.t);
         const entry = connectorCurve(p0, ai.th + Math.PI, pIn, aIn - Math.PI / 2);
-        const arc = arcPoints(node.x, node.z, rr, aIn, aIn - sweep, 0.08);
-        const exit = connectorCurve(pOut, aIn - sweep - Math.PI / 2, p3, aj.th);
+        const arc = arcPoints(node.x, node.z, rr, aIn, aIn - sweep2, 0.08);
+        const exit = connectorCurve(pOut, aIn - sweep2 - Math.PI / 2, p3, aj.th);
         cons.push({
           from: { arm: ai, lane },
           to: { arm: aj, lane: out },
@@ -14287,16 +14287,16 @@ function measureLineFit(net, prep, surf, opts = {}) {
       }
       const lo = f.eR[i] + f.R[i], hi = f.eL[i] + f.L[i], W0 = e[e.length - 1] - e[0], W1 = hi - lo;
       const w0 = type.map((_, k) => e[k + 1] - e[k]);
-      const fixed = type.map((ty, k) => ty === "parking" ? Math.min(w0[k], PARK_W) : null);
-      const fx0 = w0.reduce((a, w, k) => a + (fixed[k] != null ? w : 0), 0), fx1 = fixed.reduce((a, w) => a + (w ?? 0), 0);
+      const fixed2 = type.map((ty, k) => ty === "parking" ? Math.min(w0[k], PARK_W) : null);
+      const fx0 = w0.reduce((a, w, k) => a + (fixed2[k] != null ? w : 0), 0), fx1 = fixed2.reduce((a, w) => a + (w ?? 0), 0);
       const rest = (W1 - fx1) / Math.max(1e-6, W0 - fx0);
       if (fx0 && (W0 - fx0 < 0.5 || rest < 0.5)) anyLinear = true;
-      return { e, type, w0, fixed, rest, lo, W0, W1 };
+      return { e, type, w0, fixed: fixed2, rest, lo, W0, W1 };
     });
-    f.B = lay2.map(({ e, type, w0, fixed, rest, lo, W0, W1 }) => {
-      const linear = anyLinear || !fixed.some((x) => x != null);
+    f.B = lay2.map(({ e, type, w0, fixed: fixed2, rest, lo, W0, W1 }) => {
+      const linear = anyLinear || !fixed2.some((x) => x != null);
       const n = [lo];
-      for (let k = 0; k < type.length; k++) n.push(n[k] + (linear ? w0[k] * W1 / Math.max(1e-6, W0) : fixed[k] ?? w0[k] * rest));
+      for (let k = 0; k < type.length; k++) n.push(n[k] + (linear ? w0[k] * W1 / Math.max(1e-6, W0) : fixed2[k] ?? w0[k] * rest));
       return { e, n };
     });
   }
@@ -16338,13 +16338,13 @@ function placeLanes(seg, mouthA, mouthB, Q) {
     const lo = drive.offR[i], hi = drive.offL[i], W1 = hi - lo;
     const bayR = kerbR.off[i] < lo - 0.3, bayL = kerbL.off[i] > hi + 0.3;
     const wid = lanes.map((l, k) => l.type === "parking" && (k < P.sb.nR && bayR || k >= P.sb.nR && bayL) ? 0 : l.width);
-    const fixed = lanes.map((l, k) => l.type === "parking" && wid[k] ? Math.min(wid[k], PARK_W2) : null);
-    const fx = fixed.reduce((a, w) => a + (w ?? 0), 0), rest0 = wid.reduce((a, w, k) => a + (fixed[k] == null ? w : 0), 0);
+    const fixed2 = lanes.map((l, k) => l.type === "parking" && wid[k] ? Math.min(wid[k], PARK_W2) : null);
+    const fx = fixed2.reduce((a, w) => a + (w ?? 0), 0), rest0 = wid.reduce((a, w, k) => a + (fixed2[k] == null ? w : 0), 0);
     const scale = rest0 > 0 ? (W1 - fx) / rest0 : 1;
     const linear = scale < 0.5 || !(W1 > 0);
     const tot = wid.reduce((a, w) => a + w, 0) || 1;
     const pos = [lo];
-    for (let k = 0; k < lanes.length; k++) pos.push(pos[k] + (linear ? wid[k] * W1 / tot : fixed[k] ?? wid[k] * scale));
+    for (let k = 0; k < lanes.length; k++) pos.push(pos[k] + (linear ? wid[k] * W1 / tot : fixed2[k] ?? wid[k] * scale));
     let narrow = false;
     for (let k = 0; k < lanes.length; k++) if (LANE_TYPES[lanes[k].type]?.drive && pos[k + 1] - pos[k] < MIN_LANE && wid[k] > 0) narrow = true;
     for (let k = 0, j = 0; k < lanes.length; k++) if (LANE_TYPES[lanes[k].type]?.drive) {
@@ -25092,7 +25092,7 @@ function hash3(s) {
 var codeP = null;
 var codeHash = () => codeP ||= self.__TILE_CODE_HASH ? Promise.resolve(self.__TILE_CODE_HASH) : fetch(self.location.href, { cache: "no-cache" }).then((r) => r.text()).then(hash3).catch(() => null);
 function cacheKey(entry, lite, base, code) {
-  const { cache, cacheStore, ...e } = entry;
+  const { cache, cacheStore, spawn2Old, ...e } = entry;
   return hash3(JSON.stringify({ e, lite: !!lite, base, code }));
 }
 var tagOf = (r) => !r.ok ? `status:${r.status}` : r.headers.get("etag") || r.headers.get("last-modified") || null;
@@ -25168,7 +25168,7 @@ var tagNow = (url) => {
   if (!tagMemo.has(url)) tagMemo.set(url, realFetch(url, { method: "HEAD", cache: "no-cache" }).then((r) => tagOf(r)).catch(() => null));
   return tagMemo.get(url);
 };
-async function capiGet(entry, lite, base) {
+async function capiGetOld(entry, lite, base) {
   if (entry.cache !== true || typeof caches === "undefined") return null;
   const code = await codeHash();
   if (!code) return null;
@@ -25208,7 +25208,7 @@ async function capiGet(entry, lite, base) {
   });
   return r;
 }
-function capiPut(entry, lite, base, r, deps) {
+function capiPutOld(entry, lite, base, r, deps) {
   if (entry.cache !== true || typeof caches === "undefined") return;
   if ([...deps.values()].some((t) => t == null)) {
     if (!warnedNull) {
@@ -25249,9 +25249,161 @@ function capiPut(entry, lite, base, r, deps) {
     }
   })().catch((e) => console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: ${e?.message || e}`));
 }
+var ORPHAN_MS = 12e4;
+var cacheFix = [];
+var fixed = (what, name, why) => {
+  cacheFix.push({ what, name, why, at: Date.now() });
+  if (cacheFix.length > 64) cacheFix.shift();
+};
+var writeN = 0;
+var newId = () => `${Date.now().toString(36)}-${(++writeN).toString(36)}-${Math.floor(Math.random() * 2 ** 31).toString(36)}`;
+async function dropPair(c, key) {
+  await c.delete(urlOf(key, "meta")).catch(() => false);
+  await c.delete(urlOf(key, "tile")).catch(() => false);
+}
+async function capiGet(entry, lite, base) {
+  if (entry.cache !== true || typeof caches === "undefined") return null;
+  const code = await codeHash();
+  if (!code) return null;
+  const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME);
+  const half2 = async (why) => {
+    say(entry, lite, `miss (half entry: ${why}, dropped)`);
+    fixed("read", entry.name + (lite ? " (far)" : ""), why);
+    await dropPair(c, key);
+    return null;
+  };
+  const metaR = await c.match(urlOf(key, "meta"));
+  if (!metaR) {
+    const t = await c.match(urlOf(key, "tile"));
+    if (t && Date.now() - (+t.headers.get("x-tile-at") || 0) > ORPHAN_MS) return half2("tile without its meta");
+    say(entry, lite, "miss (not cached)", key);
+    return null;
+  }
+  let meta = null;
+  try {
+    meta = await metaR.json();
+  } catch {
+  }
+  if (!meta || !Array.isArray(meta.deps)) return half2("unreadable meta");
+  const tags = await Promise.all(meta.deps.map(([u]) => tagNow(u)));
+  if (meta.deps.some(([, t], i) => tags[i] !== t)) {
+    say(entry, lite, `miss (a dependency changed: ${meta.deps.filter(([, t], i) => tags[i] !== t).slice(0, 2).map(([u, t]) => `${u.split("/").slice(-2).join("/")} ${t} -> ${tags[meta.deps.findIndex((d) => d[0] === u)]}`).join("; ")})`);
+    await dropPair(c, key);
+    return null;
+  }
+  const res = await c.match(urlOf(key, "tile"));
+  if (!res) return half2("meta without its tile");
+  const tid = res.headers.get("x-tile-id");
+  if ((meta.id || tid) && meta.id !== tid) return half2("meta and tile of two different writes");
+  let buf;
+  try {
+    buf = await res.arrayBuffer();
+  } catch (e) {
+    return half2(`tile body unreadable: ${e?.message || e}`);
+  }
+  if (meta.bytes != null && buf.byteLength !== meta.bytes) return half2(`tile ${buf.byteLength} bytes, its meta says ${meta.bytes}`);
+  let r;
+  try {
+    r = unpackTile(buf, { old: entry.packOld === true });
+  } catch (e) {
+    say(entry, lite, `miss (unreadable: ${e?.message || e})`);
+    if (!warnedBad) {
+      warnedBad = true;
+      console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""}: the stored tile does not read back (${e?.message || e}): dropped, rebuilt`);
+    }
+    fixed("read", entry.name + (lite ? " (far)" : ""), "unreadable tile");
+    await dropPair(c, key);
+    return null;
+  }
+  (async () => {
+    await c.put(urlOf(key, "meta"), new Response(JSON.stringify({ ...meta, at: Date.now() }), { headers: { "content-type": "application/json" } }));
+    if (!await c.match(urlOf(key, "tile"))) {
+      await c.delete(urlOf(key, "meta"));
+      fixed("bump", entry.name + (lite ? " (far)" : ""), "the tile left during the read: its meta taken back out");
+    }
+  })().catch(() => {
+  });
+  return r;
+}
+function capiPut(entry, lite, base, r, deps) {
+  if (entry.cache !== true || typeof caches === "undefined") return null;
+  if ([...deps.values()].some((t) => t == null)) {
+    if (!warnedNull) {
+      warnedNull = true;
+      console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: no ETag / Last-Modified on ${[...deps].filter(([, t]) => t == null).map(([u]) => u).slice(0, 4).join(", ")}`);
+    }
+    return null;
+  }
+  let blob;
+  try {
+    blob = packTile(r, { old: entry.packOld === true });
+  } catch (e) {
+    say(entry, lite, "not stored: " + e.message);
+    return null;
+  }
+  return (async () => {
+    const code = await codeHash();
+    if (!code) return;
+    const key = cacheKey(entry, lite, base, code), c = await caches.open(CNAME), id = newId(), at2 = Date.now();
+    try {
+      await c.put(urlOf(key, "tile"), new Response(blob, { headers: { "content-type": "application/octet-stream", "x-tile-id": id, "x-tile-at": String(at2), "x-tile-bytes": String(blob.byteLength) } }));
+      await c.put(urlOf(key, "meta"), new Response(JSON.stringify({ name: entry.name, lite: !!lite, at: at2, bytes: blob.byteLength, id, deps: [...deps.entries()] }), { headers: { "content-type": "application/json" } }));
+    } catch (e) {
+      await dropPair(c, key);
+      throw e;
+    }
+    await sweep(c);
+  })().catch((e) => console.warn(`[tilecache] ${entry.name}${lite ? " (far)" : ""} not stored: ${e?.message || e}`));
+}
+async function sweep(c) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const q of await c.keys()) {
+    const m = /\/__tilecache\/([^/]+)\/(meta|tile)$/.exec(q.url);
+    if (!m) continue;
+    const e = byKey.get(m[1]) || {};
+    e[m[2]] = q;
+    byKey.set(m[1], e);
+  }
+  const live = [];
+  let total = 0;
+  await Promise.all([...byKey].map(async ([key, e]) => {
+    if (e.meta && !e.tile) {
+      await c.delete(e.meta).catch(() => false);
+      fixed("sweep", key, "meta without its tile");
+      return;
+    }
+    if (e.tile && !e.meta) {
+      const t = await c.match(e.tile);
+      if (!t) return;
+      if (Date.now() - (+t.headers.get("x-tile-at") || 0) > ORPHAN_MS) {
+        await c.delete(e.tile).catch(() => false);
+        fixed("sweep", key, "tile without its meta");
+      } else total += +t.headers.get("x-tile-bytes") || 0;
+      return;
+    }
+    const res = await c.match(e.meta);
+    if (!res) return;
+    const m = await res.json().catch(() => null);
+    if (!m) {
+      await dropPair(c, key);
+      fixed("sweep", key, "unreadable meta");
+      return;
+    }
+    live.push([key, m.at || 0, m.bytes || 0]);
+    total += m.bytes || 0;
+  }));
+  if (total <= CAP_BYTES) return;
+  live.sort((a, b) => a[1] - b[1]);
+  for (const [key, , b] of live) {
+    if (total <= CAP_BYTES) break;
+    await dropPair(c, key);
+    total -= b;
+  }
+}
 async function cached(entry, lite, base, build) {
   if (entry.cacheStore !== "idb") {
-    const hit2 = await Promise.race([capiGet(entry, lite, base).catch((e) => {
+    const get = entry.spawn2Old === true ? capiGetOld : capiGet, put = entry.spawn2Old === true ? capiPutOld : capiPut;
+    const hit2 = await Promise.race([get(entry, lite, base).catch((e) => {
       say(entry, lite, `miss (read error: ${e?.message || e})`);
       return null;
     }), new Promise((res) => setTimeout(() => res(null), 3e4))]);
@@ -25268,7 +25420,7 @@ async function cached(entry, lite, base, build) {
       recording.delete(deps2);
     }
     for (const [u, tg] of everFetched) if (!deps2.has(u)) deps2.set(u, tg);
-    if (!dead) capiPut(entry, lite, base, r2, deps2);
+    if (!dead) put(entry, lite, base, r2, deps2);
     return r2;
   }
   if (dead) entry = { ...entry, cache: false };
@@ -25361,10 +25513,11 @@ self.onmessage = async (e) => {
     tt.out = epoch();
     held--;
     if (!tt.hit) tt.miss = missWhy.get(`${entry.name}|${lite ? 1 : 0}`) ?? "?";
+    if (cacheFix.length) tt.cacheFix = cacheFix.splice(0);
     self.postMessage({ id, r, tt }, [...transferables(r)]);
   } catch (err) {
     held = Math.max(0, held - 1);
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "20e43f6c1b3fad12";
+self.__TILE_CODE_HASH = "3dfbc316feb281af";
