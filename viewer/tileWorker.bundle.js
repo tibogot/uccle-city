@@ -1823,8 +1823,64 @@ function addStrip(S3, kind, A, B, yTop, h, depth, nx, nz, col2, off = 0) {
   S3.push(s);
   return s;
 }
+var parCells = (q) => {
+  const C2 = 8, out = [];
+  for (let i = Math.floor(Math.min(q.A[0], q.B[0]) / C2); i <= Math.floor(Math.max(q.A[0], q.B[0]) / C2); i++) for (let j = Math.floor(Math.min(q.A[2], q.B[2]) / C2); j <= Math.floor(Math.max(q.A[2], q.B[2]) / C2); j++) out.push(i * 100003 + j);
+  return out;
+};
+function parapetDrawn(tile, q) {
+  for (const c of parCells(q)) {
+    if (!tile.grid.has(c)) tile.grid.set(c, []);
+    tile.grid.get(c).push(q);
+  }
+}
+function oneParapetPerEdge(list, stats = {}, tile = null) {
+  const L2 = (q) => Math.hypot(q.B[0] - q.A[0], q.B[2] - q.A[2]);
+  const out = [];
+  const keep = (q) => {
+    out.push(q);
+  };
+  const nearOf = (q) => {
+    if (!tile) return out;
+    const s = new Set(out);
+    for (const c of parCells(q)) for (const k of tile.grid.get(c) || []) s.add(k);
+    return s;
+  };
+  for (const q of [...list].sort((a, b) => L2(b) - L2(a))) {
+    const len = L2(q);
+    if (len < 1e-6) continue;
+    const ex = (q.B[0] - q.A[0]) / len, ez = (q.B[2] - q.A[2]) / len;
+    const cut = [];
+    for (const k of nearOf(q)) {
+      if (k.nx * q.nx + k.nz * q.nz < 0.999) continue;
+      const pk = k.A[0] * k.nx + k.A[2] * k.nz;
+      if (Math.abs(q.A[0] * k.nx + q.A[2] * k.nz - pk) > 0.05 || Math.abs(q.B[0] * k.nx + q.B[2] * k.nz - pk) > 0.05) continue;
+      if (Math.min(Math.max(q.A[1], q.B[1]) + q.h, Math.max(k.A[1], k.B[1]) + k.h) - Math.max(Math.min(q.A[1], q.B[1]), Math.min(k.A[1], k.B[1])) < 0.02) continue;
+      const ua = (k.A[0] - q.A[0]) * ex + (k.A[2] - q.A[2]) * ez, ub = (k.B[0] - q.A[0]) * ex + (k.B[2] - q.A[2]) * ez;
+      const u0 = Math.max(0, Math.min(ua, ub)), u1 = Math.min(len, Math.max(ua, ub));
+      if (u1 - u0 > 0.02) cut.push([u0, u1]);
+    }
+    if (!cut.length) {
+      keep(q);
+      continue;
+    }
+    stats.parapetsShared = (stats.parapetsShared || 0) + 1;
+    cut.sort((a, b) => a[0] - b[0]);
+    const at2 = (u) => [q.A[0] + ex * u, q.A[1] + (q.B[1] - q.A[1]) * u / len, q.A[2] + ez * u];
+    let from = 0;
+    const run = (u0, u1) => {
+      if (u1 - u0 >= 0.6) keep({ ...q, A: at2(u0), B: at2(u1) });
+    };
+    for (const [c0, c1] of cut) {
+      run(from, c0);
+      from = Math.max(from, c1);
+    }
+    run(from, len);
+  }
+  return out;
+}
 var _dbg = { strips: null };
-function emitStrips(D, S3, stats, fit = true) {
+function emitStrips(D, S3, stats, fit = true, whole = true) {
   const r = (v, k) => Math.round(v * k);
   if (fit) for (const s of S3) {
     const ex = s.bx - s.ax, ez = s.bz - s.az, L2 = Math.hypot(ex, ez);
@@ -1846,7 +1902,7 @@ function emitStrips(D, S3, stats, fit = true) {
   stats.eavesOnCornice = before - S3.length;
   const groups = /* @__PURE__ */ new Map(), sec = /* @__PURE__ */ new Map();
   for (const s of S3) {
-    const k = fit ? `${s.kind}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}` : `${s.kind}|${r(s.y, 100)}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}`;
+    const k = fit && whole ? `${s.kind}|${r(s.d, 100)}|${r(s.off, 100)}` : fit ? `${s.kind}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}` : `${s.kind}|${r(s.y, 100)}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}`;
     if (!sec.has(k)) sec.set(k, []);
     sec.get(k).push(s);
   }
@@ -1865,26 +1921,39 @@ function emitStrips(D, S3, stats, fit = true) {
         const v0 = s.ax * -c2.nz + s.az * c2.nx, v1 = s.bx * -c2.nz + s.bz * c2.nx;
         if (Math.min(v0, v1) > c2.u1 + 0.02 || Math.max(v0, v1) < c2.u0 - 0.02) continue;
         if (fit) {
-          const dy = Math.abs(s.y - c2.y);
-          if (dy > 5e-3 && (dy > 0.06 || Math.min(Math.max(v0, v1), c2.u1) - Math.max(Math.min(v0, v1), c2.u0) < 0.05)) continue;
+          const dy = Math.abs(s.y - c2.y), dh = whole ? Math.abs(s.h - c2.h) : 0;
+          if ((dy > 5e-3 || dh > 5e-3) && (dy > 0.06 || dh > 0.06 || Math.min(Math.max(v0, v1), c2.u1) - Math.max(Math.min(v0, v1), c2.u0) < 0.05)) continue;
         }
         hit = c2;
         break;
       }
+      const reg = (c2, pts) => {
+        for (const [x, z] of pts) {
+          const k = ck(x, z);
+          if (!near.has(k)) near.set(k, []);
+          if (!near.get(k).includes(c2)) near.get(k).push(c2);
+        }
+      };
+      const along2 = (c2) => {
+        const pts = [];
+        const n = Math.max(1, Math.ceil((c2.u1 - c2.u0) / 4));
+        for (let q = 0; q <= n; q++) {
+          const u = c2.u0 + (c2.u1 - c2.u0) * q / n;
+          pts.push([-c2.nz * u + c2.nx * c2.pl, c2.nx * u + c2.nz * c2.pl]);
+        }
+        return pts;
+      };
       if (hit) {
         const v0 = s.ax * -hit.nz + s.az * hit.nx, v1 = s.bx * -hit.nz + s.bz * hit.nx;
         hit.u0 = Math.min(hit.u0, v0, v1);
         hit.u1 = Math.max(hit.u1, v0, v1);
         hit.items.push(s);
+        if (whole) reg(hit, along2(hit));
         continue;
       }
-      const c = { nx: s.nx, nz: s.nz, pl, u0, u1, y: s.y, items: [s] };
+      const c = { nx: s.nx, nz: s.nz, pl, u0, u1, y: s.y, h: s.h, items: [s] };
       cl.push(c);
-      for (const [x, z] of [[s.ax, s.az], [mx, mz], [s.bx, s.bz]]) {
-        const k = ck(x, z);
-        if (!near.has(k)) near.set(k, []);
-        if (!near.get(k).includes(c)) near.get(k).push(c);
-      }
+      reg(c, whole ? along2(c) : [[s.ax, s.az], [mx, mz], [s.bx, s.bz]]);
     }
     for (const c of cl) groups.set(gid++, c.items);
   }
@@ -1893,10 +1962,11 @@ function emitStrips(D, S3, stats, fit = true) {
     const s0 = g[0], tx = -s0.nz, tz = s0.nx, pl = s0.ax * s0.nx + s0.az * s0.nz;
     const iv = g.map((s) => [s.ax * tx + s.az * tz, s.bx * tx + s.bz * tz, s]).sort((a, b) => a[0] - b[0]);
     let cur = null;
-    const yG = fit ? g.reduce((m, s) => Math.hypot(s.bx - s.ax, s.bz - s.az) > m.L ? { L: Math.hypot(s.bx - s.ax, s.bz - s.az), y: s.y } : m, { L: -1, y: s0.y }).y : null;
+    const lg = fit ? g.reduce((m, s) => Math.hypot(s.bx - s.ax, s.bz - s.az) > m.L ? { L: Math.hypot(s.bx - s.ax, s.bz - s.az), y: s.y, h: s.h } : m, { L: -1, y: s0.y, h: s0.h }) : null;
+    const yG = fit ? lg.y : null;
     const flush = () => {
       if (!cur) return;
-      merged.push({ ...cur.s, ...fit ? { y: yG } : {}, ax: tx * cur.u0 + s0.nx * pl, az: tz * cur.u0 + s0.nz * pl, bx: tx * cur.u1 + s0.nx * pl, bz: tz * cur.u1 + s0.nz * pl });
+      merged.push({ ...cur.s, ...fit ? { y: yG } : {}, ...fit && whole ? { h: lg.h } : {}, ax: tx * cur.u0 + s0.nx * pl, az: tz * cur.u0 + s0.nz * pl, bx: tx * cur.u1 + s0.nx * pl, bz: tz * cur.u1 + s0.nz * pl });
     };
     for (const [u0, u1, s] of iv) {
       if (cur && u0 <= cur.u1 + 0.02) {
@@ -2201,6 +2271,8 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   const SD = [];
   const BALC = opts.balcony !== false, balcPlans = [];
   const chimneysAt = [], buttressAt = [], apexAt = [];
+  const parTile = { grid: /* @__PURE__ */ new Map() };
+  const buttressQ = [];
   const R2 = { position: [], normal: [], aRoof: [], aRoofCol: [] };
   const fitOut = opts.ground ? new Float32Array(doc.buildings.length).fill(NaN) : null;
   const cls = opts.styles === false ? null : classify(doc, P, I2, (b, key) => wallStyle(hash01(key + "s"), b.height));
@@ -2615,12 +2687,20 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
           const cxk = q0[0] + tx * uu, czk = q0[2] + tz * uu;
           const hw = 0.4, A = [cxk - tx * hw, 0, czk - tz * hw], B = [cxk + tx * hw, 0, czk + tz * hw];
           const h1 = base + faceH * 0.55, h2 = base + faceH * 0.85;
+          const fn = f.nx, fz = f.nz, bb = base;
+          const emitB = () => {
+            box(D, A, B, h1, h1 - bb + 0.3, 0.55, fn, fz, [0.5, 0.47, 0.41]);
+            box(D, A, B, h1 + 0.12, 0.12, 0.62, fn, fz, [0.44, 0.42, 0.38]);
+            box(D, A, B, h2, h2 - h1 - 0.12, 0.32, fn, fz, [0.52, 0.49, 0.43]);
+            stats.buttresses++;
+          };
+          if (opts.leafz !== false) {
+            buttressQ.push({ x: cxk, z: czk, top: h2, emit: emitB });
+            continue;
+          }
           if (buttressAt.some(([x, z, y]) => Math.hypot(x - cxk, z - czk) < 0.9 && Math.abs(y - h1) < 1)) continue;
           buttressAt.push([cxk, czk, h1]);
-          box(D, A, B, h1, h1 - base + 0.3, 0.55, f.nx, f.nz, [0.5, 0.47, 0.41]);
-          box(D, A, B, h1 + 0.12, 0.12, 0.62, f.nx, f.nz, [0.44, 0.42, 0.38]);
-          box(D, A, B, h2, h2 - h1 - 0.12, 0.32, f.nx, f.nz, [0.52, 0.49, 0.43]);
-          stats.buttresses++;
+          emitB();
         }
       }
       if (roofs && !landmark && faceH > 5 && width > 3 && (partyH >= 999 ? hash01(key + "c" + Math.round(cx) + Math.round(cz)) < 0.7 : partyH === 0 && !hasStack && !terraced && width < 14 && hash01(key + "g") < 0.45)) {
@@ -2791,8 +2871,9 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
           return ob >= 0 ? ownRoof(ob, x, z) : -Infinity;
         }
       });
-      for (let k = np; k < roofs.parapets.length; k++) {
-        const q = roofs.parapets[k], { A, B, nx, nz, h, t } = q;
+      const parList = opts.leafz === false ? roofs.parapets.slice(np) : oneParapetPerEdge(roofs.parapets.slice(np), stats, parTile);
+      for (const q of parList) {
+        const { A, B, nx, nz, h, t } = q;
         const y = (A[1] + B[1]) / 2;
         let face = null, rises = false;
         const ua = A[0] * -nz + A[2] * nx, ub = B[0] * -nz + B[2] * nx, uLo = Math.min(ua, ub) + 0.05, uHi = Math.max(ua, ub) - 0.05;
@@ -2868,6 +2949,7 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         addStrip(SD, "pi", A, B, top, top - Math.min(A[1], B[1]) + 0.02, t, nx, nz, inner, -t).mask = "b";
         addStrip(SD, "cp", A, B, top + 0.05, 0.05, t + 0.06, nx, nz, cope, -(t + 0.03)).mask = "ftsb";
         stats.parapets = (stats.parapets || 0) + 1;
+        if (opts.leafz !== false) parapetDrawn(parTile, q);
       }
     }
     {
@@ -2976,7 +3058,18 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
       }
     }
   });
-  emitStrips(D, SD, stats, opts.stripFit !== false);
+  {
+    const kept = [];
+    for (const q of buttressQ.sort((a, b) => b.top - a.top)) {
+      if (kept.some((k) => Math.hypot(k.x - q.x, k.z - q.z) < 0.9)) {
+        stats.buttressShared = (stats.buttressShared || 0) + 1;
+        continue;
+      }
+      kept.push(q);
+      q.emit();
+    }
+  }
+  emitStrips(D, SD, stats, opts.stripFit !== false, opts.leafz !== false);
   if (clean) stats.coplanar = { cut: clean.stats.cut, dropped: clean.stats.dropped, pieces: clean.stats.pieces, m2: Math.round(clean.stats.m2) };
   const f32 = (a) => new Float32Array(a);
   return {
@@ -24725,7 +24818,7 @@ async function buildTileData(entry, base) {
   const fronts = entry.streetlife ? await step("street-life fronts", () => streetlifeFronts(base, entry.name)) : null;
   const roofKit = entry.roofs !== false ? roofCollector() : null;
   const feet = entry.colFeet === false ? await feetLate() : feetEarly;
-  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
+  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
   if (feet) buildings.stats.feet = feet;
   if (entry.surfDrawn !== false && buildings.roofs?.position?.length && roofs.surf) roofs.surf = await step("roof surface (drawn)", () => roofSurfaceDrawn(buildings.roofs.position, bounds));
   if (buildings.roofKit && roofs.surf) buildings.roofKit.stats.stampedCells = stampRoofCols(roofs.surf, buildings.roofKit.cols);
@@ -25530,4 +25623,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "fa927fdee6580449";
+self.__TILE_CODE_HASH = "c5d96087851ca45b";

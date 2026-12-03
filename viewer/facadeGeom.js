@@ -205,8 +205,49 @@ function addStrip(S, kind, A, B, yTop, h, depth, nx, nz, col, off = 0) {
   return s;
 }
 
+const parCells = (q) => { const C = 8, out = []; for (let i = Math.floor(Math.min(q.A[0], q.B[0]) / C); i <= Math.floor(Math.max(q.A[0], q.B[0]) / C); i++) for (let j = Math.floor(Math.min(q.A[2], q.B[2]) / C); j <= Math.floor(Math.max(q.A[2], q.B[2]) / C); j++) out.push(i * 100003 + j); return out; };
+/** a parapet drawn: into the tile's index (oneParapetPerEdge's `tile`) */
+export function parapetDrawn(tile, q) { for (const c of parCells(q)) { if (!tile.grid.has(c)) tile.grid.set(c, []); tile.grid.get(c).push(q); } }
+/** (claude/leafz, rule one-parapet-per-edge) a building's parapets [{ A, B (x, y, z), nx, nz, h, t, ... }] with no two
+ *  over one stretch of edge: same facing (2.5 deg), same plane (5 cm), heights overlapping, spans overlapping. Longest
+ *  first; a shorter one is cut to the runs the kept ones leave free (>= 0.6 m, its y interpolated along it). */
+export function oneParapetPerEdge(list, stats = {}, tile = null) {
+  const L = (q) => Math.hypot(q.B[0] - q.A[0], q.B[2] - q.A[2]);
+  // tile: { grid: Map } the parapets kept so far in the tile (two solids of one house over one edge: Gabrielle 48)
+  // (registered with parapetDrawn when it is drawn: a parapet the caller then leaves out covers nothing)
+  const out = [];
+  const keep = (q) => { out.push(q); };
+  const nearOf = (q) => { if (!tile) return out; const s = new Set(out); for (const c of parCells(q)) for (const k of tile.grid.get(c) || []) s.add(k); return s; };
+  for (const q of [...list].sort((a, b) => L(b) - L(a))) {
+    const len = L(q); if (len < 1e-6) continue;
+    const ex = (q.B[0] - q.A[0]) / len, ez = (q.B[2] - q.A[2]) / len;
+    const cut = [];
+    for (const k of nearOf(q)) {
+      if (k.nx * q.nx + k.nz * q.nz < 0.999) continue;
+      const pk = k.A[0] * k.nx + k.A[2] * k.nz;
+      if (Math.abs(q.A[0] * k.nx + q.A[2] * k.nz - pk) > 0.05 || Math.abs(q.B[0] * k.nx + q.B[2] * k.nz - pk) > 0.05) continue;
+      // their heights overlap (two flat regions 34 cm apart under one edge: the lower one's parapet inside the other's)
+      if (Math.min(Math.max(q.A[1], q.B[1]) + q.h, Math.max(k.A[1], k.B[1]) + k.h) - Math.max(Math.min(q.A[1], q.B[1]), Math.min(k.A[1], k.B[1])) < 0.02) continue;
+      // k's span along q (0 at q.A)
+      const ua = (k.A[0] - q.A[0]) * ex + (k.A[2] - q.A[2]) * ez, ub = (k.B[0] - q.A[0]) * ex + (k.B[2] - q.A[2]) * ez;
+      const u0 = Math.max(0, Math.min(ua, ub)), u1 = Math.min(len, Math.max(ua, ub));
+      if (u1 - u0 > 0.02) cut.push([u0, u1]);
+    }
+    if (!cut.length) { keep(q); continue; }
+    stats.parapetsShared = (stats.parapetsShared || 0) + 1;
+    cut.sort((a, b) => a[0] - b[0]);
+    const at = (u) => [q.A[0] + ex * u, q.A[1] + (q.B[1] - q.A[1]) * u / len, q.A[2] + ez * u];
+    let from = 0;
+    const run = (u0, u1) => { if (u1 - u0 >= 0.6) keep({ ...q, A: at(u0), B: at(u1) }); };
+    for (const [c0, c1] of cut) { run(from, c0); from = Math.max(from, c1); }
+    run(from, len);
+  }
+  return out;
+}
+
 export const _dbg = { strips: null };
-function emitStrips(D, S, stats, fit = true) {
+export const _test = { emitStrips: (...a) => emitStrips(...a) };   // (tools/audit/leafzCheck.mjs)
+function emitStrips(D, S, stats, fit = true, whole = true) {
   const r = (v, k) => Math.round(v * k);
   // 0. (rule strip-square-to-edge, claude/facades5) each strip's normal square to its own edge: a face's normal is the
   // mean of its UrbIS triangles, its top edges run up to ~2 deg off it (a sliver triangle at the eaves, a near-straight
@@ -243,7 +284,9 @@ function emitStrips(D, S, stats, fit = true) {
   for (const s of S) {
     // (fit: the height is matched in the clusters below, not by a 1 cm key: one cornice whose faces' tops differ by a few
     // mm-cm (an eave falling 5 cm over 8 m, Rue Xavier De Bue 72B) gave four collinear overlapping pieces, fronts coplanar)
-    const k = fit ? `${s.kind}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}` : `${s.kind}|${r(s.y, 100)}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}`;
+    // (claude/leafz, rule strip-merge-whole-span) nor by a 1 cm key on its HEIGHT: two parapets' inner faces over one
+    // edge, the same top, bottoms 5 cm apart (two flat-roof regions 5 cm apart, Rue Gabrielle 48) never met
+    const k = fit && whole ? `${s.kind}|${r(s.d, 100)}|${r(s.off, 100)}` : fit ? `${s.kind}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}` : `${s.kind}|${r(s.y, 100)}|${r(s.h, 100)}|${r(s.d, 100)}|${r(s.off, 100)}`;
     if (!sec.has(k)) sec.set(k, []);
     sec.get(k).push(s);
   }
@@ -265,13 +308,18 @@ function emitStrips(D, S, stats, fit = true) {
         if (Math.min(v0, v1) > c.u1 + 0.02 || Math.max(v0, v1) < c.u0 - 0.02) continue;
         // same height (5 mm), or up to 6 cm apart where the spans OVERLAP (one cornice given twice); pieces that only touch
         // keep their own heights (a terrace stepping down a street)
-        if (fit) { const dy = Math.abs(s.y - c.y); if (dy > 0.005 && (dy > 0.06 || Math.min(Math.max(v0, v1), c.u1) - Math.max(Math.min(v0, v1), c.u0) < 0.05)) continue; }
+        if (fit) { const dy = Math.abs(s.y - c.y), dh = whole ? Math.abs(s.h - c.h) : 0; if ((dy > 0.005 || dh > 0.005) && (dy > 0.06 || dh > 0.06 || Math.min(Math.max(v0, v1), c.u1) - Math.max(Math.min(v0, v1), c.u0) < 0.05)) continue; }
         hit = c; break;
       }
-      if (hit) { const v0 = s.ax * -hit.nz + s.az * hit.nx, v1 = s.bx * -hit.nz + s.bz * hit.nx; hit.u0 = Math.min(hit.u0, v0, v1); hit.u1 = Math.max(hit.u1, v0, v1); hit.items.push(s); continue; }
-      const c = { nx: s.nx, nz: s.nz, pl, u0, u1, y: s.y, items: [s] };
+      // (claude/leafz, rule strip-merge-whole-span) a cluster is found from EVERY 8 m cell along its span (grown with it),
+      // not only at its seed's two ends and middle: a piece whose middle lay > 8 m from those three points never met a
+      // long cornice it lies on (Chaussée d'Alsemberg 1033A: a 78 m cornice and a 52 m copy of its south end, both drawn)
+      const reg = (c, pts) => { for (const [x, z] of pts) { const k = ck(x, z); if (!near.has(k)) near.set(k, []); if (!near.get(k).includes(c)) near.get(k).push(c); } };
+      const along = (c) => { const pts = []; const n = Math.max(1, Math.ceil((c.u1 - c.u0) / 4)); for (let q = 0; q <= n; q++) { const u = c.u0 + (c.u1 - c.u0) * q / n; pts.push([-c.nz * u + c.nx * c.pl, c.nx * u + c.nz * c.pl]); } return pts; };
+      if (hit) { const v0 = s.ax * -hit.nz + s.az * hit.nx, v1 = s.bx * -hit.nz + s.bz * hit.nx; hit.u0 = Math.min(hit.u0, v0, v1); hit.u1 = Math.max(hit.u1, v0, v1); hit.items.push(s); if (whole) reg(hit, along(hit)); continue; }
+      const c = { nx: s.nx, nz: s.nz, pl, u0, u1, y: s.y, h: s.h, items: [s] };
       cl.push(c);
-      for (const [x, z] of [[s.ax, s.az], [mx, mz], [s.bx, s.bz]]) { const k = ck(x, z); if (!near.has(k)) near.set(k, []); if (!near.get(k).includes(c)) near.get(k).push(c); }
+      reg(c, whole ? along(c) : [[s.ax, s.az], [mx, mz], [s.bx, s.bz]]);
     }
     for (const c of cl) groups.set(gid++, c.items);
   }
@@ -281,8 +329,9 @@ function emitStrips(D, S, stats, fit = true) {
     const iv = g.map((s) => [s.ax * tx + s.az * tz, s.bx * tx + s.bz * tz, s]).sort((a, b) => a[0] - b[0]);
     let cur = null;
     // (fit) the cluster's height: its longest piece's
-    const yG = fit ? g.reduce((m, s) => (Math.hypot(s.bx - s.ax, s.bz - s.az) > m.L ? { L: Math.hypot(s.bx - s.ax, s.bz - s.az), y: s.y } : m), { L: -1, y: s0.y }).y : null;
-    const flush = () => { if (!cur) return; merged.push({ ...cur.s, ...(fit ? { y: yG } : {}), ax: tx * cur.u0 + s0.nx * pl, az: tz * cur.u0 + s0.nz * pl, bx: tx * cur.u1 + s0.nx * pl, bz: tz * cur.u1 + s0.nz * pl }); };
+    const lg = fit ? g.reduce((m, s) => (Math.hypot(s.bx - s.ax, s.bz - s.az) > m.L ? { L: Math.hypot(s.bx - s.ax, s.bz - s.az), y: s.y, h: s.h } : m), { L: -1, y: s0.y, h: s0.h }) : null;
+    const yG = fit ? lg.y : null;
+    const flush = () => { if (!cur) return; merged.push({ ...cur.s, ...(fit ? { y: yG } : {}), ...(fit && whole ? { h: lg.h } : {}), ax: tx * cur.u0 + s0.nx * pl, az: tz * cur.u0 + s0.nz * pl, bx: tx * cur.u1 + s0.nx * pl, bz: tz * cur.u1 + s0.nz * pl }); };
     for (const [u0, u1, s] of iv) {
       if (cur && u0 <= cur.u1 + 0.02) { if (u1 > cur.u1) cur.u1 = u1; stats.stripMerged++; continue; }
       flush(); cur = { u0, u1, s };
@@ -565,6 +614,8 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   const SD = [];                                                                 // strip details, emitted mitred at the end (emitStrips)
   const BALC = opts.balcony !== false, balcPlans = [];                           // closed balconies (rule 27; ?balcony=old: open sides), every one placed in the tile
   const chimneysAt = [], buttressAt = [], apexAt = [];                                        // one stack per party wall, one buttress per spot
+  const parTile = { grid: new Map() };                                                         // (claude/leafz) the parapets drawn in the tile
+  const buttressQ = [];                                                                        // (claude/leafz) the candidates, the tallest per spot kept at the end
   const R = { position: [], normal: [], aRoof: [], aRoofCol: [] };
   const fitOut = opts.ground ? new Float32Array(doc.buildings.length).fill(NaN) : null;
   // BUILDING TYPES (viewer/buildingTypes.js, docs/STYLES.md): the type, wall material and garage per building from its
@@ -943,12 +994,21 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
           const hw = 0.4, A = [cxk - tx * hw, 0, czk - tz * hw], B = [cxk + tx * hw, 0, czk + tz * hw];
           const h1 = base + faceH * 0.55, h2 = base + faceH * 0.85;
           // one buttress per spot (two faces of one wall would both put one there: overlapping boxes)
+          // (claude/leafz, rule one-buttress-per-spot) whatever their heights: two faces of one wall plane with different
+          // tops (a nave face and a lower face, Rue Baron Guillaume Van Hamme 56) put two boxes there 2.6 m apart in
+          // height, their sides coplanar from the foot up; the tallest is kept (placed after the tile's faces).
+          // ?leafz=old: a second one when the tops differ by >= 1 m
+          const fn = f.nx, fz = f.nz, bb = base;
+          const emitB = () => {
+            box(D, A, B, h1, h1 - bb + 0.3, 0.55, fn, fz, [0.5, 0.47, 0.41]);      // lower stage, deep
+            box(D, A, B, h1 + 0.12, 0.12, 0.62, fn, fz, [0.44, 0.42, 0.38]);         // weathering cap
+            box(D, A, B, h2, h2 - h1 - 0.12, 0.32, fn, fz, [0.52, 0.49, 0.43]);      // upper stage, set back, on the cap
+            stats.buttresses++;
+          };
+          if (opts.leafz !== false) { buttressQ.push({ x: cxk, z: czk, top: h2, emit: emitB }); continue; }
           if (buttressAt.some(([x, z, y]) => Math.hypot(x - cxk, z - czk) < 0.9 && Math.abs(y - h1) < 1)) continue;
           buttressAt.push([cxk, czk, h1]);
-          box(D, A, B, h1, h1 - base + 0.3, 0.55, f.nx, f.nz, [0.5, 0.47, 0.41]);      // lower stage, deep
-          box(D, A, B, h1 + 0.12, 0.12, 0.62, f.nx, f.nz, [0.44, 0.42, 0.38]);           // weathering cap
-          box(D, A, B, h2, h2 - h1 - 0.12, 0.32, f.nx, f.nz, [0.52, 0.49, 0.43]);       // upper stage, set back, on the cap
-          stats.buttresses++;
+          emitB();
         }
       }
       // chimney stacks: Brussels terraces put them on the party walls, at the highest point of the gable
@@ -1050,8 +1110,13 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         otherTop: (x, z) => { const ob = otherAt(x, z, bi); return ob >= 0 ? ownRoof(ob, x, z) : -Infinity; } });
       // the parapets of its flat roofs: the outer face continues the wall below it (the wall material, aWall.w < 0 = a
       // parapet: no windows, no blind-wall marks), the inner face (the membrane dressed up it) and the coping as strips
-      for (let k = np; k < roofs.parapets.length; k++) {
-        const q = roofs.parapets[k], { A, B, nx, nz, h, t } = q;
+      // (claude/leafz, rule one-parapet-per-edge) ONE parapet per stretch of edge: two flat regions of one building over
+      // the same edge (UrbIS gives a flat roof twice, 5 cm apart: Rue Gabrielle 48) each put a parapet on it, two outer
+      // faces in the wall's plane and two inner faces / copings over each other. The longest is kept; a shorter one keeps
+      // only what the kept ones do not cover (>= 0.6 m). ?leafz=old: every region's own
+      const parList = opts.leafz === false ? roofs.parapets.slice(np) : oneParapetPerEdge(roofs.parapets.slice(np), stats, parTile);
+      for (const q of parList) {
+        const { A, B, nx, nz, h, t } = q;
         const y = (A[1] + B[1]) / 2;
         let face = null, rises = false;
         const ua = A[0] * -nz + A[2] * nx, ub = B[0] * -nz + B[2] * nx, uLo = Math.min(ua, ub) + 0.05, uHi = Math.max(ua, ub) - 0.05;
@@ -1126,6 +1191,7 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         addStrip(SD, "pi", A, B, top, top - Math.min(A[1], B[1]) + 0.02, t, nx, nz, inner, -t).mask = "b";
         addStrip(SD, "cp", A, B, top + 0.05, 0.05, t + 0.06, nx, nz, cope, -(t + 0.03)).mask = "ftsb";
         stats.parapets = (stats.parapets || 0) + 1;
+        if (opts.leafz !== false) parapetDrawn(parTile, q);
       }
     }
     // --- ridge tiles and hip ribs: convex roof edges shared by two roof faces that meet at > 12°
@@ -1230,7 +1296,9 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
       }
     }
   });
-  emitStrips(D, SD, stats, opts.stripFit !== false);
+  // (claude/leafz, rule one-buttress-per-spot) one buttress a spot (0.9 m), the tallest
+  { const kept = []; for (const q of buttressQ.sort((a, b) => b.top - a.top)) { if (kept.some((k) => Math.hypot(k.x - q.x, k.z - q.z) < 0.9)) { stats.buttressShared = (stats.buttressShared || 0) + 1; continue; } kept.push(q); q.emit(); } }
+  emitStrips(D, SD, stats, opts.stripFit !== false, opts.leafz !== false);
   if (clean) stats.coplanar = { cut: clean.stats.cut, dropped: clean.stats.dropped, pieces: clean.stats.pieces, m2: Math.round(clean.stats.m2) };
   const f32 = (a) => new Float32Array(a);
   return {

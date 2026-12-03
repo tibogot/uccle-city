@@ -26,7 +26,7 @@ Rules: `autumn-leaves`, `leaves-agree-trees`; gate row `leaves` (tools/audit/lea
   gutter, along kerbs, walls, trunks: exact distance, blurred, read bilinear: no stair-steps), more under crowns, few on
   the carriageway (swept), fewer far from trees, none on banks steeper than ~30 deg; patches by a world-anchored noise.
   Piles: one candidate a 7 m world cell at the best gutter / under-crown spot (stable: world hashes), + scripted spots
-  (`data/leaves/piles.json`, empty in round 1). The weather bakes its map for the leaves in clear weather too (every 30 s
+  (`data/leaves/piles.json`: the parks' raked piles, claude/leafz below). The weather bakes its map for the leaves in clear weather too (every 30 s
   when only the leaves need it; the weather's own 12 s otherwise).
 - **Species** (`leafSpecies.js`): plane, maple, horse chestnut, oak, beech (+ hornbeam), lime (+ the small-leaved street
   trees), copper beech. `data/leaves/leaf_species.json` (`node tools/leaves/buildLeafSpecies.mjs`): 1,588 live trees of
@@ -112,8 +112,24 @@ mean colours, which a blob does not move.
 
 ## Round 2 (left)
 - Fast-spinning kicked leaves still smear a little under the TAAU at 0.75 render scale (crisp at native).
-- Scripted piles at Wolvendael / park edges (`data/leaves/piles.json` is ready, empty); falling leaves in the bike spot
+- (done, claude/leafz) Scripted piles at Wolvendael / park edges; falling leaves in the bike spot
   from its own trees; leaves on parked cars / roofs (the falling ones do land there).
 - A wind gust that lifts the litter on its own (the push field from the wind); the leaf rustle sound (hook only, never
   unmuted in tests).
 - A timing run with tools/perf/gpuWatch.mjs when the owner is away.
+
+## The parks' raked piles (claude/leafz, 2026-12-03; rule park-leaf-piles, gate row `leaves` "piles")
+
+Round 1 shipped `data/leaves/piles.json` empty and no builder; the field's own piles need a step's foot (kerb, wall) or a
+crown over the spot: probed live in the Parc de Wolvendael (?leafz=old, 13 windows) the field gave 13-16 wind piles a
+window, all under crowns, small and lost in the lawn's grass; no raked heap on a path's verge.
+
+- **Builder**: `node tools/leaves/buildPiles.mjs [--check]` from the OSM park polygons >= 0.5 ha (`data/raw/osm/area.json`,
+  ODbL), their paths and water, the tiles' buildings and LiDAR crowns: piles on the verge beside a path every 18-32 m
+  where a big deciduous crown (>= 14 m, not a labelled conifer) is within ~12 m, and under about one big tree in five
+  (0.5-0.8 of its crown radius); never on a path (0.8 m + radius off its edge), in a building or water, within 6 m of
+  another. 981 piles in the parks the tiles cover: Wolvendael 397, Brugmann 195, the Sauvagere 144, Fond'Roy 108, ...
+- **Run time**: the field (`leafFieldCore.js`) keeps a scripted spot only where leaves lie (ground, off the carriageway,
+  < ~35 deg); the scripted ones go first among the 16 piles drawn round the camera; season / snow as every leaf.
+- **Switch**: `?leafz=old` (features.js row `leafz`): no scripted pile (the round-1 state).
+- **Probe**: `debug/leafzProbe.js` (`field()`: what the last field job saw, why a pile is there or not).
