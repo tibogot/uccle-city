@@ -38,8 +38,8 @@ export const ALPHA = {
   landMin: 1.3,            // m: never on top of the leader / each other
   approach: 5,             // m: the approach point out from the perch
   takeoff: [0.15, 1.2],    // s: the take-off delays after the leader's
-  span: { life: 0.92, air: 1.8 },
-  zoom: 1.35,              // the chase camera's distance x this while the young fly (the wheel still sets it)   // m: drawn span on the perch / in the air (the player's 1.0 / 2.0: the young a bit smaller)
+  span: { life: 0.92, air: 1.8 },   // m: drawn span on the perch / in the air (the player's 1.0 / 2.0: the young a bit smaller)
+  zoom: 1.8,               // the chase camera's distance x this while the young fly (the flanks in view; the wheel still sets it)
 };
 
 // the per-bird state (one Float64Array, STRIDE doubles a bird)
@@ -109,7 +109,7 @@ export class AlphaFlock {
     const S = this.S, o = i * STRIDE, k = (i >> 1) + 1, sg = i & 1 ? 1 : -1;
     // (abreast and a little behind: the chase camera, ~5-7 m behind the leader, keeps the inner pairs in view; the outer
     // pair comes and goes with the wander)
-    S[o + SIDE] = sg * (2.8 + 2.0 * k + this.rnd() * 0.6);
+    S[o + SIDE] = sg * (2.6 + 1.6 * k + this.rnd() * 0.5);
     S[o + BACK] = -1.2 + 1.5 * k + this.rnd() * 0.8;
     S[o + UP] = (this.rnd() - 0.5) * 2.4 + (k === 2 ? 0.8 : 0);
     S[o + W1] = 0.11 + this.rnd() * 0.09; S[o + W2] = 0.07 + this.rnd() * 0.07; S[o + W3] = 0.13 + this.rnd() * 0.1;
@@ -184,8 +184,8 @@ export class AlphaFlock {
       // the stoop with a lag: this bird's fold is the leader's LAG s ago; the wedge trails along the dive
       const fold = this.hist[(this.hi - Math.min(HN - 1, Math.round(S[o + LAG] / HDT)) + HN) % HN];
       dive = smooth(fold, 0.45, 0.85);
-      const sc = clamp(L.V / 14, 0.85, 1.5) * (1 + 0.5 * dive);
-      const side = (S[o + SIDE] + 1.6 * Math.sin(t * S[o + W1] * 6.283 + S[o + P1])) * sc * (1 - 0.45 * dive);
+      const sc = clamp(L.V / 18, 0.8, 1.15) * (1 + 0.5 * dive);   // (kept inside the chase view at cruise)
+      const side = (S[o + SIDE] + 1.2 * Math.sin(t * S[o + W1] * 6.283 + S[o + P1])) * sc * (1 - 0.45 * dive);
       const back = (S[o + BACK] + 2.6 * Math.sin(t * S[o + W2] * 6.283 + S[o + P2])) * sc + 3 * dive + (L.striking ? 14 : 0);
       const up = S[o + UP] + 1.1 * Math.sin(t * S[o + W3] * 6.283 + S[o + P3]) + (L.striking ? 4 : 0);
       // a slot in a solid (beside a low leader: a street between blocks): the wedge narrows toward the leader's own line
@@ -218,7 +218,7 @@ export class AlphaFlock {
     for (let j = 0; j < this.n; j++) {
       if (j === k || this.mode[j] === M.perch) continue;
       const q = j * STRIDE, ex = px - S[q + PX], ey = py - S[q + PY], ez = pz - S[q + PZ], e = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (e < sep && e > 1e-4) { const f = (sep - e) * 4.5 / e; dvx += ex * f; dvy += ey * f * 0.6; dvz += ez * f; }
+      if (e < sep && e > 1e-4) { const f = ((sep - e) * 4.5 + (e < 1.8 ? (1.8 - e) * 14 : 0)) / e; dvx += ex * f; dvy += ey * f * 0.6; dvz += ez * f; }
     }
     {
       const ex = px - L.x, ey = py - L.y, ez = pz - L.z, e = Math.sqrt(ex * ex + ey * ey + ez * ez), s = ALPHA.sepLeader;
