@@ -186,7 +186,11 @@ export class FalconLitter {
   async load(x, z, r = 420) {
     const names = new Set();
     for (let dx = -r; dx <= r; dx += r) for (let dz = -r; dz <= r; dz += r) names.add(tileName(x + dx, z + dz));
-    const docs = await Promise.all([...names].map((n) => fetch(new URL(`${n}.json`, DATA)).then((q) => (q.ok ? q.json() : null)).catch(() => null)));
+    // (rule boot-no-404: only the tiles data/furniture/summary.json perTile lists with bins or hoops are asked for)
+    const sum = await fetch(new URL("summary.json", DATA)).then((q) => (q.ok ? q.json() : null)).catch(() => null);
+    const per = sum?.perTile || {};
+    const want = [...names].filter((n) => per[n] && (per[n].bins > 0 || per[n].hoops > 0));
+    const docs = await Promise.all(want.map((n) => fetch(new URL(`${n}.json`, DATA)).then((q) => (q.ok ? q.json() : null)).catch(() => null)));
     this.setData(docs.filter(Boolean), x, z, r);
     return this;
   }
