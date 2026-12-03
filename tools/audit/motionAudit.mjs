@@ -62,7 +62,7 @@ const STATIC = {
   "impostorKit/bake.js": "impostor bake (offline in the page)", "tram.js": "old catenary / poles: once (the wires are blended thin geometry)",
   "treesStylized.js": "street trees: windAmp 0 in the city (no sway)",
   "foliage/grass.js": "wind grass (KNOWN GAP: default off)", "grass/grass.js": "wind grass (KNOWN GAP: default off)",
-  "weather/precipitation.js": "rain / snow particles: a screen effect, no motion wanted", "weather/snowExtras.js": "icicles / drips: weather effect",
+  "weather/precipitation.js": "rain / snow particles: a screen effect, no motion wanted", "roofs/chimneySmoke.js": "chimney smoke puffs (claude/chimney): transparent, no depth write, slow soft billboards; no motion wanted (the TAAU history blends them like the rain)", "weather/snowExtras.js": "icicles / drips: weather effect",
 };
 
 function walk(d, out = []) {
