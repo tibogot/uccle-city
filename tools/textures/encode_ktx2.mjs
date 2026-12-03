@@ -52,6 +52,35 @@ if (cand) {
   process.exit(0);
 }
 
+// --pbr: the shared PBR sets (claude/bikemat, tools/textures/pbr_sets.py process: tools/textures/_raw/_work/
+// pbr_<set>_<role>.rgba -> viewer/materials/textures/pbr/<set>_<role>.ktx2, sizes into pbr/pbr.json); shipped, so
+// UASTC + RDO as the ground sets. (Its work folder is inside tools/textures/_raw, git-ignored: no data/raw write.)
+if (args.includes("--pbr")) {
+  const PW = path.join(here, "_raw", "_work");
+  const ppath = path.join(OUT, "pbr", "pbr.json");
+  const pman = JSON.parse(fs.readFileSync(ppath, "utf8"));
+  const pick = only.filter((a) => a !== "--pbr");
+  for (const [name, e] of Object.entries(pman.sets)) {
+    if (pick.length && !pick.includes(name)) continue;
+    for (const role of ["albedo", "nra"]) {
+      const raw = path.join(PW, `pbr_${name}_${role}.rgba`);
+      const { width, height } = JSON.parse(fs.readFileSync(raw + ".json", "utf8"));
+      const data = new Uint8Array(fs.readFileSync(raw));
+      const t0 = Date.now();
+      const ktx = await encodeToKTX2(data, {
+        isUASTC: true, uastcLDRQualityLevel: 2, needSupercompression: true, enableRDO: true, rdoQualityLevel: role === "albedo" ? 1.0 : 0.5,
+        generateMipmap: true, isKTX2File: true, isPerceptual: role === "albedo", isSetKTX2SRGBTransferFunc: role === "albedo",
+        imageDecoder: async () => ({ width, height, data }),
+      });
+      fs.writeFileSync(path.join(OUT, "pbr", `${name}_${role}.ktx2`), ktx);
+      e[`${role}_ktx2_bytes`] = ktx.length;
+      console.log(`pbr/${name}_${role}.ktx2  ${(ktx.length / 1024).toFixed(0)} KB  ${Date.now() - t0} ms`);
+    }
+  }
+  fs.writeFileSync(ppath, JSON.stringify(pman, null, 1) + "\n");
+  process.exit(0);
+}
+
 // --ground: the terrain's cover textures (tools/textures/ground_textures.py build: _work/ground_<cover>_<role>.rgba ->
 // viewer/materials/textures/ground/<cover>_<role>.ktx2, sizes into ground/ground.json); shipped, so UASTC + RDO
 if (args.includes("--ground")) {

@@ -33,7 +33,15 @@ import { SPOT_LAMPS, labShadowArea } from "../viewer/bike/bikeSpot.js";
 import { addLampHeads, lampHead, lampLightPool } from "../viewer/lamps.js";
 import { loadLampModel } from "../viewer/lampModel.js";
 import { addLamps, addLampLight } from "../viewer/lampLight.js";
+// (claude/bikemat, rule textures-licensed) the shared CC0 PBR sets: the plaza's worn asphalt, the cast concrete, the
+// ramps' plywood under the paint, the rails' scratched steel, the packed dirt (viewer/materials/pbrSets.js)
+import { loadPbrSets, pbrSample, pbrTriplanar, pbrMacro, PBR, groundNormal, triplanarNormal } from "../viewer/materials/pbrSets.js";
 const QL = new URLSearchParams(location.search);
+/** ?bikemat=old: the lab's materials as before claude/bikemat (the texture factory's asphalt at ~0.06 linear under its
+ *  tones: near-black at a low sun; procedural wood / concrete; a flat grey steel; the soil scan lifted for the dirt) */
+export const LAB_MAT = { pbr: QL.get("bikemat") !== "old" };
+/** the PBR sets the lab loads (new materials) */
+export const LAB_PBR_SETS = ["asphalt_worn", "concrete_cast", "plywood", "steel_scratched", "dirt_packed"];
 /** ?bikeshadow=old: the city's camera-following box (90 m half at the lab: 4.39 cm texels, 32 cm on the ground along a
  *  7.8 deg sun) and three's 5-tap PCF; ?biketime=old: the two presets on the city's date, no lamps */
 export const LAB_LIGHT = { shadow: QL.get("bikeshadow") !== "old", time: QL.get("biketime") !== "old" };
@@ -73,7 +81,8 @@ function groundMat(G) {
     return { a: texture(S.albedo, uv), n: texture(S.nra, uv) };
   };
   const lawn = arr("lawn"), dry = arr("dry"), soil = arr("soil"), grav = arr("gravel"), lawn2 = arr("lawn", 2.7);
-  const asph = scan("asphalt"), asph2 = scan("asphalt", 3.1, 0.9), conc = scan("paving_concrete");
+  const NEW = LAB_MAT.pbr;
+  const asph = NEW ? null : scan("asphalt"), asph2 = NEW ? null : scan("asphalt", 3.1, 0.9), conc = NEW ? null : scan("paving_concrete");
   // grass: lawn (two scales against tiling) <-> dry patches, worn near the dirt / the plaza (where feet and wheels go)
   const near = max(w.x, max(w.z, w.w));
   const dryW = smoothstep(0.55, 0.8, nC.r.mul(0.6).add(nA.b.mul(0.4))).add(smoothstep(0.05, 0.6, near).mul(0.55)).min(1);
@@ -84,13 +93,35 @@ function groundMat(G) {
   gA = mix(gA, soil.a.rgb, bare); gN = mix(gN, soil.n, bare);
   gA = gA.mul(mix(float(0.86), float(1.1), nC.g));                                   // macro tone (~40 m)
   // asphalt: two scales, worn lighter where it is ridden, darker oil / damp patches
-  let aA = mix(asph.a.rgb, asph2.a.rgb, nA.b.mul(0.7).add(0.15));
-  aA = aA.mul(mix(float(0.82), float(1.12), nC.b)).mul(mix(float(1.0), float(0.7), smoothstep(0.72, 0.9, nA.a)));
-  const aN = mix(asph.n, asph2.n, 0.5);
+  let aA, aN, dA, dN, cA, cN;
+  const st = vec2(P.x, P.z.negate());
+  if (NEW) {
+    // (claude/bikemat) the worn asphalt scan, hex-tiled + its macro tone, calibrated to 0.13 linear (a worn road's
+    // albedo; the old one sat at ~0.06): a mild sun-bleached / darker-patch tone, oil spots only a touch darker
+    const s = pbrSample("asphalt_worn", st, { mode: "hex", macro: 0.1 });
+    aA = s.col.mul(mix(float(0.9), float(1.08), nC.b)).mul(mix(float(1.0), float(0.84), smoothstep(0.74, 0.92, nA.a)));
+    aN = vec4(s.n.mul(0.5).add(0.5), s.rough, s.ao);
+  } else {
+    aA = mix(asph.a.rgb, asph2.a.rgb, nA.b.mul(0.7).add(0.15));
+    aA = aA.mul(mix(float(0.82), float(1.12), nC.b)).mul(mix(float(1.0), float(0.7), smoothstep(0.72, 0.9, nA.a)));
+    aN = mix(asph.n, asph2.n, 0.5);
+  }
   // the dirt: packed soil, gravel scattered over it; the gravel pad: gravel over soil
   // (packed BMX dirt: the soil scan lifted to a dry mid brown and flattened toward it - ridden smooth; a few pebbles)
-  const dA = mix(soil.a.rgb.mul(vec3(1.5, 1.25, 1.0)), color(0x8a6c4c), 0.45).mul(mix(float(0.88), float(1.08), nB.b)).mul(mix(float(1), float(0.85), smoothstep(0.7, 0.95, nA.a)));
-  const dN = mix(soil.n, vec4(0.5, 0.5, 0.85, 1), 0.5);
+  if (NEW) {
+    // (claude/bikemat) the packed-dirt scan (stones, ridden-smooth crust) calibrated to 0.16, one tap + its macro, the
+    // soil scan's darker clods mixed in by noise (two unrelated textures: no shared repeat), damper where it collects
+    const d = pbrSample("dirt_packed", st, { mode: "single", macro: 0.12 });
+    const clod = smoothstep(0.55, 0.85, nB.b.mul(0.6).add(nC.r.mul(0.4))).mul(0.35);
+    dA = mix(d.col, soil.a.rgb.mul(vec3(1.35, 1.15, 0.95)), clod).mul(mix(float(1), float(0.85), smoothstep(0.7, 0.95, nA.a)));
+    dN = mix(vec4(d.n.mul(0.5).add(0.5), d.rough, d.ao), soil.n, clod);
+    const c = pbrSample("concrete_cast", st, { mode: "single", macro: 0.1 });
+    cA = c.col; cN = vec4(c.n.mul(0.5).add(0.5), c.rough, c.ao);
+  } else {
+    dA = mix(soil.a.rgb.mul(vec3(1.5, 1.25, 1.0)), color(0x8a6c4c), 0.45).mul(mix(float(0.88), float(1.08), nB.b)).mul(mix(float(1), float(0.85), smoothstep(0.7, 0.95, nA.a)));
+    dN = mix(soil.n, vec4(0.5, 0.5, 0.85, 1), 0.5);
+    cA = conc.a.rgb.mul(1.05); cN = conc.n;
+  }
   // the layers by weight (grass under everything; the texture's luminance lets grass blades / pebbles poke through)
   let col = gA, nrm = gN;
   const lum = (c) => c.r.mul(0.3).add(c.g.mul(0.59)).add(c.b.mul(0.11));
@@ -99,7 +130,7 @@ function groundMat(G) {
   col = mix(col, dA, kD); nrm = mix(nrm, dN, kD);
   col = mix(col, grav.a.rgb.mul(vec3(0.72, 0.68, 0.62)), kG); nrm = mix(nrm, grav.n, kG);
   col = mix(col, aA, kA); nrm = mix(nrm, aN, kA);
-  col = mix(col, conc.a.rgb.mul(1.05), wC); nrm = mix(nrm, conc.n, wC);
+  col = mix(col, cA, wC); nrm = mix(nrm, cN, wC);
   // a dark line of dirt along the asphalt's edge (where the grass meets it) - soft, no stripe
   col = col.mul(one.sub(kA.mul(one.sub(kA)).mul(0.6)));
   let rough = nrm.b.mul(0.35).add(0.62), metal = float(0), nV = bentNormal(nrm, 0.9), ao = nrm.a.mul(0.6).add(0.4);
@@ -182,6 +213,78 @@ function concreteMat({ joints = true, tint = 0xc2beb5 } = {}) {
   m.roughnessNode = mix(float(0.9), float(0.6), wear.mul(normalWorld.y.max(0)));
   return m;
 }
+/** (claude/bikemat) THE RAMPS: painted plywood (the plywood scan under a deck paint), aux = (s along the run, across).
+ *  Sheets 1.22 x 2.44 m (a seam + a screw row along each sheet edge), the paint (a weathered grey-green deck paint)
+ *  worn through to the plywood down the two wheel tracks, at the lip / the foot and the sheet edges (the scan's own
+ *  grain decides where the wear frays), grime in the seams, damp at the foot; the sides raw plywood (edge plies). */
+function plywoodMat() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const s = aux.x, v = aux.y;
+  const side = smoothstep(0.6, 0.8, one.sub(abs(normalWorld.y)));
+  // the top: plywood frame (across, along) in metres; the sides: world (x or z, y)
+  const ax = abs(normalWorld.x).greaterThan(abs(normalWorld.z));
+  const stTop = vec2(v, s), stSide = select(ax, vec2(P.z, P.y), vec2(P.x, P.y));
+  const ply = pbrSample("plywood", mix(stTop, stSide, step(0.5, side)), { mode: "single", macro: 0.08 });
+  // sheets: 1.22 m across, 2.44 m along the run (offset rows)
+  const su = fract(v.div(1.22)), sv = fract(s.div(2.44).add(step(0.5, fract(v.div(2.44))).mul(0.5)));
+  const fwS = fwidth(s).add(fwidth(v)).mul(0.7).add(0.002);
+  const dEdge = min(min(su, one.sub(su)).mul(1.22), min(sv, one.sub(sv)).mul(2.44));
+  const seam = smoothstep(fwS.add(0.003), fwS.mul(0.5), dEdge).mul(one.sub(side));
+  // screws: a row 2.5 cm in from each sheet edge, every 20 cm
+  const along = fract(s.div(0.2)), acr = fract(v.div(0.2));
+  const nearE = smoothstep(0.035, 0.02, dEdge).mul(smoothstep(0.012, 0.022, dEdge));
+  const screw = smoothstep(0.08, 0.04, min(abs(along.sub(0.5)), abs(acr.sub(0.5)))).mul(nearE).mul(one.sub(side));
+  // the paint and its wear (wheel tracks ~0.8 / 1.2 m across, the sheet edges, the low foot), frayed by the grain
+  const grain = ply.col.r.div(0.35).clamp(0, 1.6);
+  const track = smoothstep(0.32, 0.0, abs(v.sub(0.8)).min(abs(v.sub(1.2))));
+  const edgeW = smoothstep(0.06, 0.0, dEdge).mul(0.7);
+  const wearRaw = track.mul(0.75).add(edgeW).add(n3(1.7, 21).sub(0.5).mul(0.5)).add(grain.sub(0.8).mul(0.35));
+  const worn = smoothstep(0.55, 0.75, wearRaw).mul(one.sub(side.mul(0.7)));
+  const paintC = mix(color(0x55605a), color(0x4a5550), n3(0.8, 5)).mul(mix(float(0.92), float(1.06), n3(6, 2)));
+  const plyC = ply.col.mul(vec3(1.0, 0.97, 0.92));
+  let c = mix(paintC, plyC.mul(0.92), worn);
+  // the sides: raw plywood with the edge plies (pale / dark layers along the height) where the face is cut
+  const plies = mix(float(0.86), float(1.08), smoothstep(0.4, 0.6, fract(P.y.mul(55))));
+  c = mix(c, mix(plyC.mul(plies), paintC, 0.35), side);
+  c = c.mul(one.sub(seam.mul(0.55))).mul(one.sub(screw.mul(0.5)));
+  c = mix(c, color(0x8a8f94).mul(0.6), screw.mul(0.6));
+  c = c.mul(mix(float(0.72), one, smoothstep(0.02, 0.2, P.y)));                // damp + grime at the foot
+  m.colorNode = c;
+  m.roughnessNode = mix(mix(float(0.62), ply.rough.mul(0.9).add(0.08), worn), float(0.45), screw).clamp(0.3, 1);
+  m.metalnessNode = screw.mul(0.7);
+  m.normalNode = transformNormalToView(normalize(normalWorld.add(select(step(0.5, side).greaterThan(0.5), vec3(0, 0, 0), vec3(ply.n.x, 0, ply.n.y.negate()).mul(mix(float(0.25), float(1), worn))))));
+  m.aoNode = mix(one, ply.ao, worn.mul(0.6)).mul(one.sub(seam.mul(0.3)));
+  return m;
+}
+/** (claude/bikemat) cast skatepark concrete: the cast-concrete scan, triplanar (the quarter pipe's transition has no
+ *  stretch), calibrated to 0.27; saw-cut joints every 2 m on the flats, rain streaks down the faces, dirt at the foot */
+function concretePbrMat({ joints = true, tint = 1 } = {}) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const t = pbrTriplanar("concrete_cast", P, normalWorld, { macro: 0.1 });
+  const jx = abs(fract(P.x.div(2)).sub(0.5)), jz = abs(fract(P.z.div(2)).sub(0.5));
+  const joint = joints ? smoothstep(0.4965, 0.4995, max(jx, jz)).mul(smoothstep(0.5, 0.9, normalWorld.y)) : float(0);
+  const vert = one.sub(abs(normalWorld.y));
+  const streak = smoothstep(1.05, 1.35, pbrMacro("concrete_cast", vec2(P.x.add(P.z).mul(1.7), P.y.mul(0.12)), 0.5)).mul(vert).mul(0.16);
+  let c = t.col.mul(tint).mul(one.sub(joint.mul(0.5))).mul(one.sub(streak));
+  c = c.mul(mix(float(0.74), one, smoothstep(0.0, 0.25, P.y)));
+  m.colorNode = c;
+  m.roughnessNode = t.rough.mul(0.9).add(0.06);
+  m.normalNode = triplanarNormal(t.dN.mul(0.8));
+  m.aoNode = t.ao.mul(0.5).add(0.5).mul(one.sub(joint.mul(0.4)));
+  return m;
+}
+/** (claude/bikemat) the rails, the coping, the posts: scratched steel (metal, F0 0.45), polished bright along the top
+ *  where pegs and tyres grind it, duller + darker underneath (oxide, grime) */
+function steelPbrMat() {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 1 });
+  const t = pbrTriplanar("steel_scratched", P, normalWorld, { macro: 0.15, sharp: 4 });
+  const top = smoothstep(0.55, 0.9, normalWorld.y);
+  const under = smoothstep(-0.2, -0.8, normalWorld.y);
+  m.colorNode = t.col.mul(mix(float(1), float(1.25), top)).mul(mix(float(1), float(0.55), under)).min(0.95);
+  m.roughnessNode = mix(t.rough.mul(1.1).add(0.12), t.rough.mul(0.5).add(0.08), top).mul(mix(float(1), float(1.4), under)).clamp(0.08, 0.95);
+  m.normalNode = triplanarNormal(t.dN.mul(0.6));
+  return m;
+}
 /** THE PIECE (owner 2026-11-28: "K51"): 90s bubble letters - a spray cloud behind, a deep 3-D block, a fat black
  *  outline, a two-tone fade fill, white shines, sparkles; drawn at the canvas' 0.5 x squeeze so it reads true */
 function paintPiece(g, pc) {
@@ -220,7 +323,7 @@ function paintPiece(g, pc) {
 }
 /** the graffiti wall: concrete + the tags (a canvas: the +z face the top half, the -z face the bottom half) */
 function graffitiMat(x0, x1, h) {
-  const m = concreteMat({ joints: false, tint: 0xb9b5ab });
+  const m = LAB_MAT.pbr ? concretePbrMat({ joints: false, tint: 0.95 }) : concreteMat({ joints: false, tint: 0xb9b5ab });
   const cv = document.createElement("canvas"); cv.width = 2048; cv.height = 1024;
   const g = cv.getContext("2d");
   g.clearRect(0, 0, cv.width, cv.height);
@@ -323,7 +426,9 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
   pipe.setExposureScale(lighting.exposureScale); pipe.look(T0 ? T0.base : time);
   const hazeHook = (rt, d, size) => lighting.hazeHook(rt, d, size);
 
-  const need = ["asphalt", "paving_concrete", "brick_red_brussels", "render_white", "roof_tiles_red", "slate"];
+  // (claude/bikemat) the new materials take the shared PBR sets; the library's asphalt / paving concrete only on ?bikemat=old
+  const need = [...(LAB_MAT.pbr ? [] : ["asphalt", "paving_concrete"]), "brick_red_brussels", "render_white", "roof_tiles_red", "slate"];
+  if (LAB_MAT.pbr) await loadPbrSets(renderer, LAB_PBR_SETS);
   const man = await fetch("../viewer/materials/textures/scans.json").then((r) => r.json());
   await loadScans(renderer, undefined, { skip: Object.keys(man).filter((k) => !need.includes(k)) });
   for (const k of need) if (SCANS[k] && !SCANS[k].meta) SCANS[k].meta = man[k];
@@ -331,11 +436,12 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
   if (!G) throw new Error("the ground textures failed");
 
   const M = buildSpotMeshes({ keepPieces: false });
-  const steel = new THREE.MeshStandardNodeMaterial({ color: 0x9aa1a8, roughness: 0.34, metalness: 0.55 });
+  const NEW = LAB_MAT.pbr;
+  const steel = NEW ? steelPbrMat() : new THREE.MeshStandardNodeMaterial({ color: 0x9aa1a8, roughness: 0.34, metalness: 0.55 });
   const mats = {
-    wood: woodMat(), concrete: concreteMat(), steel,
+    wood: NEW ? plywoodMat() : woodMat(), concrete: NEW ? concretePbrMat() : concreteMat(), steel,
     // (claude/bikepolish) the lab houses' garden paths: concrete slabs on a 0.6 m grid, a touch darker
-    paving: concreteMat({ tint: 0xb3aea4 }), graffiti: graffitiMat(SPOT.wall.x0, SPOT.wall.x1, SPOT.wall.h),
+    paving: NEW ? concretePbrMat({ tint: 0.9 }) : concreteMat({ tint: 0xb3aea4 }), graffiti: graffitiMat(SPOT.wall.x0, SPOT.wall.x1, SPOT.wall.h),
     benchwood: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.7 }); m.colorNode = mix(color(0x7a4a2a), color(0x9a6238), n3(4, 2)).mul(mix(float(0.85), one, mx_noise_float(vec3(P.x.mul(20), P.y.mul(2), P.z.mul(20))).mul(0.5).add(0.5))); return m; })(),
     darksteel: new THREE.MeshStandardNodeMaterial({ color: 0x24382e, roughness: 0.5, metalness: 0.35 }),
     bin: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.2 }); m.colorNode = mix(color(0x2b4a38), color(0x3c6b4e), smoothstep(0.84, 0.86, aux.x)).mul(mix(float(0.8), one, n3(5, 1))); return m; })(),
@@ -429,7 +535,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
 
   console.log(`[bike spot look] ${(performance.now() - t0).toFixed(0)} ms: ground ${M.ground.fine.count} + ${M.ground.far.count} verts, ${M.parts.length} merged parts, ${M.houses.length} houses, ${M.trees.length} trees, grass ${!!grass}`);
   return {
-    lighting, pipe, ground: fine, far, meshes, grass, trees, M, lamps, time: T0, PCSS, PCSS_STATE,
+    lighting, pipe, ground: fine, far, meshes, grass, trees, M, lamps, time: T0, PCSS, PCSS_STATE, mats, pbr: LAB_MAT.pbr ? PBR : null,
     setTime(id) { lighting.apply(id); pipe.look(id); },
     /** (claude/bikelight) a lab time { base, hour, day } (viewer/bike/bikeTime.js): uniforms + sky only, no light added */
     setLabTime(t) { applyLabTime(lighting, pipe, t); this.time = t; },

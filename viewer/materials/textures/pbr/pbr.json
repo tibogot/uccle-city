@@ -1,0 +1,173 @@
+{
+ "about": "Shared CC0 PBR sets (viewer/materials/pbrSets.js; tools/textures/pbr_sets.py + encode_ktx2.mjs --pbr; rule textures-licensed). Every set: source URL, licence, authors, real size per repeat, the calibrated albedo (gain = target_lum / mean_lum), the files' bytes.",
+ "budget_mb": 10,
+ "sets": {
+  "asphalt_worn": {
+   "name": "Asphalt 01",
+   "source": "polyhaven",
+   "asset": "asphalt_01",
+   "url": "https://polyhaven.com/a/asphalt_01",
+   "licence": "CC0 1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Dario Barresi",
+    "Charlotte Baglioni"
+   ],
+   "downloaded": "2026-12-03",
+   "what": "worn grey asphalt, coarse aggregate, compacted bumps (the plaza)",
+   "kind": "isotropic",
+   "metal": false,
+   "size_m": 2.08,
+   "px": 1024,
+   "mean_albedo_linear": [
+    0.1004,
+    0.08,
+    0.062
+   ],
+   "mean_lum": 0.0831,
+   "target_lum": 0.13,
+   "gain": 1.565,
+   "mean_roughness": 0.771,
+   "used": [
+    "bike-lab"
+   ],
+   "city": "candidate: the streets' asphalt layer (paving.js layer 0, today tf_asphalt_a at 0.083: reads near-black at a low sun)",
+   "files": "pbr/asphalt_worn",
+   "albedo_ktx2_bytes": 1100233,
+   "nra_ktx2_bytes": 1311143
+  },
+  "concrete_cast": {
+   "name": "Granular Concrete",
+   "source": "polyhaven",
+   "asset": "granular_concrete",
+   "url": "https://polyhaven.com/a/granular_concrete",
+   "licence": "CC0 1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Dario Barresi",
+    "Michael Jenkins"
+   ],
+   "downloaded": "2026-12-03",
+   "what": "cast, trowelled concrete with a fine granular skin (quarter pipe, ledges, manual pad, stairs)",
+   "kind": "isotropic",
+   "metal": false,
+   "size_m": 2.4,
+   "px": 1024,
+   "mean_albedo_linear": [
+    0.1546,
+    0.1344,
+    0.101
+   ],
+   "mean_lum": 0.1363,
+   "target_lum": 0.27,
+   "gain": 1.981,
+   "mean_roughness": 0.754,
+   "used": [
+    "bike-lab"
+   ],
+   "city": "candidate: kerb faces, retaining walls, bridge decks, playground / skate concrete",
+   "files": "pbr/concrete_cast",
+   "albedo_ktx2_bytes": 1249090,
+   "nra_ktx2_bytes": 1325240
+  },
+  "plywood": {
+   "name": "Plywood",
+   "source": "polyhaven",
+   "asset": "plywood",
+   "url": "https://polyhaven.com/a/plywood",
+   "licence": "CC0 1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "downloaded": "2026-12-03",
+   "what": "raw birch plywood face (the ramps' sheets under the paint)",
+   "kind": "grain",
+   "metal": false,
+   "size_m": 0.5,
+   "px": 1024,
+   "mean_albedo_linear": [
+    0.2098,
+    0.1196,
+    0.0522
+   ],
+   "mean_lum": 0.1339,
+   "target_lum": null,
+   "gain": 1,
+   "mean_roughness": 0.749,
+   "used": [
+    "bike-lab"
+   ],
+   "city": "candidate: hoardings, site fences, shop shutters' boards",
+   "files": "pbr/plywood",
+   "albedo_ktx2_bytes": 1269990,
+   "nra_ktx2_bytes": 1187580
+  },
+  "steel_scratched": {
+   "name": "Metal038",
+   "source": "ambientcg",
+   "asset": "Metal038",
+   "url": "https://ambientcg.com/view?id=Metal038",
+   "licence": "CC0 1.0",
+   "licence_url": "https://docs.ambientcg.com/license/",
+   "authors": [
+    "Lennart Demes (ambientCG)"
+   ],
+   "downloaded": "2026-12-03",
+   "what": "scratched dark steel (grind rails, the coping: bare where ridden)",
+   "kind": "isotropic",
+   "metal": true,
+   "size_m": 0.6,
+   "px": 512,
+   "mean_albedo_linear": [
+    0.1168,
+    0.1211,
+    0.122
+   ],
+   "mean_lum": 0.1202,
+   "target_lum": 0.45,
+   "gain": 3.743,
+   "mean_roughness": 0.367,
+   "used": [
+    "bike-lab"
+   ],
+   "city": "candidate: railings' worn tops, bollards, tram rails' heads",
+   "files": "pbr/steel_scratched",
+   "albedo_ktx2_bytes": 164175,
+   "nra_ktx2_bytes": 219415
+  },
+  "dirt_packed": {
+   "name": "Dirt",
+   "source": "polyhaven",
+   "asset": "dirt",
+   "url": "https://polyhaven.com/a/dirt",
+   "licence": "CC0 1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Charlotte Baglioni"
+   ],
+   "downloaded": "2026-12-03",
+   "what": "packed brown dirt with small stones (the pump track, the dirt table, worn edges)",
+   "kind": "isotropic",
+   "metal": false,
+   "size_m": 2,
+   "px": 1024,
+   "mean_albedo_linear": [
+    0.1252,
+    0.0852,
+    0.0487
+   ],
+   "mean_lum": 0.091,
+   "target_lum": 0.16,
+   "gain": 1.757,
+   "mean_roughness": 0.945,
+   "used": [
+    "bike-lab"
+   ],
+   "city": "candidate: park paths' worn edges, the Kauwberg / quarry tracks (kid game)",
+   "files": "pbr/dirt_packed",
+   "albedo_ktx2_bytes": 1094534,
+   "nra_ktx2_bytes": 1340571
+  }
+ }
+}
