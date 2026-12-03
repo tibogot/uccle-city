@@ -15,6 +15,7 @@ import * as THREE from "three/webgpu";
 import { loadRoofKit, RoofPool, RoofMulti, PIECES, roofSources, roofFades } from "./roofKit.js";
 import { multiDrawOK } from "../multiDraw.js";
 import { Streamer } from "../instanceStream.js";
+import { chimneySmoke } from "./chimneySmoke.js";   // claude/chimney: the winter smoke from the kit's pots / cowls (?chimneysmoke=0 none)
 
 const ROOF_MARGIN = 14, ROOF_TRIGGER = 4;
 
@@ -47,6 +48,7 @@ export const cityRoofs = {
   /** a tile's roof kit (the worker's analyseBuildings().roofKit); its fade follows `parent` (the tile's buildings group) */
   addTile(name, roofKit, parent) {
     if (!this.on || !roofKit) return null;
+    chimneySmoke.addTile(name, roofKit);                        // (claude/chimney) its flues, in the cold season
     if (!this.kit) { (this.pending ||= new Map()).set(name, { kit: roofKit, parent }); return roofKit.stats; }
     const grp = new THREE.Group(); grp.name = `roofs-${name}`;
     parent.add(grp);
@@ -55,6 +57,7 @@ export const cityRoofs = {
     return roofKit.stats;
   },
   removeTile(name) {
+    chimneySmoke.removeTile(name);                              // (claude/chimney)
     this.pending?.delete(name);
     const t = this.tiles.get(name);
     if (!t) return;

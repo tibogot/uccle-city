@@ -185,6 +185,28 @@ Quixel Megascans (Fab Standard License, NOT CC0) are NOT in the repo: the owner 
 `data/raw/megascans/` (git-ignored) for the lab only; see docs/materials/MEGASCANS_LIST.md.
 
 
+### PBR sets (the shared module viewer/materials/pbrSets.js, claude/bikemat 2026-12-03, rule textures-licensed)
+
+Downloaded 2026-12-03 from the official APIs (api.polyhaven.com, ambientcg.com/api/v2) by `tools/textures/pbr_sets.py`
+(raw 2K JPG in `tools/textures/_raw/`, git-ignored, read as image data only), resized + packed (albedo; normal x,y +
+roughness + AO) and encoded to KTX2 UASTC + RDO by `tools/textures/encode_ktx2.mjs --pbr` into
+`viewer/materials/textures/pbr/`. Each set's record (URL, licence, authors, size, calibration, bytes) is in
+`viewer/materials/textures/pbr/pbr.json`. All **CC0 1.0** (public domain, no attribution required); credited anyway.
+Used by the bike lab (debug/bikeSpotLook.js) and the Material Lab; not switched into the city.
+
+| Set | Asset | Authors | Source | Licence |
+|---|---|---|---|---|
+| asphalt_worn (1K) | Asphalt 01 (`asphalt_01`) | Dario Barresi, Charlotte Baglioni | https://polyhaven.com/a/asphalt_01 | CC0 (https://polyhaven.com/license) |
+| concrete_cast (1K) | Granular Concrete (`granular_concrete`) | Dario Barresi, Michael Jenkins | https://polyhaven.com/a/granular_concrete | CC0 (https://polyhaven.com/license) |
+| plywood (1K) | Plywood (`plywood`) | Rob Tuytel | https://polyhaven.com/a/plywood | CC0 (https://polyhaven.com/license) |
+| steel_scratched (512) | Metal 038 (`Metal038`) | Lennart Demes (ambientCG) | https://ambientcg.com/view?id=Metal038 | CC0 (https://docs.ambientcg.com/license/) |
+| dirt_packed (1K) | Dirt (`dirt`) | Charlotte Baglioni | https://polyhaven.com/a/dirt | CC0 (https://polyhaven.com/license) |
+
+Not used: Quixel Megascans (Fab Standard License: assets may ship incorporated in a project but not be redistributed
+"on a standalone basis"; a web build serves the raw texture files to every visitor, which is not clearly allowed: CC0
+stays the rule for the public site, docs/MATERIALS.md).
+
+
 ## 3D models (CC0 packs, Car Lab comparison)
 
 Raw downloads in `data/raw/cars/<source>/` (git-ignored, read as data only). Converted by `tools/cars/convertPacks.mjs`

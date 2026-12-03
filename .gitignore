@@ -111,3 +111,6 @@ models/underpass/*.raw.glb
 models/characters/kidA_detail.png
 models/characters/kid_fabric.png
 models/characters/_kidlook_tmp/
+
+# (claude/bikemat) the PBR sets' raw CC0 downloads + work files (tools/textures/pbr_sets.py; read as image data only)
+tools/textures/_raw/
