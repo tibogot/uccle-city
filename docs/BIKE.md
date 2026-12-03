@@ -881,3 +881,31 @@ terrain are later jobs).
   pinned): 15 / 22 views ok, the 7 flagged (stjob-shops, brugmann-maisons, churchill-blocks, orange-villas,
   waterloo-fortjaco, stjob-station, night-vanderkindere) differ ONLY in pedestrians (positions vary between boots even
   with ?weekday=1&pedhour=17): not this branch. No lighting / shadow change anywhere in the city.
+
+### Round 11: materials - the shared CC0 PBR sets (2026-12-03, claude/bikemat, rule textures-licensed, gate row `bikemat`)
+
+- **Why**: the owner (2026-12-03) wants the lab's materials to "really look awesome"; the plaza asphalt read near-black at
+  a low sun because the texture factory's tf_asphalt_a sits at ~0.07 linear (a worn road is 0.12-0.15).
+- **The sets** (viewer/materials/pbrSets.js, textures/pbr/*.ktx2 + pbr.json; made by tools/textures/pbr_sets.py fetch /
+  process + encode_ktx2.mjs --pbr, UASTC + RDO + zstd, mips, anisotropy 8): asphalt_worn (Poly Haven asphalt_01, 1K,
+  2.08 m), concrete_cast (granular_concrete, 1K, 2.4 m), plywood (plywood, 1K, 0.5 m), steel_scratched (ambientCG
+  Metal038, 512, 0.6 m), dirt_packed (dirt, 1K, 2.0 m). All CC0 1.0, records in pbr.json + CREDITS.md "PBR sets".
+  9.79 MiB download, 11.3 MiB on the GPU (budget 10 MB download). Megascans skipped: the Fab Standard License forbids
+  standalone redistribution and a web build serves the raw files.
+- **Calibration**: each albedo is scaled per channel (gain_rgb) to a target linear luminance with a partial white balance
+  (the scans carry their capture light: asphalt_01 is R/B 1.6): asphalt 0.083 -> 0.13, concrete 0.136 -> 0.33,
+  dirt 0.091 -> 0.16, steel F0 0.45; plywood as captured.
+- **The lab**: the plaza = asphalt_worn one tap + a macro tone (albedo mip 6) + a detail contrast (hex-tiling was
+  +0.4-0.6 ms at the funbox: dropped for the ground); quarter pipe / ledges / pad / stairs / graffiti wall = triplanar
+  concrete with saw-cut joints, rain streaks, foot dirt; ramps = painted plywood sheets (1.22 x 2.44 m, seams, screws,
+  grey-blue deck paint) worn to the wood in patches down the wheel tracks; rails + coping = scratched steel polished on
+  top; the pump track / dirt table = packed dirt + clods.
+- **Material Lab refreshed** (labs/material-lab.html -> labs/material-catalog.js; ?review=1 the 2026-11 review lab, ?old=1
+  the first lab): every PBR set + library scan as sphere + tile under the city's Lighting / post with the lab's time of
+  day, a ground patch, a table (source, licence, px, repeat, download / GPU MB, albedo, taps, city / bike lab /
+  candidate), live gain / roughness / normal tuning, a GPU bench (ground set vs plain). Own panelUI, no console errors.
+- Switch ?bikemat=old (the old surfaces). GPU (funbox, golden, `?gputime=1`, 1280x720, 8 s medians, loads A B B' A B;
+  preflight RED: another job's tab, CPU 34 %, 2.8 GB free; gpuWatch HOT 73/77 C: indicative): old 5.24 / 5.44 ms, new
+  (single-tap asphalt) 5.50 / 5.31 ms: ~+0.07 ms, inside the noise and the +0.3 ms budget; 100 -> 106 textures.
+- Shots: uccle-jobs/bikemat-shots (funbox noon / golden / overcast old vs new, pump track, kicker, the Material Lab).
+- City candidates (not switched): materials/materialUse.js + docs/MATERIALS.md "Inventory 2026-12-03".

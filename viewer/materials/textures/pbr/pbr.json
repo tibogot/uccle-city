@@ -27,6 +27,12 @@
    "mean_lum": 0.0831,
    "target_lum": 0.13,
    "gain": 1.565,
+   "wb": 0.8,
+   "gain_rgb": [
+    1.3462,
+    1.6142,
+    1.9802
+   ],
    "mean_roughness": 0.771,
    "used": [
     "bike-lab"
@@ -59,8 +65,14 @@
     0.101
    ],
    "mean_lum": 0.1363,
-   "target_lum": 0.27,
-   "gain": 1.981,
+   "target_lum": 0.33,
+   "gain": 2.421,
+   "wb": 0.7,
+   "gain_rgb": [
+    2.2192,
+    2.4474,
+    2.9897
+   ],
    "mean_roughness": 0.754,
    "used": [
     "bike-lab"
@@ -93,7 +105,13 @@
    ],
    "mean_lum": 0.1339,
    "target_lum": null,
-   "gain": 1,
+   "gain": 1.0,
+   "wb": 0,
+   "gain_rgb": [
+    1.0,
+    1.0,
+    1.0
+   ],
    "mean_roughness": 0.749,
    "used": [
     "bike-lab"
@@ -127,6 +145,12 @@
    "mean_lum": 0.1202,
    "target_lum": 0.45,
    "gain": 3.743,
+   "wb": 0,
+   "gain_rgb": [
+    3.7429,
+    3.7429,
+    3.7429
+   ],
    "mean_roughness": 0.367,
    "used": [
     "bike-lab"
@@ -150,7 +174,7 @@
    "what": "packed brown dirt with small stones (the pump track, the dirt table, worn edges)",
    "kind": "isotropic",
    "metal": false,
-   "size_m": 2,
+   "size_m": 2.0,
    "px": 1024,
    "mean_albedo_linear": [
     0.1252,
@@ -160,6 +184,12 @@
    "mean_lum": 0.091,
    "target_lum": 0.16,
    "gain": 1.757,
+   "wb": 0.2,
+   "gain_rgb": [
+    1.6554,
+    1.7881,
+    1.9998
+   ],
    "mean_roughness": 0.945,
    "used": [
     "bike-lab"

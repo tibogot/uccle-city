@@ -27,7 +27,7 @@ read it).
 | bark, leaves | city trees (`viewer/trees/textures`) | Poly Haven / ambientCG bark + leaf sets (CC0), our Blender leaf atlases | 1K KTX2, 22 MB | city |
 | hedges, shop interiors, park-kit rock normals, flags, posters | city | ours (Blender / scripted) + Poly Haven rock_surface normal (CC0) | WebP / KTX2 / JPG | city |
 | **asphalt_worn** (NEW) | bike lab plaza | Poly Haven asphalt_01, CC0 | 1K KTX2, 2.30 MB, calibrated 0.13 | shared module `pbrSets.js`; city candidate (streets' asphalt) |
-| **concrete_cast** (NEW) | bike lab quarter pipe, ledges, pad, stairs, slab, graffiti wall, paths | Poly Haven granular_concrete, CC0 | 1K KTX2, 2.46 MB, 0.27 | shared; candidate: kerb faces, retaining walls, decks |
+| **concrete_cast** (NEW) | bike lab quarter pipe, ledges, pad, stairs, slab, graffiti wall, paths | Poly Haven granular_concrete, CC0 | 1K KTX2, 2.46 MB, 0.33 | shared; candidate: kerb faces, retaining walls, decks |
 | **plywood** (NEW) | bike lab funbox + kickers (painted plywood, worn) | Poly Haven plywood, CC0 | 1K KTX2, 2.34 MB | shared; candidate: hoardings, site fences |
 | **steel_scratched** (NEW) | bike lab rails, coping, posts | ambientCG Metal038, CC0 | 512 KTX2, 0.37 MB, F0 0.45 | shared; candidate: railing tops, bollards |
 | **dirt_packed** (NEW) | bike lab pump track, table, whoops | Poly Haven dirt, CC0 | 1K KTX2, 2.32 MB, 0.16 | shared; candidate: park paths' worn edges, Kauwberg (kid game) |
@@ -53,7 +53,7 @@ verdicts) is at `?review=1`, the first lab at `?old=1`.
   (`PBR[name].u.gain / rough / normal`) for the lab.
 - Calibration: the scans are captured at their own exposure (asphalt_01 0.083, granular_concrete 0.136, dirt 0.091
   linear luminance); `gain = target_lum / mean_lum` brings each to a real surface's albedo (worn asphalt 0.13, cast
-  concrete 0.27, packed dirt 0.16, the steel's F0 0.45).
+  concrete 0.33, packed dirt 0.16, the steel's F0 0.45).
 - Megascans: not used. The Fab Standard License allows assets incorporated into a project but forbids redistributing
   them "on a standalone basis"; a web build serves the raw texture files to every visitor, which the licence does not
   clearly allow. CC0 stays the rule for the public site.
@@ -262,7 +262,7 @@ texel, 2 maps x 1024² + mips = 2.7 MB per scan material on the GPU (the WebP fa
 
 Whole-frame GPU ms with ONLY the 30 x 30 m wall on screen (1500 x 800 canvas at DPR 1.5 = 2.7 Mpx, post off,
 shadow maps frozen), lowest of three 1.5 s medians; "plain" = a `MeshStandardNodeMaterial` with a colour. Timestamps
-come in ~0.065 ms steps and the GPU may downclock at this load: read differences of less than ~0.15 ms as equal. The
+come in ~0.075 ms steps and the GPU may downclock at this load: read differences of less than ~0.15 ms as equal. The
 material's own cost per full screen = column - plain (at 1080p, x 0.75). Shader = non-empty lines / size of the WGSL
 fragment shader (lighting included). Textures: GPU MB (BC7 / ASTC) / download MB (KTX2) per scan material.
 

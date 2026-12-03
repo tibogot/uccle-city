@@ -70,11 +70,14 @@ const names = Object.keys(man.sets);
   const RANGE = { asphalt_worn: [0.10, 0.18], concrete_cast: [0.20, 0.40], dirt_packed: [0.10, 0.25], steel_scratched: [0.3, 0.7] };
   const bad = [];
   for (const [n, e] of Object.entries(man.sets)) {
-    const eff = e.gain * e.mean_lum;
+    const g = e.gain_rgb || [e.gain, e.gain, e.gain], m = e.mean_albedo_linear;
+    const eff = 0.2126 * g[0] * m[0] + 0.7152 * g[1] * m[1] + 0.0722 * g[2] * m[2];
     if (e.target_lum != null && Math.abs(eff - e.target_lum) > 0.004) bad.push(`${n}: gain x mean ${eff.toFixed(3)} != target ${e.target_lum}`);
     const r = RANGE[n]; if (r && !(eff >= r[0] && eff <= r[1])) bad.push(`${n}: albedo ${eff.toFixed(3)} outside ${r}`);
   }
-  ok(!bad.length, `B calibrated albedos (asphalt ${(man.sets.asphalt_worn.gain * man.sets.asphalt_worn.mean_lum).toFixed(3)}, concrete ${(man.sets.concrete_cast.gain * man.sets.concrete_cast.mean_lum).toFixed(3)}, dirt ${(man.sets.dirt_packed.gain * man.sets.dirt_packed.mean_lum).toFixed(3)}; the old lab asphalt ~0.06)${bad.length ? `: ${bad.join("; ")}` : ""}`);
+  const rb = (n) => { const g = man.sets[n].gain_rgb, m = man.sets[n].mean_albedo_linear; return (g[0] * m[0]) / (g[2] * m[2]); };
+  if (!(rb("asphalt_worn") < 1.2)) bad.push(`asphalt R/B ${rb("asphalt_worn").toFixed(2)} (a near-neutral grey road: < 1.2)`);
+  ok(!bad.length, `B calibrated albedos (asphalt ${man.sets.asphalt_worn.target_lum} R/B ${rb("asphalt_worn").toFixed(2)}, concrete ${man.sets.concrete_cast.target_lum}, dirt ${man.sets.dirt_packed.target_lum}; the old lab asphalt ~0.07, R/B of the raw scan ${(man.sets.asphalt_worn.mean_albedo_linear[0] / man.sets.asphalt_worn.mean_albedo_linear[2]).toFixed(2)})${bad.length ? `: ${bad.join("; ")}` : ""}`);
 }
 // ---------------------------------------------------------------- C
 const { MATERIAL_USE } = await import(pathToFileURL(path.join(ROOT, "viewer/materials/materialUse.js")).href);
@@ -99,7 +102,8 @@ const { MATERIAL_USE } = await import(pathToFileURL(path.join(ROOT, "viewer/mate
       const t = () => { const x = new THREE.Texture(); x.wrapS = x.wrapT = THREE.RepeatWrapping; return x; };
       S.PBR[n] = { albedo: t(), nra: t(), meta: man.sets[n], bytesGPU: 0, bytesFile: 0, u: { gain: { value: 1 }, rough: { value: 1 }, normal: { value: 1 } } };
       const { uniform } = await import("three/tsl");
-      S.PBR[n].u = { gain: uniform(man.sets[n].gain), rough: uniform(1), normal: uniform(1) };
+      S.PBR[n].u = { gain: uniform(1), rough: uniform(1), normal: uniform(1) };
+      const { vec3 } = await import("three/tsl"); S.PBR[n].cal = vec3(...man.sets[n].gain_rgb);
       const a = S.pbrSample(n, vec2(positionWorld.x, positionWorld.z), { mode: "hex" }), b = S.pbrSample(n, vec2(positionWorld.x, positionWorld.z), { mode: "single" });
       const c = S.pbrTriplanar(n);
       if (!a.col || !a.n || !b.rough || !c.dN || !c.ao) throw new Error(`${n}: a sample lacks an output`);

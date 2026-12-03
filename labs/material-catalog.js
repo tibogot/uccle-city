@@ -89,7 +89,7 @@ for (const [name, s] of Object.entries(SCANS)) {
   const m = s.meta || scanMan[name] || {};
   PBR[`lib_${name}`] = { albedo: s.albedo, nra: s.nra, bytesGPU: s.bytesGPU, bytesFile: s.bytesFile,
     meta: { size_m: m.size_m || 2, mean_lum: m.mean_albedo_linear ? lum(m.mean_albedo_linear) : 0.2, gain: 1, kind: m.lattice ? "grain" : "isotropic", metal: false },
-    u: { gain: uniform(1), rough: uniform(1), normal: uniform(1) } };
+    u: { gain: uniform(1), rough: uniform(1), normal: uniform(1) }, cal: null };
 }
 const pbrNames = Object.keys(man.sets), libNames = Object.keys(SCANS);
 
@@ -161,7 +161,7 @@ const TU = { set: pbrNames[0] };
 const bind = () => { const u = PBR[TU.set].u; TU.gain = u.gain.value; TU.rough = u.rough.value; TU.normal = u.normal.value; ui.controllersRecursive().forEach((c) => c.updateDisplay?.()); };
 bind();
 fs.add(TU, "set", pbrNames).name("set").onChange(bind);
-fs.add(TU, "gain", 0.3, 4, 0.01).name("albedo gain (calibration)").onChange((v) => { PBR[TU.set].u.gain.value = v; });
+fs.add(TU, "gain", 0.3, 2, 0.01).name("albedo x (on the calibration)").onChange((v) => { PBR[TU.set].u.gain.value = v; });
 fs.add(TU, "rough", 0.3, 1.6, 0.01).name("roughness x").onChange((v) => { PBR[TU.set].u.rough.value = v; });
 fs.add(TU, "normal", 0, 2, 0.01).name("normal x").onChange((v) => { PBR[TU.set].u.normal.value = v; });
 const fv = ui.addFolder("View", { id: "mc-view", open: true });

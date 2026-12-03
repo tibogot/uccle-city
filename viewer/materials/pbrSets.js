@@ -11,9 +11,10 @@
 //   const m = pbrMaterial("concrete_cast", { mapping: "triplanar" })                  a ready MeshStandardNodeMaterial
 //
 // Realism: a scan's brightness is its capture's exposure, not the surface's albedo. Every set is calibrated to a
-// measured-style linear luminance (pbr.json target_lum: worn asphalt 0.13, cast concrete 0.27, packed dirt 0.16, the
-// steel's F0 0.45): col = scan x gain (gain = target / the scan's mean). The old lab asphalt (the texture factory's,
-// 0.083 x a 0.7-1.1 tone) sat at ~0.06: near-black under a low sun.
+// measured-style linear luminance (pbr.json target_lum: worn asphalt 0.13, cast concrete 0.33, packed dirt 0.16, the
+// steel's F0 0.45): col = scan x gain_rgb (target / the scan's mean, and the capture's colour cast pulled `wb` of the
+// way to neutral: asphalt_01 is R/B 1.6 under its capture light, a Brussels road is near-neutral). The old lab asphalt (the texture factory's,
+// 0.083 x a 0.7-1.1 tone) sat at ~0.07: near-black under a low sun.
 // Repetition: "hex" = Mikkelsen hex-tiling (materials/antitile.js, 6 taps); "single" = one tap (2) for small parts;
 // both get a MACRO tone from the same albedo's tiny mip far coarser than the repeat (1 tap of a 16 px level: free).
 import * as THREE from "three/webgpu";
@@ -22,7 +23,8 @@ import { ktxLoader } from "./scans.js";
 import { hexSample } from "./antitile.js";
 
 const BASE = new URL("./textures/pbr/", import.meta.url).href;
-/** name -> { albedo, nra, meta, bytesGPU, bytesFile, u: { gain, rough, normal } (live uniforms: the Material Lab tunes them) } */
+/** name -> { albedo, nra, meta, bytesGPU, bytesFile, cal (the calibration: per-channel gain_rgb), u: { gain, rough, normal }
+ *  (live multipliers: the Material Lab tunes them) } */
 export const PBR = {};
 let man = null;
 const pending = {};
@@ -47,7 +49,8 @@ async function loadSet(renderer, name, meta) {
   const gpu = (t) => (t.mipmaps || []).reduce((s, m) => s + (m.data?.byteLength || 0), 0);
   return {
     albedo, nra, meta, bytesGPU: gpu(albedo) + gpu(nra), bytesFile: (meta.albedo_ktx2_bytes || 0) + (meta.nra_ktx2_bytes || 0),
-    u: { gain: uniform(meta.gain ?? 1), rough: uniform(1), normal: uniform(1) },
+    // (gain: a live multiplier on top of the calibration gain_rgb; 1 = as calibrated)
+    u: { gain: uniform(1), rough: uniform(1), normal: uniform(1) }, cal: vec3(...(meta.gain_rgb || [meta.gain ?? 1, meta.gain ?? 1, meta.gain ?? 1])),
   };
 }
 
@@ -78,12 +81,14 @@ export function pbrMacro(name, st, amount = 0.12) {
  * Sample a set at `st` (metres, in the surface's own frame) -> { col (vec3 linear, calibrated), n (vec2 tangent
  * normal x,y -1..1, x the normal strength), rough, ao }.
  * opts: mode "hex" (anti-tiled, 6 taps) | "single" (2 taps); scale (x the repeat size); macro (amount, 0 = off);
- *       rotate (hex: 0 for grained sets, default by the set's kind); tone (hex per-tile tone)
+ *       rotate (hex: 0 for grained sets, default by the set's kind); tone (hex per-tile tone); detail (> 0: the
+ *       scan's own luminance contrast raised, col x (lum / mean)^detail: a road's chips read at 5-15 m, where the
+ *       mips have averaged them toward grey)
  */
 export function pbrSample(name, st, opts = {}) {
   const S = PBR[name];
   if (!S) throw new Error(`[pbr] ${name} not loaded`);
-  const { mode = "hex", scale = 1, macro = 0.12, tone = 0.05 } = opts;
+  const { mode = "hex", scale = 1, macro = 0.12, tone = 0.05, detail = 0 } = opts;
   const rotate = opts.rotate ?? (S.meta.kind === "grain" ? 0 : 1);
   const uv = st.div(S.meta.size_m * scale);
   let A, R, n;
@@ -94,7 +99,8 @@ export function pbrSample(name, st, opts = {}) {
     const a = texture(S.albedo, uv), r = texture(S.nra, uv);
     A = a.rgb; R = r; n = vec2(r.r.mul(2).sub(1), r.g.mul(2).sub(1));
   }
-  let col = A.mul(S.u.gain);
+  let col = A.mul(S.cal ?? 1).mul(S.u.gain);
+  if (detail) col = col.mul(pow(dot(A, LW).div(S.meta.mean_lum || 0.1).max(0.05), float(detail)));
   if (macro) col = col.mul(pbrMacro(name, st.div(S.meta.size_m * scale), macro));
   return { col, n: n.mul(S.u.normal), rough: R.b.mul(S.u.rough).clamp(0.02, 1), ao: R.a };
 }
@@ -111,7 +117,7 @@ export function pbrTriplanar(name, P = positionWorld, N = normalWorld, opts = {}
   const aN = abs(N), w0 = pow(aN, vec3(sharp)), w = w0.div(w0.x.add(w0.y).add(w0.z).max(1e-5));
   const tap = (st) => { const a = texture(S.albedo, st), r = texture(S.nra, st); return { a: a.rgb, r, n: vec2(r.r.mul(2).sub(1), r.g.mul(2).sub(1)) }; };
   const X = tap(vec2(P.z, P.y).div(sz).add(0.13)), Y = tap(rot2(vec2(P.x, P.z.negate()), 0.4).div(sz)), Z = tap(vec2(P.x, P.y).div(sz).add(0.57));
-  let col = X.a.mul(w.x).add(Y.a.mul(w.y)).add(Z.a.mul(w.z)).mul(S.u.gain);
+  let col = X.a.mul(w.x).add(Y.a.mul(w.y)).add(Z.a.mul(w.z)).mul(S.cal ?? 1).mul(S.u.gain);
   if (macro) col = col.mul(pbrMacro(name, vec2(P.x.add(P.y.mul(0.7)), P.z.sub(P.y.mul(0.3))).div(sz), macro));
   const k = S.u.normal;
   const dN = vec3(0, X.n.y, X.n.x).mul(w.x).add(vec3(Y.n.x, 0, Y.n.y.negate()).mul(w.y)).add(vec3(Z.n.x, Z.n.y, 0).mul(w.z)).mul(k);

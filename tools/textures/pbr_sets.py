@@ -31,12 +31,14 @@ WORK = os.path.join(RAW, "_work")
 OUT = os.path.join(ROOT, "viewer", "materials", "textures", "pbr")
 UA = {"User-Agent": "texture-pipeline/1.0"}
 
-# set -> source, asset id, metres per repeat, target linear luminance (None: as captured), px, what, used, city note
+# set -> source, asset id, metres per repeat, target linear luminance (None: as captured), wb (0..1: how far the scan's
+# colour cast is pulled to neutral: asphalt_01 is R/B 1.6 under its capture light, a Brussels road is near-neutral
+# grey), px, what, used, city note. gain_rgb = the per-channel factor the shader applies (lum(gain_rgb x mean) = target)
 SETS = {
-    "asphalt_worn": dict(source="polyhaven", asset="asphalt_01", size_m=2.08, target_lum=0.13, px=1024, kind="isotropic",
+    "asphalt_worn": dict(source="polyhaven", asset="asphalt_01", size_m=2.08, target_lum=0.13, wb=0.8, px=1024, kind="isotropic",
                          what="worn grey asphalt, coarse aggregate, compacted bumps (the plaza)",
                          used=["bike-lab"], city="candidate: the streets' asphalt layer (paving.js layer 0, today tf_asphalt_a at 0.083: reads near-black at a low sun)"),
-    "concrete_cast": dict(source="polyhaven", asset="granular_concrete", size_m=2.4, target_lum=0.27, px=1024, kind="isotropic",
+    "concrete_cast": dict(source="polyhaven", asset="granular_concrete", size_m=2.4, target_lum=0.33, wb=0.7, px=1024, kind="isotropic",
                           what="cast, trowelled concrete with a fine granular skin (quarter pipe, ledges, manual pad, stairs)",
                           used=["bike-lab"], city="candidate: kerb faces, retaining walls, bridge decks, playground / skate concrete"),
     "plywood": dict(source="polyhaven", asset="plywood", size_m=0.5, target_lum=None, px=1024, kind="grain",
@@ -45,7 +47,7 @@ SETS = {
     "steel_scratched": dict(source="ambientcg", asset="Metal038", size_m=0.6, target_lum=0.45, px=512, kind="isotropic", metal=True,
                             what="scratched dark steel (grind rails, the coping: bare where ridden)",
                             used=["bike-lab"], city="candidate: railings' worn tops, bollards, tram rails' heads"),
-    "dirt_packed": dict(source="polyhaven", asset="dirt", size_m=2.0, target_lum=0.16, px=1024, kind="isotropic",
+    "dirt_packed": dict(source="polyhaven", asset="dirt", size_m=2.0, target_lum=0.16, wb=0.2, px=1024, kind="isotropic",
                         what="packed brown dirt with small stones (the pump track, the dirt table, worn edges)",
                         used=["bike-lab"], city="candidate: park paths' worn edges, the Kauwberg / quarry tracks (kid game)"),
 }
@@ -105,6 +107,15 @@ def load(path, mode, size):
     return im.convert(mode).resize((size, size), Image.LANCZOS)
 
 
+def gain_rgb(mean, lum, target, wb):
+    """per-channel gain: the cast pulled wb of the way to neutral, then scaled so the result's luminance = target"""
+    w = [(lum / max(m, 1e-4)) ** wb for m in mean]
+    v = [m * k for m, k in zip(mean, w)]
+    l2 = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    t = target if target else lum
+    return [round(k * t / l2, 4) for k in w]
+
+
 def process():
     os.makedirs(WORK, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
@@ -130,7 +141,8 @@ def process():
              "licence": lic, "licence_url": lic_url, "authors": meta.get("authors") or [], "downloaded": "2026-12-03",
              "what": s["what"], "kind": s["kind"], "metal": bool(s.get("metal")), "size_m": s["size_m"], "px": px,
              "mean_albedo_linear": [round(v, 4) for v in mean], "mean_lum": round(lum, 4), "target_lum": s["target_lum"],
-             "gain": round(s["target_lum"] / lum, 3) if s["target_lum"] else 1.0, "mean_roughness": round(mean_r, 3),
+             "gain": round(s["target_lum"] / lum, 3) if s["target_lum"] else 1.0, "wb": s.get("wb", 0), "gain_rgb": gain_rgb(mean, lum, s["target_lum"], s.get("wb", 0)),
+             "mean_roughness": round(mean_r, 3),
              "used": s["used"], "city": s["city"], "files": f"pbr/{name}"}
         for role, im in (("albedo", alb.convert("RGBA")), ("nra", nra)):
             raw = os.path.join(WORK, f"pbr_{name}_{role}.rgba")
