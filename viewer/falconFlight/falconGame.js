@@ -430,7 +430,8 @@ export class FalconGame {
     const MV = this.mealView, mw = M?.on && M.how !== "pick" ? 1 : 0;
     MV.w += (mw - MV.w) * (1 - Math.exp(-(mw ? 3 : 2.2) * dtReal)); if (!mw && MV.w < 0.01) MV.w = 0;
     if (mw) {
-      MV.n = M.n; MV.feed = M.how === "feed"; MV.yaw = yaw;
+      // (the feed: the camera on the scrape's line, not swung by the head's turns nor the body's ease toward it)
+      MV.n = M.n; MV.feed = M.how === "feed"; MV.yaw = MV.feed && this._feedYaw != null ? this._feedYaw : yaw;
       if (MV.feed && this._feedYaw != null) { MV.x = this._nestW.x; MV.y = this._nestW.y; MV.z = this._nestW.z; }
       else { const k = 0.22 * this.span; MV.x = this.pos.x - Math.sin(yaw) * k; MV.y = this.pos.y; MV.z = this.pos.z - Math.cos(yaw) * k; }
     }
@@ -616,7 +617,7 @@ export class FalconGame {
     // (falconB1) ONE PREY AT A TIME: talons full, nothing is locked or caught (the arrow points home: hunt.js)
     if (this.full || this.sr?.on || this.sw?.on || this.noHunt) {
       this.window = null; if (this.full || this.noHunt) { this.target = -1; F.lock = -1; }
-      F.slowK = 1; F.arrowTick(dt, P, f); return;
+      F.slowK = 1; if (this.noHunt) F.arrow.on = false; else F.arrowTick(dt, P, f); return;
     }
     if (this.sr && inp.actions?.has?.("strike")) this._strikeAsk = this.t;
     let i = this.target;

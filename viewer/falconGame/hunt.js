@@ -408,8 +408,9 @@ export class FalconHunt {
     // (falconB1) talons full: the arrow points to the eyrie (deliver: E on its ledge, or G drops the bird)
     if (this._eyP !== g.perches) { this._eyP = g.perches; this._ey = null; for (const q of g.perches || []) if (q.eyrie) this._ey = q; }
     // (falconB3) litter held: the arrow to the nearest bin (litter.js carryHome)
-    const home = g.full ? (g.carryHome || this._ey) : null;
-    if (!flying || g.sr?.on || (!home && (g.window || g.fun.cool > 0 || g.full))) return off();
+    // (the clean-up run, nothing held: the arrow to the nearest litter, litter.js carryHome; no pigeons)
+    const home = g.full ? (g.carryHome || this._ey) : g.noHunt ? g.carryHome : null;
+    if (!flying || g.sr?.on || (!home && (g.noHunt || g.window || g.fun.cool > 0 || g.full))) return off();
     if (home && home === g.carryHome) { tx = home.x; ty = home.y; tz = home.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = home.label; }
     else if (home) { tx = home.pos.x; ty = home.pos.y; tz = home.pos.z; d = Math.hypot(tx - f.pos.x, ty - f.pos.y, tz - f.pos.z); what = "the eyrie"; }
     else if (A.on) { tx = A.x; ty = A.y; tz = A.z; d = A.d; }
@@ -523,7 +524,7 @@ export class FalconHunt {
     this.cls("chip", E.chip, "perch", g.mode === "perch");
     // (falcon fun) the run goal and the combo; the first catch's hint
     const F = g.fun, flyingNow = g.mode === "fly" && !fl.intro;
-    this.cls("goal", E.goal, "on", !!F && !fl.intro);
+    this.cls("goal", E.goal, "on", !!F && !fl.intro && !g.noHunt);          // (the clean-up run: its own card, no catch goal)
     if (F) {
       this.set("goalL", E.goalL, F.runLine(g.t));
       const combo = F.combo >= 2 && g.t - F.lastCatchT < 30 ? `COMBO ${F.combo} · ${Math.ceil(30 - (g.t - F.lastCatchT))} s` : "";
@@ -534,7 +535,7 @@ export class FalconHunt {
       const HK = g.funHud().hint, k = (c) => `<kbd>${capOf(c)}</kbd>`;
       // (falconB1) the stoop's hint the first times (until the player has stooped DIVE.hintDives times in this browser)
       const stoops = this.stoops(f), noLine = !g.funHud().banner && !g.funHud().line;
-      const hint = HK === "starter" && flyingNow ? (touch ? "A pigeon on the roof below: hold STRIKE to chase it and strike" : g.sr ? `A pigeon on the roof below: hold ${k("KeyF")} to chase it, the strike follows in reach` : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
+      const hint = HK === "starter" && flyingNow && !g.noHunt ? (touch ? "A pigeon on the roof below: hold STRIKE to chase it and strike" : g.sr ? `A pigeon on the roof below: hold ${k("KeyF")} to chase it, the strike follows in reach` : "A pigeon on the roof below: hold <kbd>Shift</kbd> (or <kbd>F</kbd>) to dive onto it")
         : HK === "gotit" && !fl.intro ? (touch ? "Got it! One at a time: DROP it or bring it to the eyrie" : g.sr ? `Got it! One at a time: ${k("KeyE")} on the eyrie's ledge delivers it, ${k("KeyG")} drops it` : "Got it! Follow the arrow · tap <kbd>Space</kbd> to sprint")
         : !DIVE_OLD && flyingNow && noLine && stoops < DIVE.hintDives && (g.agl ?? 0) > 22 && !(f.fold > 0.7) ? (touch ? "Hold DIVE: a fast straight stoop · FASTER / SLOWER: your speed" : `Hold <kbd>Shift</kbd>: STOOP, a fast straight dive where you look (${k("KeyW")} steeper) · ${k("Space")} / ${k("KeyQ")}: faster / slower`)
         : "";

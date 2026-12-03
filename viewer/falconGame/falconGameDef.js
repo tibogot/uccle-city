@@ -194,6 +194,7 @@ export const FALCON_GAME = {
       const withLitter = !CLEANUP_OFF && (mode === "free" || mode === "cleanup");
       if (withLitter && !S.litter) {
         S.litter = new FalconLitter({ flyer: fl, scene: host.scene, camera: host.camera });
+        window.__falconLitter = S.litter;              // (the debug handle: debug/falconGameAuto.js, the browser checks)
         try { await S.litter.load(S.eyrie.x, S.eyrie.z); S.litter.mesh.visible = true; S.litter.mesh.count = 1; await warm([S.litter.mesh], host.camera, 6); S.litter.mesh.count = 0; } catch (e) { host.log(`falcon litter: ${e.message}`); }
         S.litter.onScore = (pts, labels) => { kit.record.score += pts; kit.save.touch(); };
         S.litter.onBanner = (h, p, sm, miss) => banner(h, p, sm, miss);

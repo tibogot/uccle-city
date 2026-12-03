@@ -30,7 +30,7 @@ export const EAT = {
   pecks: 5,               // plucks in a meal
   feedT: 4.2,             // s: feeding the three eyases (three morsels)
   pickT: 0.55,            // s: picking an item up with the beak
-  energy: { start: 0.85, drain: 1 / 420, flap: 1 / 260, full: 0.5, capMin: 0.35, low: 0.25 },
+  energy: { start: 0.85, drain: 1 / 600, flap: 1 / 420, full: 0.5, capMin: 0.35, low: 0.25 },   // (~4-5 min of flight from full to hungry)
   eyrieR: 3,              // m: a perch this near the eyrie's ledge is the eyrie (feed, not eat)
 };
 

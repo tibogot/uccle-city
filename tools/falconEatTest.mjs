@@ -38,6 +38,7 @@ if (!globalThis.document?.body) globalThis.document = { ...(globalThis.document 
 const THREE = await import("three/webgpu");
 const { FalconGame } = await import("../viewer/falconFlight/falconGame.js");
 const { FlightControls } = await import("../viewer/falconFlight/flightModel.js");
+const { FalconCamera } = await import("../viewer/falconFlight/falconCamera.js");
 const { STRIKE } = await import("../viewer/falconFlight/falconStrike.js");
 const { EAT, MealRun, staminaCap, foodValue } = await import("../viewer/falconFlight/falconEat.js");
 const { ItemField, CleanupRound, ITEM, ST, ROUND, BIN, predictFall } = await import("../viewer/falconGame/falconItems.js");
@@ -165,6 +166,24 @@ const evs = (g) => { const e = []; for (const k of ["catch", "drop", "deliver", 
     atOnce === 0 && g.score.delivered === 1 && fedT > EAT.feedT - 0.2 && fedT < EAT.feedT + 0.3 && plucks === 3 && turnMax > 0.5 && turnMin < -0.5
       && ev.join(",") === "catch:feral pigeon,deliver:feral pigeon" && fam.forced.join(",") === "feed" && !g.hold.held,
     `delivered at once ${atOnce}, then ${g.score.delivered} at ${r2(fedT)} s, morsels ${plucks}, turn ${r2(turnMin)}..${r2(turnMax)}, events ${ev.join(",") || "none"}, fam ${fam.forced.join(",") || "none"}`);
+}
+
+// ------------------------------------------------------------------------------------------------ the meal camera on a ledge
+{
+  // (the browser check, 2026-12-03: at the church's eyrie the feed's camera sat 11 m over the falcon looking at the
+  // street: the floor clamp read the column's TOP floor (the belfry's roof over the ledge) and the side was picked on the
+  // perch's yaw before the body turned to the scrape. Here: a ledge at 20 m on a tower wall (the tower's solid z < 0.8
+  // up to 32 m), the scrape behind it (-z); the camera must stay outside, low, by the falcon)
+  const cam = new THREE.PerspectiveCamera(58, 16 / 9, 0.05, 8000), fc = new FalconCamera(cam, new THREE.Scene());
+  const col = { floor: 0, ceil: Infinity };
+  const colY = (x, z, y) => { col.floor = Math.abs(x) < 4 && z < 0.8 ? 32 : 0; col.ceil = Infinity; return col; };
+  const b = { pos: new THREE.Vector3(0, 20, 1.0) };
+  const o = { eat: { w: 1, x: 0, y: 20, z: 0.1, yaw: 0, feed: true, n: 1 }, colY, col: (x, z) => colY(x, z, 20) };
+  cam.position.set(0, 22, 4); fc.look.set(0, 20, 0);
+  for (let k = 0; k < 120; k++) fc.eatFrame(b, o, 8, 1, cam);           // (span 8: the perched view's distance scale)
+  const p = cam.position;
+  check("the meal camera on a ledge (the feed): outside the wall, within 2.5 m over the falcon, beside it (not on the roof's top)",
+    p.z > 0.8 && p.y > 20 && p.y < 22.5 && Math.hypot(p.x, p.z - 1) < 4, `camera at (${r2(p.x)}, ${r2(p.y)}, ${r2(p.z)}), side ${fc.eatSide}`);
 }
 
 // ------------------------------------------------------------------------------------------------ the litter: swoop, one at a time, the bin, the beak

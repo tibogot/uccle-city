@@ -16,7 +16,9 @@ player can see. `viewer/falconFlight/falconEat.js` (the pure state) with `falcon
   - The falcon stays while it eats. E or Space hurries the meal (the rest in 0.25 s); it never takes off mid-meal.
   - **No gore**: plucked feathers and a shrinking body, nothing else.
   - The camera frames it (`falconCamera.js eatFrame`): low, beside and ahead of the falcon, one side per meal, the boom
-    cast against walls.
+    cast against walls. Its scale is the falcon's size (not the chase view's distance scale), the feed's side is picked
+    on the line to the scrape (not the perch's yaw), and its floor is the one UNDER the camera: the first browser run put
+    the feed's camera 11 m over the eyrie's ledge (the belfry roof read as the floor), looking at the street.
 - **Energy.** The tiercel's food reserve (0..1, the HUD's energy bar). It drains in flight, more with wingbeats. Under
   `EAT.energy.full` the stamina's top is lowered (`staminaCap`, down to `EAT.energy.capMin`): a hungry falcon tires
   sooner. Under `EAT.energy.low` it says "hungry". On in the game's hunting modes only (`energyOn`), off in the labs.

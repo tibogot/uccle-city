@@ -422,7 +422,15 @@ export class FalconLitter {
     } else {
       this.cls("aim", E.aim, "on", false);
       for (let k = 0; k < E.bins.length; k++) this.cls(`bin${k}`, E.bins[k], "on", false);
-      g.carryHome = null;
+      // (the clean-up run: the arrow to the nearest litter on the ground)
+      let best = -1, bd = Infinity;
+      if (g.noHunt && flying && this.heldI < 0 && this.ti < 0) for (let k = 0; k < F.n; k++) {
+        if (F.state[k] !== ST.ground || F.kind[k] === ITEM.sausage.id) continue;
+        const dx = F.x[k] - f.pos.x, dz = F.z[k] - f.pos.z, dd = dx * dx + dz * dz;
+        if (dd < bd) { bd = dd; best = k; }
+      }
+      if (best >= 0) { const Hm = (this._lit ??= { x: 0, y: 0, z: 0, label: "litter" }); Hm.x = F.x[best]; Hm.y = F.y[best]; Hm.z = F.z[best]; g.carryHome = Hm; }
+      else g.carryHome = null;
       g.holdChip = this.heldI >= 0 && g.hold.food ? `SAUSAGE · ${capOf("KeyE")} perched: eat · the eyrie: feed` : "";
     }
     // the round's card

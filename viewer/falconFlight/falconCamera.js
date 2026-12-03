@@ -323,23 +323,27 @@ export class FalconCamera {
   /** (falconB3) the meal frame: o.eat = { w, x, y, z (the prey / the scrape), yaw (the falcon's facing), feed, n (the
    *  meal: the side is picked once a meal, the free one, the right first) }; weight w */
   eatFrame(b, o, span, w, cam) {
-    const E = o.eat, F = b.pos, s = Math.max(span, 0.8);
+    // (s: the falcon's own size, not the chase view's distance scale: the perched view's span reaches ~8)
+    const E = o.eat, F = b.pos, s = clamp(span, 0.8, 1.6);
     const fx = -Math.sin(E.yaw), fz = -Math.cos(E.yaw), rx = Math.cos(E.yaw), rz = -Math.sin(E.yaw);
     // eat: ahead and beside, low (the prey lies just ahead of the feet); feed: behind and beside, looking past him in
     const ahead = E.feed ? -1.25 * s : 1.05 * s, side = E.feed ? 0.85 * s : 0.95 * s, up = E.feed ? 0.75 * s : 0.42 * s;
     if (this.eatN !== E.n) {
       this.eatN = E.n; this.eatSide = 1;
-      for (let si = 0; si < 2; si++) {
-        const sd = si ? -1 : 1, x = F.x + fx * ahead + rx * sd * side, y = F.y + up, z = F.z + fz * ahead + rz * sd * side;
+      // (the right, the left, then straight behind / ahead: a narrow ledge between two walls; none free: over the falcon)
+      for (let si = 0; si < 3; si++) {
+        const sd = si === 0 ? 1 : si === 1 ? -1 : 2, k = sd === 2 ? 0 : sd;
+        const x = F.x + fx * ahead + rx * k * side, y = F.y + up, z = F.z + fz * ahead + rz * k * side;
         const c = o.colY ? o.colY(x, z, y) : null;
         if (!c || (y > c.floor + 0.25 && y < c.ceil - 0.25)) { this.eatSide = sd; break; }
-        if (si) this.eatSide = 0;                                    // (neither side free: over the falcon)
+        if (si === 2) this.eatSide = 0;
       }
     }
-    const sd = this.eatSide;
-    if (sd) _sp.set(F.x + fx * ahead + rx * sd * side, F.y + up, F.z + fz * ahead + rz * sd * side);
-    else _sp.set(F.x - fx * 0.6 * s, F.y + 1.4 * s, F.z - fz * 0.6 * s);
-    if (o.col) { const fl = o.col(_sp.x, _sp.z).floor + 0.25; if (_sp.y < fl) _sp.y = fl; }
+    const sd = this.eatSide, k = sd === 2 ? 0 : sd;
+    if (sd) _sp.set(F.x + fx * ahead + rx * k * side, F.y + up, F.z + fz * ahead + rz * k * side);
+    else _sp.set(F.x + fx * ahead * 1.6, F.y + up + 0.5 * s, F.z + fz * ahead * 1.6);      // (none free: farther along, higher; the boom cast keeps it out of walls)
+    // (the floor UNDER the camera (colY): a ledge under the belfry's roof has the roof as its column's top floor)
+    { const c = o.colY ? o.colY(_sp.x, _sp.z, _sp.y + 0.3) : o.col ? o.col(_sp.x, _sp.z) : null; if (c && c.floor < F.y + 1.5) { const fl = c.floor + 0.25; if (_sp.y < fl) _sp.y = fl; } }   // (a floor far over the falcon: inside a wall, the boom cast pulls it in)
     if (!CAM_OLD && o.colY) {
       _pv.set(F.x, F.y + 0.15 * s, F.z); _bd.subVectors(_sp, _pv); const Lb = _bd.length();
       if (Lb > 1e-3) { const C = this.cast(o, _pv.x, _pv.y, _pv.z, _bd.x / Lb, _bd.y / Lb, _bd.z / Lb, Lb, (this._cast ??= [0, 0])); _sp.copy(_pv).addScaledVector(_bd, Math.min(1, C[0] / Lb)); }
