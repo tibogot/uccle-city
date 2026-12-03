@@ -4,7 +4,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uccle 3D</title>
-<link rel="preload" as="image" href="./loader/stills/stjob.avif" type="image/avif" fetchpriority="high">
+<script id="coverSeason">
+/* THE BOOT COVER'S SEASON (claude/seasoncovers, rule cover-matches-season; gate row gamecard). A classic inline script:
+   it runs before the parser reaches the stills, so the preload and the three <img> ask for the season's files only (a
+   December boot never fetches the July pictures first). It MIRRORS viewer/loader/seasonCard.js cardSeason() (seasonMode +
+   snowSchedule: Brussels' date, ?day= / ?xmas= / ?season= / ?wx= / ?snowsched=old / ?weather=old); the gate runs this
+   very text against cardSeason on the 17 go-live instants + the overrides. ?coverseason=old: the July stills, as before.
+   No stills in a plain-cover boot (?loader=0, ?quick=1) or ?loader=flight: nothing is fetched (loader.js). */
+function coverSeasonOf(search, now) {
+  var q = new URLSearchParams(search), g = function (k) { return q.get(k); };
+  if (g("coverseason") === "old") return "summer";
+  var bd = { month: now.getMonth(), day: now.getDate() };
+  try {
+    var p = {}; new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Brussels", month: "numeric", day: "numeric" }).formatToParts(now).forEach(function (x) { p[x.type] = x.value; });
+    if (+p.month >= 1 && +p.month <= 12 && +p.day >= 1 && +p.day <= 31) bd = { month: +p.month - 1, day: +p.day };
+  } catch (e) { /* (no time-zone data: the local date) */ }
+  var CUM = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334], real = CUM[bd.month] + bd.day;
+  var inSeason = function (d) { return d >= 335 || d <= 6; };
+  var pinned = q.has("day") && isFinite(+g("day")) ? Math.min(365, Math.max(1, Math.round(+g("day")))) : null;
+  var winter, s = g("season");
+  if (s === "summer" || s === "winter") winter = s === "winter";
+  else if (g("xmas") === "1") winter = true;
+  else if (g("xmas") === "0") winter = false;
+  else if (q.has("day")) winter = inSeason(+g("day"));
+  else winter = inSeason(real);
+  if (!winter) return "summer";
+  var wx = g("wx");
+  if (wx != null) return g("weather") !== "old" && ["snow_cover", "snow cover", "snowfall"].indexOf(wx) >= 0 ? "snow" : "xmas";
+  if (g("snowsched") === "old" || g("weather") === "old") return "xmas";
+  if (pinned == null && !inSeason(real)) return "xmas";
+  var day = pinned != null ? pinned : inSeason(real) ? real : 355;
+  return day >= 349 && day <= 360 ? "snow" : "xmas";
+}
+(function () {
+  var q = new URLSearchParams(location.search), L = q.get("loader");
+  var stills = !(L === "0" || (q.get("quick") === "1" && !L)) && L !== "flight";
+  var season = coverSeasonOf(location.search, new Date());
+  /* the cover's stills, in the season's version (seasonCard.js SEASON_STILLS: <name> | <name>_xmas | <name>_snow) */
+  window.__cover = { season: season, stills: stills, file: function (n) { return season === "summer" ? n : n + "_" + season; } };
+  if (!stills) return;
+  var l = document.createElement("link");
+  l.rel = "preload"; l.as = "image"; l.type = "image/avif"; l.href = "./loader/stills/" + window.__cover.file("stjob") + ".avif";
+  l.setAttribute("fetchpriority", "high");
+  document.head.appendChild(l);
+})();
+</script>
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <style>
   html, body { margin: 0; height: 100%; background: #b9c9d6; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; }
@@ -117,9 +161,14 @@
 <body class="loading">
 <div id="cover"><div id="loaderUi">
   <div class="lslides" aria-hidden="true">
-    <div class="ls ls0"><picture><source srcset="./loader/stills/stjob.avif" type="image/avif"><img src="./loader/stills/stjob.jpg" alt="" decoding="async" fetchpriority="high"></picture></div>
-    <div class="ls ls1"><picture><source srcset="./loader/stills/observatory.avif" type="image/avif"><img src="./loader/stills/observatory.jpg" alt="" decoding="async"></picture></div>
-    <div class="ls ls2"><picture><source srcset="./loader/stills/townhall.avif" type="image/avif"><img src="./loader/stills/townhall.jpg" alt="" decoding="async"></picture></div>
+    <div class="ls ls0"><picture data-still="stjob"><source type="image/avif"><img alt="" decoding="async" fetchpriority="high"></picture></div>
+    <div class="ls ls1"><picture data-still="observatory"><source type="image/avif"><img alt="" decoding="async"></picture></div>
+    <div class="ls ls2"><picture data-still="townhall"><source type="image/avif"><img alt="" decoding="async"></picture></div>
+    <script>/* (claude/seasoncovers) the stills' files in the boot's season (the head's coverSeason script) */
+      if (window.__cover && window.__cover.stills) document.querySelectorAll("#loaderUi picture[data-still]").forEach(function (pc) {
+        var b = "./loader/stills/" + window.__cover.file(pc.dataset.still);
+        pc.querySelector("source").srcset = b + ".avif"; pc.querySelector("img").src = b + ".jpg";
+      });</script>
     <div class="lcap lcap0">Place Saint-Job</div><div class="lcap lcap1">Royal Observatory</div><div class="lcap lcap2">Town hall, Place Vander Elst</div>
   </div>
   <div class="lshade"></div>

@@ -7,7 +7,11 @@
   "dynres": "0",
   "still": "1",
   "xmas": "1",
-  "time": "golden"
+  "time": "golden",
+  "day": "355",
+  "snowsched": "old",
+  "weekday": "1",
+  "pedhour": "17"
  },
  "size": [
   1280,
@@ -198,7 +202,8 @@
    "q": {
     "at": "-560,-1626,1.7",
     "look": "-470,-1632,4",
-    "time": "night"
+    "time": "night",
+    "pedhour": "23"
    }
   },
   {
@@ -220,7 +225,8 @@
    "q": {
     "at": "1147,544,1.7",
     "look": "1127,531,5",
-    "time": "night"
+    "time": "night",
+    "pedhour": "23"
    }
   },
   {
@@ -229,7 +235,8 @@
    "q": {
     "at": "1102,542,1.7",
     "look": "1127,531,5",
-    "time": "twilight"
+    "time": "twilight",
+    "pedhour": "18"
    }
   },
   {
@@ -239,7 +246,8 @@
     "at": "-740,-486,1.7",
     "look": "-723,-495,5",
     "time": "night",
-    "fov": "70"
+    "fov": "70",
+    "pedhour": "23"
    }
   },
   {
@@ -248,7 +256,8 @@
    "q": {
     "at": "-910,-498,1.7",
     "look": "-850,-497,6",
-    "time": "twilight"
+    "time": "twilight",
+    "pedhour": "18"
    }
   },
   {
@@ -257,7 +266,8 @@
    "q": {
     "at": "-857,-494.5,1.7",
     "look": "-852,-502,2.6",
-    "time": "night"
+    "time": "night",
+    "pedhour": "23"
    }
   }
  ]
