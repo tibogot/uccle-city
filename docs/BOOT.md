@@ -18,6 +18,13 @@ machine gives; compare only the pairs taken back to back. All runs local (`tools
   Rendered by the city: `debug/loaderShots.js` (frames the view, waits for streaming, renders at ~1.6x and downsamples,
   posts the PNG to a local receiver) then `python tools/loader_stills.py <png folder>` (AVIF + JPG at the best quality
   under 300 KB). Change a view: edit `VIEWS` in debug/loaderShots.js, boot `?tile=<its tile>`, shoot, encode.
+- **Seasonal game cards** (claude/wintercard, rule game-card-matches-season): the play loader resolves every still
+  through `viewer/loader/seasonCard.js`; Saint-Job has `stjob_xmas` (the Christmas season, dry: 1-14 Dec, 27 Dec -
+  6 Jan) and `stjob_snow` (the snow schedule's 15-26 Dec, or a snowy `?wx=`), chosen by seasonMode + snowSchedule (the
+  city's own calendar; `?day=` / `?xmas=` / `?wx=` move it). The falcon game asks for `stjob` (def.still, and main.js's
+  `?game=falcon` boot). Shot from VIEWS `stjob_xmas` / `stjob_snow` (`?tile=I6&day=340` / `&day=356`), 259 / 237 KB AVIF,
+  274 / 293 KB JPG. `?cardseason=old`: July always. The boot cover (index.html) stays July: its first image is
+  preloaded in the HTML before any script runs.
 - **Only CSS moves** (index.html `#loaderUi`): each slide zooms slowly (scale 1 -> 1.05 over 11.5 s) and the three
   cross-fade (9 s each, 2.5 s fades, a 27 s loop); the bottom slide never fades (no dip to the background), each zoom
   resets while its slide is hidden. Compositor animations (checked in the trace: lsZoom / lsMid / lsTop / the bar run

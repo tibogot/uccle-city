@@ -113,6 +113,7 @@ function offer(kit, def, text) {
 
 export const FALCON_GAME = {
   id: "falcon", title: "Falcon", icon: "falcon",
+  still: "stjob",   // the play loader's card: Saint-Job, in the season the city boots in (claude/wintercard, viewer/loader/seasonCard.js)
   tagline: "The Saint-Job peregrines: you are the tiercel. Stoop on pigeons and starlings, feed the three eyases, drive the crows off the eyrie.",
   modes: [{ id: "missions", label: "Missions", desc: "hunt, feed the eyases, defend the eyrie", primary: true }, { id: "free", label: "Free flight", desc: "fly over Uccle, hunt when you like" },
     // (rule falcon-rings: the ring courses, ringsGame.js)

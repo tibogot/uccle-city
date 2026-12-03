@@ -2498,7 +2498,7 @@ async function main() {
   // game behind it and fades it out once the spawn's area is built (game/kit.js startGame); never the city filling in
   { const g = params.get("game");
     if (PLAY_LOADER && g && g !== "0" && g !== "1") {
-      playLoader.open({ title: { police: "Police", falcon: "Falcon" }[g] || "Loading the game", kicker: "Starting the game" });
+      playLoader.open({ title: { police: "Police", falcon: "Falcon" }[g] || "Loading the game", kicker: "Starting the game", still: { falcon: "stjob" }[g] ?? null });   // (claude/wintercard: the falcon game's own card, Saint-Job, in its season)
       window.__playLoaderBoot = true;
       setTimeout(() => { if (window.__playLoaderBoot) { window.__playLoaderBoot = false; playLoader.close(); } }, 120000);   // (a game that never starts)
     } else if (BOOT_HOLD) {

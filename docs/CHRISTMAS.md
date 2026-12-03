@@ -1,5 +1,18 @@
 # Christmas in Uccle: the seasonal layer (branch claude/christmas)
 
+## LOADING CARDS (claude/wintercard, owner 2026-12-03: "switch to a winter card")
+
+The falcon game's play-loader card (Place Saint-Job) follows the city's season (rule game-card-matches-season, gate row
+`gamecard`): `viewer/loader/seasonCard.js` asks seasonMode + snowSchedule (the city's own resolvers, Brussels calendar)
+and picks `stjob` (July) outside the season, `stjob_xmas` in the season on a dry start (1-14 Dec, 27 Dec - 6 Jan:
+today's 3 December), `stjob_snow` when the city starts under snow (15-26 Dec, a snowy `?wx=`). Both winter cards are
+renders of the city (debug/loaderShots.js VIEWS, tools/loader_stills.py; `?tile=I6&day=340` / `&day=356`, golden hour)
+looking across the square at the fir, the market chalets and the church (the July framing hides the fir behind the
+church's block). `?cardseason=old` = July always. Still July (not changed, listed): the boot cover's three stills
+(index.html, before any script; every boot in December shows a green Saint-Job / observatory / town hall first) and
+the play loader's rotation for the police game, Go to and map teleports (observatory, town hall; Saint-Job is
+seasonal there too, as it goes through the same resolver).
+
 ## GO-LIVE CHECK (claude/xmaslive, 2026-11-28, three days before 1 December)
 
 **Date switch: PASS.** The live site has no URL switch; gate row `xmasgolive` (tools/christmas/goLiveCheck.mjs, node)
@@ -44,8 +57,9 @@ the pinned day; the two games without quick). Shots: `C:/Users/tibog/Downloads/u
   stay fully white on the snow days (roadPaint saltMask 0.15 for setts, by design) while a junction pad coded paving
   stones (saltMask 1) shows as a sharp bare TRIANGLE of setts in the white road (shot `debue_garlands_d350_day`): the
   pads' surface code vs its neighbours' salting, a road-paint data class; (2) the steep roofs' snow layer edge still
-  shows the 25 cm triangle teeth near ridges (the dynamic cut, falcon start shot); (3) the falcon game's loading card is
-  a July (green) picture of Saint-Job under a snow-day game: a winter card is the owner's call; (4) a chalet's front
+  shows the 25 cm triangle teeth near ridges (the dynamic cut, falcon start shot); (3) the falcon game's loading card was
+  a July (green) picture of Saint-Job under a snow-day game: FIXED (claude/wintercard, owner 2026-12-03 "switch to a
+  winter card": see "Loading cards" below); (4) a chalet's front
   garland seen from under its own awning (0.5 m) reads as a flat pale low-poly ribbon (walker only).
 
 **Cool-GPU re-measure (rule timing-gpu-state): no COOL run is possible on this laptop.** After ~20 min with no city page
