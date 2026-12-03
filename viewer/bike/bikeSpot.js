@@ -21,6 +21,8 @@ import { puddleAt, PUDDLE_STATE } from "./bikePuddles.js";
 import { EDGE, gardenEdges, stairEdges, handrailEdges, buildEdgeLayer, withStairRamps, benchEdges, benchPieces, BENCH } from "./bikeEdges.js";
 import { gardenPieces } from "../gardens/gardenClear.js";
 import { CORNER, stairSetProfile, CORNER_STEPS, cornerEdgeLines, cornerColliders, CORNER_SPOTS } from "./bikeCorner.js";
+// (claude/biketerrain, rule bike-terrain-one-field) the new relief + its dirt + the dressing: ONE height field, added here
+import { TERRAIN, TERRAIN_STATE, terrainExtraInto, terrainPaint, dressItems, dressCorners, YOUNG_TREES, fencesWithGap, JUMPS } from "./bikeTerrain.js";
 
 const D = Math.PI / 180;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -41,7 +43,11 @@ const arc = (fn, s0, s1, step = 0.05) => { const n = Math.max(1, Math.ceil((s1 -
 const solid = (name, mat, xc, w, z0, dir, prof, opt = {}) => {
   const L = prof.at(-1)[0];
   const z1 = z0 + dir * L;
-  const S = { name, mat, xc, w, z0, dir, prof, L, x0: xc - w / 2, x1: xc + w / 2, zmin: Math.min(z0, z1), zmax: Math.max(z0, z1), ...opt };
+  // (claude/biketerrain: every solid the SAME keys in the same order - one hidden class: solidAt / spotHeight's loop over
+  // them stays monomorphic, its double loads unboxed (a 5th shape made it megamorphic: a boxed number per load, garbage
+  // in every physics step))
+  const S = { name, mat, xc, w, z0, dir, prof, L, x0: xc - w / 2, x1: xc + w / 2, zmin: Math.min(z0, z1), zmax: Math.max(z0, z1), smooth: false, stairs: false, kicker: null, paint: 0, diy: false };
+  for (const k in opt) { if (!(k in S)) throw new Error(`solid ${name}: unknown option ${k}`); S[k] = opt[k]; }
   SOLIDS.push(S);
   return S;
 };
@@ -114,6 +120,12 @@ for (const k of P.kickers) {
   k.zl = k.z0 + k.len + k.gap; k.deck = 0.8; k.downLen = Math.max(3.0, k.land / Math.tan(22 * D)); k.z1 = k.zl + k.deck + k.downLen;
   solid(k.name, "wood", k.xc, k.kw, k.z0, 1, arc((s) => (s <= 0 ? 0 : k.R - Math.sqrt(k.R * k.R - s * s)) + TOE, 0, k.len, 0.04), { smooth: true, kicker: k });
   solid(`${k.name} landing`, "wood", k.xc, k.lw, k.zl, 1, [[0, k.land], [k.deck, k.land], [k.deck + k.downLen, TOE]]);
+}
+// (claude/biketerrain) the DIY patch's two weathered plywood kickers (no landing: a launch to the flat dirt); paint = the
+// deck paint + tag the plywood material picks (aux.z)
+if (TERRAIN_STATE.on) for (const k of TERRAIN.diy.kickers) {
+  const lip = k.lip * D; k.R = k.h / (1 - Math.cos(lip)); k.len = k.R * Math.sin(lip); k.z1 = k.z0 + k.len;
+  solid(k.name, "wood", k.xc, k.w, k.z0, 1, arc((s) => (s <= 0 ? 0 : k.R - Math.sqrt(k.R * k.R - s * s)) + TOE, 0, k.len, 0.04), { smooth: true, paint: k.paint, diy: true });
 }
 // (claude/bikegrind) the street corner's short stair set (viewer/bike/bikeCorner.js: a ramp up, a platform, 3 steps down)
 { const S = CORNER.stairSet; solid("corner stairs", "concrete", S.xc, S.w, S.z0, 1, stairSetProfile(TOE), { stairs: true }); }
@@ -188,11 +200,41 @@ export function farH(x, z) {
   const roll = 7 + 4 * Math.sin(x * 0.021 + 1.3) * Math.cos(z * 0.017 - 0.4) + 2.5 * Math.sin(x * 0.047 + z * 0.031) + 1.2 * Math.sin(z * 0.09 + x * 0.013);
   return a * roll + b * 16;
 }
-/** the terrain alone (no solids): the far hills, the dirt features, the hill */
+/** (claude/biketerrain) THE PLAZA'S VERGE: the grass sits 5 cm under the asphalt's crumbled edge, eased in over 1.1 m
+ *  from the paint's own edge (the same ragged outline) and back to 0 over 3-5 m - a soft height, never a step; 0 on the
+ *  plaza, the street corner's pavement (its furniture stands at 0) and with ?biketerrain=old */
+export const VERGE = { drop: 0.05, in: 1.1, out0: 3, out1: 5 };
+function plazaD(x, z) { const Pz = P.plaza; return sdRect(x, z, Pz.x0, Pz.x1, Pz.z0, Pz.z1, Pz.r) + ragged(x, z, 0.7); }
+const TX = new Float64Array(2);          // (the extra heights written here: no boxed double crosses a call - allocation-free)
+/** the verge's height at (x, z) -> TX[0] */
+function vergeInto(x, z) {
+  TX[0] = 0;
+  if (!TERRAIN_STATE.on) return;
+  const Pz = P.plaza, A = CORNER.area, Wl = P.wall;
+  if (x < Pz.x0 - VERGE.out1 - 1 || x > Pz.x1 + VERGE.out1 + 1 || z < Pz.z0 - VERGE.out1 - 1 || z > Pz.z1 + VERGE.out1 + 1) return;
+  // (deep inside the plaza - over 1.5 m in from its rounded outline, more than the ragged edge's 0.91 m - and inside the
+  // kept-level zones below: an early 0, no call: the bike's / the fx' steps there stay allocation-free)
+  if (x > Pz.x0 + 1.8 && x < Pz.x1 - 1.8 && z > Pz.z0 + 1.8 && z < Pz.z1 - 1.8) return;
+  if (x > A.x0 - 0.4 && x < A.x1 + 0.4 && z > A.z0 - 0.4 && z < A.z1 + 0.4) return;
+  if (x > Wl.x0 - 1 && x < Wl.x1 + 1 && z > Wl.z - 0.6 && z < Pz.z0 + 0.5) return;
+  // (the plaza's east side: the gravel apron, the drift pad and the corner - hard ground, no verge)
+  if (x > Pz.x1 + 0.5 && z < 3.5) return;
+  const d = plazaD(x, z);
+  if (d <= 0 || d >= VERGE.out1) return;
+  // (kept level: the street corner's pavement, and the hard-standing strip at the graffiti wall's foot where the loose
+  // props stand - a prop on a 5 cm slope creeps; eased in over ~1.2 m)
+  const keep = sstep(0.4, 1.6, sdRect(x, z, A.x0, A.x1, A.z0, A.z1, A.r)) * sstep(0.3, 1.5, sdRect(x, z, Wl.x0 - 1, Wl.x1 + 1, Wl.z - 0.6, Pz.z0 + 0.5, 0.5))
+    * sstep(0.5, 1.7, sdRect(x, z, Pz.x1 + 0.5, Pz.x1 + 40, Pz.z0 - 40, 3.5, 0));
+  TX[0] = -VERGE.drop * sstep(0, VERGE.in, d) * (1 - sstep(VERGE.out0, VERGE.out1, d)) * keep;
+}
+export function vergeH(x, z) { vergeInto(x, z); return TX[0]; }
+/** the terrain alone (no solids): the far hills, the dirt features, the hill (+ claude/biketerrain: the new relief and
+ *  the verge - viewer/bike/bikeTerrain.js terrainExtra: everything reads this one number) */
 export function terrainH(x, z) {
   let h = farH(x, z);
   if (x > PT.ax - PT_M && x < PT.bx + PT_M && z > PT.z - PT_M && z < PT.z + PT_M) h += stadium(PT, x, z);
   h += tableH(x, z) + whoopsH(x, z) + bermH(x, z) + hillH(x, z);
+  if (TERRAIN_STATE.on) { terrainExtraInto(x, z, TX, 1); vergeInto(x, z); h += TX[0] + TX[1]; }
   return h;
 }
 /** the solid under (x, z) or null */
@@ -249,6 +291,13 @@ export function spotPaint(x, z, out = [0, 0, 0, 0]) {
   // worn desire paths (1.2 m wide): plaza -> the whoops, the table <-> the whoops' end, plaza -> up the hill
   const path = Math.min(sdSeg(x, z, -10, 8, -14, 12), sdSeg(x, z, -16, 16, -17, 10), sdSeg(x, z, 2, 11, 2, 21), sdSeg(x, z, 14, -2, 17, -3));
   dirt = Math.max(dirt, 1 - sstep(0.45, 1.0, path + ragged(x, z, 0.25)));
+  // (claude/biketerrain) the new features' dirt + the plaza's crumbled verge (a band of bare soil where the asphalt ends,
+  // broken by its own noise: the grass never meets the asphalt along a clean line)
+  if (TERRAIN_STATE.on) {
+    dirt = Math.max(dirt, terrainPaint(x, z));
+    const d = dPlaza > -0.8 && dPlaza < 2 ? dPlaza - ragged(x + 17, z - 5, 0.18) : 9;
+    if (d > -0.4 && d < 1.6) dirt = Math.max(dirt, (1 - sstep(0.05, 0.75, d)) * (0.55 + 0.45 * vnoise(x * 0.8 + 3, z * 0.8)));
+  }
   // the gravel drift pad
   const dDrift = hyp(x - P.drift.x, z - P.drift.z) - P.drift.r + ragged(x, z, 0.8);
   let grav = 1 - sstep(-0.4, 0.4, dDrift);
@@ -426,6 +475,11 @@ export function spotColliders(KIND) {
   { const L = labHouseLayout();
     for (const hs of L.houses) polys.push({ rings: [labCorners(hs, -hs.w / 2, hs.w / 2, -hs.d, 0)], kind: KIND.wall, top: terrainH(hs.cx, hs.cz) + hs.h, base: -10, what: "lab house" });
     for (const p of L.pieces) if (p.on == null && p.mat !== "paving") polys.push({ rings: [labCorners(p.house, p.a0, p.a1, p.b0, p.b1)], kind: KIND.wall, top: p.y1 + 0.06, base: -10, what: p.name }); }
+  // (claude/biketerrain) the dressing: pallets, tyres, the trolley, the scaffold tower (top over its highest ground)
+  for (const it of dressItems()) if (!it.noCollide) {
+    let hi = -Infinity; for (const [x, z] of dressCorners(it)) hi = Math.max(hi, terrainH(x, z));
+    polys.push({ rings: [dressCorners(it)], kind: KIND.furniture, top: hi + it.top, base: -10, what: it.kind });
+  }
   // (claude/bikegrind) the street corner
   const CC = cornerColliders(KIND);
   polys.push(...CC.polys);
@@ -434,6 +488,7 @@ export function spotColliders(KIND) {
     ...(SPOT_PROPS.on ? [] : CONES.map(([x, z]) => ({ x, z, r: 0.16, kind: KIND.post }))),
     ...BINS.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.post })),
     ...NEAR_TREES.map(([x, z]) => ({ x, z, r: 0.3, kind: KIND.tree })),
+    ...(TERRAIN_STATE.on ? YOUNG_TREES.map(([x, z]) => ({ x, z, r: 0.14, kind: KIND.tree })) : []),
     ...SPOT_LAMPS.map(({ x, z }) => ({ x, z, r: 0.2, kind: KIND.post })),
   ];
   // (round 3) the one-way pieces' outward normals, per polygon (0, 0: an ordinary piece): set as col.oneWay on the
@@ -445,7 +500,7 @@ export function spotColliders(KIND) {
 /** a built collider set with the spot's one-way pieces marked (bikeEnv.js reads col.oneWay) */
 export function withOneWay(col, CL) { col.oneWay = CL.oneWay; return col; }
 /** the fence lines [ax, az, bx, bz] (a wooden board fence: the north behind the hill, the west behind the pump track) */
-export const FENCES = [[-46, 53, 42, 53], [-46, -26, -46, 53]];
+export const FENCES = fencesWithGap([[-46, 53, 42, 53], [-46, -26, -46, 53]]);
 
 // ---------------------------------------------------------------- (claude/bikepolish) THE LAB HOUSES
 // Owner 2026-12-02 ("finish the bike lab before the bike goes into the city"): the spot's edges felt empty. Two short rows
@@ -545,4 +600,13 @@ export const SPOT_SPOTS = {
   "hill": [HL.x, HL.z - HL.rz - 3, 0, 4],
   "drift pad": [P.drift.x - 6, P.drift.z - 9, 0.6, 6],
   ...CORNER_SPOTS,
+  // (claude/biketerrain) the new ground: the jump loop (from its west berm, eastbound over the tabletop and the double),
+  // its rollers (westbound), the bump trail into the bowl, the DIY kickers
+  ...(TERRAIN_STATE.on ? {
+    "dirt jumps": [TERRAIN.loop.ax - 0.5, TERRAIN.loop.z + TERRAIN.loop.R, Math.PI / 2, 6.2],
+    "rollers": [TERRAIN.loop.bx + 0.5, TERRAIN.loop.z - TERRAIN.loop.R, -Math.PI / 2, 5],
+    "bump trail": [TERRAIN.trail.ax - 0.9 * Math.sin(Math.atan2(TERRAIN.trail.ux, TERRAIN.trail.uz)), TERRAIN.trail.az - 0.9 * Math.cos(Math.atan2(TERRAIN.trail.ux, TERRAIN.trail.uz)), Math.atan2(TERRAIN.trail.ux, TERRAIN.trail.uz), 5],
+    "diy kickers": [TERRAIN.diy.kickers[0].xc, TERRAIN.diy.kickers[0].z0 - 6, 0, 5.2],
+  } : {}),
 };
+void JUMPS;

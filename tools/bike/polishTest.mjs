@@ -46,7 +46,7 @@ const st = (x, z, hd, v, o = {}) => ({ wheelPos: [x + Math.sin(hd) * 1, z + Math
 // ---- the dust kinds where they are
 {
   const P = SPOT, PT = P.pump, K0 = P.kickers[0];
-  const at = [["plaza asphalt", 0, -16, 0], ["the concrete slab", -4.5, -1, 1], ["the quarter pipe (concrete)", P.qp.xc, P.qp.foot + 0.6, 1], ["the pump track (dirt)", PT.ax + 2, PT.z - PT.R, 2], ["the drift pad (gravel)", P.drift.x, P.drift.z, 3], ["the kicker (wood)", K0.xc, K0.z0 + 1, 0], ["grass", -30, 44, 0]];
+  const at = [["plaza asphalt", 0, -16, 0], ["the concrete slab", -4.5, -1, 1], ["the quarter pipe (concrete)", P.qp.xc, P.qp.foot + 0.6, 1], ["the pump track (dirt)", PT.ax + 2, PT.z - PT.R, 2], ["the drift pad (gravel)", P.drift.x, P.drift.z, 3], ["the kicker (wood)", K0.xc, K0.z0 + 1, 0], ["grass", -36, 24, 0]];
   const bad = at.filter(([, x, z, k]) => spotDustKind(x, z) !== k);
   check("dust kinds: asphalt / wood / grass none, concrete faint, the pump track dirt, the drift pad gravel", !bad.length, at.map(([n, x, z]) => `${n} ${spotDustKind(x, z)}`).join(", "), "0 0 / 1 1 / 2 3 / 0 0");
 }
