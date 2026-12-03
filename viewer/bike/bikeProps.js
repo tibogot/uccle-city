@@ -141,7 +141,7 @@ export function rampTopAt(r, x, z) {
  * bike rides; surface: the bike's surface function; sets(): the spot's collider sets; solidAt(x, y, z): a point inside a
  * collider (bikeEnv.js env.solidAt, the build check). -> the lab object (see the return).
  */
-export function createLabProps({ base, surface, sets = () => [], solidAt: solidXYZ = () => false, bikeMass = 51 } = {}) {
+export function createLabProps({ base, surface, sets = () => [], solidAt: solidXYZ = () => false, bikeMass = 51, wet = null } = {}) {
   const ramps = Array.from({ length: BUILD.cap }, (_, i) => ({ i, on: false, standing: false, plan: null, born: 0, pieces: null }));
   let born = 0, box = [Infinity, Infinity, -Infinity, -Infinity];
   const refreshBox = () => {
@@ -159,7 +159,9 @@ export function createLabProps({ base, surface, sets = () => [], solidAt: solidX
   const height = (x, z) => { const h = base(x, z), t = builtTop(x, z); return t > h ? t : h; };
   const bP = base.P || null;
   height.P = (pt) => { if (bP) bP(pt); else pt.h = base(pt.x, pt.z); const t = builtTop(pt.x, pt.z); if (t > pt.h) pt.h = t; };
-  const ground = groundQuery(height, surface, 0.03);
+  // (claude/bikepuddles) the puddles' water (wet(pt): pt.h = 0..1) - dry on a built ramp's boards / stack
+  const wetP = wet ? (pt) => { const x = pt.x, z = pt.z; if (builtTop(x, z) > -Infinity) { pt.h = 0; return; } wet(pt); } : null;
+  const ground = groundQuery(height, surface, 0.03, wetP);
 
   const world = new PropWorld({ sets: () => sets(), ground: (x, z) => height(x, z), exact: true });
   world.band0 = 0.08; world.band1 = 1.6; world.bumper = 0.28;      // (the bike: its wheels push a ball; a board lying flat is ridden over)

@@ -17,6 +17,7 @@
 //   north   a grassy hill (1.5 m, ~20 %): the slope; a dirt path up it
 //   round   a graffiti wall, a fence, a bench, bins, trees, Brussels terraces on the hills (the horizon never ends)
 import { SURF, groundQuery } from "./bikePhysics.js";
+import { puddleAt, PUDDLE_STATE } from "./bikePuddles.js";
 import { EDGE, gardenEdges, stairEdges, handrailEdges, buildEdgeLayer, withStairRamps, benchEdges, benchPieces, BENCH } from "./bikeEdges.js";
 import { gardenPieces } from "../gardens/gardenClear.js";
 import { CORNER, stairSetProfile, CORNER_STEPS, cornerEdgeLines, cornerColliders, CORNER_SPOTS } from "./bikeCorner.js";
@@ -351,8 +352,17 @@ export function spotEdgeLines() {
 }
 export const spotEdges = buildEdgeLayer(spotEdgeLines(), BOUNDS);
 export const spotHeightRamped = withStairRamps(spotHeight, spotEdges);
-/** the ground query the bike rides (the stairs as a ramp for the wheels) */
-export const spotGround = groundQuery(spotHeightRamped, spotSurface, 0.03);
+/** (claude/bikepuddles, rule bike-puddles) the standing water at (x, z) -> out { water, rim, mud } (viewer/bike/bikePuddles.js):
+ *  the puddles lie on the ground only (a ramp / a concrete piece over them is dry) */
+export function spotPuddleAt(x, z, out) {
+  if (solidAt(x, z)) { out.water = 0; out.rim = 0; out.mud = 0; return out; }
+  return puddleAt(x, z, out);
+}
+const PW = { water: 0.5, rim: 0.5, mud: 0.5 };
+/** the object form for the bike's ground query (bikePhysics groundQuery `wet`: pt.h = the water) */
+export const spotWetP = (pt) => { spotPuddleAt(pt.x, pt.z, PW); pt.h = PW.water; };
+/** the ground query the bike rides (the stairs as a ramp for the wheels; the grip in the puddles) */
+export const spotGround = groundQuery(spotHeightRamped, spotSurface, 0.03, PUDDLE_STATE.on ? spotWetP : null);
 /** the handrail as drawn: the edge layer's rail line beside the flight */
 export function handrailLine() {
   const stairs = stairEdges(SPOT_FEATURES, spotHeight);

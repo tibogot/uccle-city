@@ -88,6 +88,7 @@ export const BIKE = {
                         // goes ROUND instead of scrubbing to a stop); and for 0.7 s after a skid the sideways slide is
                         // the drift's, not a wash-out (0: the old skid)
   grip: 1.0,            // x every surface's grip
+  wetGrip: 0.2,         // (claude/bikepuddles) the grip lost in a full puddle (the ground query's wet 0..1): x 0.8 there
   // steering / lean
   maxLean: 0.65,        // rad (37 deg)
   leanRate: 7,          // 1/s
@@ -344,7 +345,7 @@ export const BIKE_RANGES = {
   legRange: [0, 0.3, 0.01, "contacts"], legRate: [2, 30, 0.5, "contacts"], pumpGain: [0, 120, 1, "contacts"],
   powerCruise: [40, 300, 5, "pedal"], powerSprint: [100, 700, 10, "pedal"], forceCruise: [1, 8, 0.1, "pedal"], forceSprint: [1, 10, 0.1, "pedal"],
   rollout: [3, 6, 0.01, "pedal"], cadenceMax: [80, 180, 1, "pedal"], drag: [0, 0.02, 0.0005, "pedal"], crouchDrag: [0, 0.5, 0.01, "pedal"],
-  brakeFront: [1, 10, 0.1, "brakes"], brakeRear: [1, 10, 0.1, "brakes"], skidAt: [0.3, 1, 0.01, "brakes"], skidMu: [0.3, 1, 0.01, "brakes"], skidLat: [0.05, 1, 0.01, "brakes"], skidLoose: [0.2, 1, 0.01, "brakes"], skidBrake: [0.1, 1, 0.01, "brakes"], skidSteerLock: [0, 1, 1, "brakes"], slideOut: [0.8, 1.6, 0.01, "brakes"], skidCarry: [0, 6, 0.1, "brakes"], grip: [0.3, 1.5, 0.01, "brakes"],
+  brakeFront: [1, 10, 0.1, "brakes"], brakeRear: [1, 10, 0.1, "brakes"], skidAt: [0.3, 1, 0.01, "brakes"], skidMu: [0.3, 1, 0.01, "brakes"], skidLat: [0.05, 1, 0.01, "brakes"], skidLoose: [0.2, 1, 0.01, "brakes"], skidBrake: [0.1, 1, 0.01, "brakes"], skidSteerLock: [0, 1, 1, "brakes"], slideOut: [0.8, 1.6, 0.01, "brakes"], skidCarry: [0, 6, 0.1, "brakes"], grip: [0.3, 1.5, 0.01, "brakes"], wetGrip: [0, 0.3, 0.01, "brakes"],
   maxLean: [0.3, 1.0, 0.01, "steer"], leanRate: [1, 20, 0.5, "steer"], leanV0: [0, 4, 0.1, "steer"], leanV1: [1, 10, 0.1, "steer"],
   lowSteer: [0.2, 1.2, 0.01, "steer"], barV0: [0, 4, 0.1, "steer"], barV1: [1, 8, 0.1, "steer"], yawResponse: [2, 30, 0.5, "steer"],
   tyreRate: [5, 60, 1, "steer"], skidYaw: [0, 4, 0.1, "steer"], washSlip: [0.5, 4, 0.1, "steer"], washTime: [0.05, 1, 0.05, "steer"],
@@ -425,7 +426,9 @@ export function createBikeState(x, z, heading, groundY = 0, B = BIKE) {
 }
 
 /** A ground query from a height function and a surface function (central differences for the normal). */
-export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04) {
+// (claude/bikepuddles, rule bike-puddles) wet(pt): optional, writes pt.h = the standing water at (pt.x, pt.z) 0..1 (the lab's
+// puddles, viewer/bike/bikePuddles.js) -> out.wet: the tyre's grip x (1 - BIKE.wetGrip x wet) in contactPhase; none = 0
+export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04, wet = null) {
   // (the five samples from ONE call site in a loop: V8 inlines the height function once, not five times; and when the
   // height / surface functions carry an OBJECT form (.P(pt): reads pt.x, pt.z, writes pt.h / returns the surface id),
   // no double ever crosses a call: g.P(pt, out) is what the physics calls (groundAt) - feel round 4, the zero-garbage step)
@@ -437,6 +440,7 @@ export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04) {
     const gx = (H5[1] - H5[2]) / (2 * eps), gz = (H5[3] - H5[4]) / (2 * eps), L = Math.sqrt(1 + gx * gx + gz * gz);
     out.h = H5[0]; out.nx = -gx / L; out.ny = 1 / L; out.nz = -gz / L;
     if (sP) { HP.x = x; HP.z = z; out.surf = sP(HP); } else out.surf = surface(x, z);
+    if (wet) { HP.x = x; HP.z = z; wet(HP); out.wet = HP.h; } else out.wet = 0;
     return out;
   };
   g.hP = hP;                      // (the height alone, object form: the face scans need no normal / surface)
@@ -447,14 +451,17 @@ export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04) {
     const gx = (H5[1] - H5[2]) / (2 * eps), gz = (H5[3] - H5[4]) / (2 * eps), L = Math.sqrt(1 + gx * gx + gz * gz);
     out.h = H5[0]; out.nx = -gx / L; out.ny = 1 / L; out.nz = -gz / L;
     if (sP) { HP.x = x; HP.z = z; out.surf = sP(HP); } else out.surf = surface(x, z);
+    if (wet) { HP.x = x; HP.z = z; wet(HP); out.wet = HP.h; } else out.wet = 0;
     return out;
   };
   return g;
 }
 
-const Q = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 }];
-const QN = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 }];
-const QS = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 };
+// (wet: claude/bikepuddles - a double from the start, 0.5 then 0: no field representation change mid-ride)
+const Q = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }];
+const QN = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }];
+const QS = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 };
+for (const q of [...Q, ...QN, QS]) q.wet = 0;
 const RF = [0, 0], RU = [0, 0];
 
 /** the wheel contact points (bottoms) relative to the CoM in the (forward, up) plane, into RF / RU: the hubs are fixed
@@ -990,7 +997,8 @@ function contactPhase(s, w, env, B, S) {
       vF = s.vx * fx + s.vz * fz; vL = s.vx * lx + s.vz * lz;
     }
     const Fn = clamp(B.springK * Math.min(pen, B.maxComp) + B.springC * penRate, 0, B.fnMax);
-    const surfP = S[q.surf] || S[0], mu = surfP.grip * B.grip;
+    // (claude/bikepuddles) in standing water the tyre grips less: x (1 - wetGrip) in a full puddle (a hard brake slides on)
+    const surfP = S[q.surf] || S[0], mu = surfP.grip * B.grip * (1 - (B.wetGrip || 0) * (q.wet || 0));
     if (i === 0) { fnF = Fn; muF = mu; } else { fnR = Fn; muR = mu; }
     s.comp[i] = Math.min(pen, B.maxComp);
     s.pen[i] = pen;            // (uncapped: the drawn bike rides on its tyres, viewer/bike/bikeModel.js)
