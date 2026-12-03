@@ -140,7 +140,10 @@ for (const v of cfg.views) {
 console.log(`\nVISUAL TOUR: ${path.basename(runDir)} vs ${path.basename(baseDir)}  (thresholds: pixel ${T0.pixel}, pixels ${T0.pixels} %, cell ${T0.cell} %, ssim ${T0.ssim})`);
 console.table(rows);
 for (const r of report) if (r.why.length) console.log(`FLAG ${r.view}: ${r.why.join("; ")}${r.img ? `  -> ${path.join(outDir, r.img)}` : ""}`);
-console.log(`${flagged} of ${rows.length} views flagged. Report: ${path.join(outDir, "report.html")}`);
+// (claude/tourpeds, rule boot-no-404) the run's server answered 404 to a request: a file the city asks for is missing
+const missing404 = runRun?.server404 ?? [];
+if (missing404.length) console.log(`FLAG the run asked for ${missing404.length} missing file(s) (404, rule boot-no-404): ${missing404.slice(0, 8).join(", ")}${missing404.length > 8 ? " ..." : ""}`);
+console.log(`${flagged} of ${rows.length} views flagged${missing404.length ? `, ${missing404.length} 404s` : ""}. Report: ${path.join(outDir, "report.html")}`);
 fs.writeFileSync(path.join(outDir, "compare.json"), JSON.stringify({ base: baseDir, run: runDir, thresholds: T0, views: report }, null, 1));
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -149,7 +152,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><title>Tour ${esc
 .flag{color:#ff8a65}.ok{color:#8bc34a}table{border-collapse:collapse}td,th{padding:2px 8px;border-bottom:1px solid #333;text-align:left}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}</style></head><body>
 <h1>Visual tour: ${esc(path.basename(runDir))} vs ${esc(path.basename(baseDir))}</h1>
-<p>${flagged} of ${rows.length} views flagged. Flagged views: baseline | run | diff (red: changed pixels; yellow boxes: cells over the cell threshold).</p>
+${missing404.length ? `<p class="flag">404 (rule boot-no-404): ${missing404.map(esc).join(", ")}</p>` : ""}<p>${flagged} of ${rows.length} views flagged. Flagged views: baseline | run | diff (red: changed pixels; yellow boxes: cells over the cell threshold).</p>
 <table><tr><th>view</th><th>pixels %</th><th>worst cell %</th><th>ssim</th><th>mean</th><th>result</th></tr>
 ${report.map((r) => `<tr><td><a href="#${r.view}">${r.view}</a></td><td>${r.pixels}</td><td>${r.cell}</td><td>${r.ssim}</td><td>${r.mean}</td><td class="${r.result === "ok" ? "ok" : "flag"}">${r.result}</td></tr>`).join("\n")}</table>
 ${report.map((r) => `<h2 id="${r.view}" class="${r.why.length ? "flag" : "ok"}">${r.view} ${r.why.length ? "FLAG" : "ok"}</h2><p>${esc(r.what ?? "")}</p>
@@ -157,4 +160,4 @@ ${r.why.length ? `<p class="flag">${r.why.map(esc).join("<br>")}</p>` : ""}${r.e
 ${r.img ? `<img src="${r.img}">` : `<div class="pair"><img src="${r.baseImg}"><img src="${r.runImg}"></div>`}`).join("\n")}
 </body></html>`;
 fs.writeFileSync(path.join(outDir, "report.html"), html);
-process.exitCode = flagged ? 1 : 0;
+process.exitCode = flagged || missing404.length ? 1 : 0;
