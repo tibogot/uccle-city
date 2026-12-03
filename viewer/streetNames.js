@@ -82,9 +82,18 @@ function inRings(rings, x, z) {
  * @param {{exact: object, loose: object} | null} [city]  data/roads/streetVote.json (tools/build_street_vote.mjs): the
  *        city-wide vote by street key, for a surface whose street has no road in this tile's cut (the surface runs on
  *        past the tile's road buffer): without it such a piece fell to asphalt at the tile seam
- * @returns {{ of: (s) => number | null, stats }}  of(s): the voted code for a surface, null = no street matched
+ * @param {{whole?: boolean}} [opts]  whole false (?xmasfix=old): no whole-surface votes (city.bySurface)
+ * @returns {{ of: (s) => number | null, evidence: (s) => object | null, stats }}  of(s): the voted code for a surface,
+ *        null = no street matched; evidence(s): { inside, all } (code -> m) the tile's roads gave it (build_street_vote)
  */
-export function surfaceVote(surf, roads, SURFACE, city = null) {
+export function surfaceVote(surf, roads, SURFACE, city = null, opts = {}) {
+  // (claude/xmasfix, rule vote-whole-surface) city.bySurface: surface id -> code for the UrbIS surfaces the tile grid CUTS
+  // whose pieces voted differently, each piece by the roads inside ITS part only (tools/build_street_vote.mjs: the
+  // pieces' evidence summed). The Chaussee d'Alsemberg's junction box at Rue Xavier De Bue (streetsurface/11433, cut at
+  // z -500): the E4 piece held 8 m of the 25 m paving_stones way, the E3 piece the sett one: a triangle of pavers in a
+  // sett street, salted bare on the snow days while the setts stayed white (2026-11-28)
+  const whole = opts.whole === false ? null : city?.bySurface ?? null;
+  const ev = new Map();
   const N = new Map((roads.nodes || []).map((n) => [n.id, n]));
   // the roads by street key, each with its polyline and its surface code
   const exact = new Map(), loose = new Map(), named = [];
@@ -100,7 +109,7 @@ export function surfaceVote(surf, roads, SURFACE, city = null) {
   }
   for (const [k, list] of loose) if (new Set(list.map((d) => d.street)).size > 1) loose.delete(k);   // ambiguous: no loose match
   const cache = new Map();
-  const stats = { surfaces: 0, named: 0, exact: 0, loose: 0, spatial: 0, city: 0, unmatched: 0, filled: 0 };
+  const stats = { surfaces: 0, named: 0, exact: 0, loose: 0, spatial: 0, whole: 0, city: 0, unmatched: 0, filled: 0 };
   const of = (s) => {
     if (cache.has(s)) return cache.get(s);
     let res = null;
@@ -130,7 +139,10 @@ export function surfaceVote(surf, roads, SURFACE, city = null) {
           }
         }
         const pick = (m) => [...m].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0] ?? null;
-        if (inside.size) { stats.spatial++; res = pick(inside); } else res = pick(all);
+        ev.set(s, { inside, all });
+        const w = whole && s.id != null ? whole[s.id] : undefined;
+        if (w !== undefined) { stats.whole++; res = w; }
+        else if (inside.size) { stats.spatial++; res = pick(inside); } else res = pick(all);
       } else if (city && (city.exact[n] ?? city.loose[looseKey(n)]) != null) { stats.city++; res = city.exact[n] ?? city.loose[looseKey(n)]; }
       else stats.unmatched++;
     }
@@ -175,7 +187,7 @@ export function surfaceVote(surf, roads, SURFACE, city = null) {
     }
     return stats.filled;
   };
-  return { of, fillUntagged, stats };
+  return { of, fillUntagged, stats, evidence: (s) => { of(s); return ev.get(s) ?? null; } };
 }
 /** roadData.js SURFACE code -> the OSM value written on a filled road */
 const CODE_NAME = { 1: "sett", 2: "paving_stones", 3: "cobblestone", 4: "gravel", 5: "paving_herringbone" };

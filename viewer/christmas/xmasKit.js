@@ -100,6 +100,10 @@ async function loadNeedles(renderer, info) {
 }
 
 const BASE = new URL("../../models/christmas/", import.meta.url).href;
+// (claude/xmasfix, rule chalet-garland-smooth) ?xmasfix=old: the market chalets as before (the eave garland a 10-piece
+// |sin| polyline on an 8-sided pipe with 40 sprigs): their old LODs from their own file (christmas.json chalet_old), only
+// under the switch
+const CHALET_OLD = QS.get("xmasfix") === "old";
 /** BOOT PRIORITY (plan job 3, docs/CHRISTMAS.md "Boot with the layer on"): from 1 December every visitor downloads the
  *  layer (6 MB GLB + 0.8 MB atlas + JSON). Every Christmas fetch is a LOW-priority request (fetch priority hint, r187
  *  Loader.setPriority) so it never competes with the start tile and the boot's own files on a cold visit
@@ -111,11 +115,14 @@ export function loadXmasKit(renderer = null) {
     const t0 = performance.now();
     if (typeof Worker !== "undefined") MeshoptDecoder.useWorkers?.(2);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setPriority(XMAS_FETCH.priority);
-    const [gltf, info] = await Promise.all([loader.loadAsync(BASE + "christmas.glb"), fetch(BASE + "christmas.json", XMAS_FETCH).then((r) => r.json())]);
+    const [gltf, info, oldChalet] = await Promise.all([loader.loadAsync(BASE + "christmas.glb"), fetch(BASE + "christmas.json", XMAS_FETCH).then((r) => r.json()),
+      CHALET_OLD ? loader.loadAsync(BASE + "chalet_v1.glb").catch(() => null) : null]);
     // (the needle atlas before any material is made: the cards' texture node takes it as built)
     await loadNeedles(renderer, info).catch((e) => console.warn(`[christmas] needle atlas failed (${e.message}): the fir's near cards show flat`));
     const pieces = {};
-    gltf.scene.traverse((o) => {
+    if (oldChalet) gltf.scene.traverse((o) => { if (/^chalet_lod\d$/.test(o.name)) o.name = `chalet_new${o.name.slice(6)}`; });   // (dropped below)
+    const each = (fn) => { gltf.scene.traverse(fn); if (oldChalet) oldChalet.scene.traverse(fn); };
+    each((o) => {
       if (!o.isMesh) return;
       let m = null;
       for (let q = o; q && !m; q = q.parent) m = /^(.*)_lod(\d)$/.exec(q.name);
@@ -126,6 +133,7 @@ export function loadXmasKit(renderer = null) {
       (pieces[piece] ??= { name: piece, lods: [] });
       (pieces[piece].lods[+k] ??= []).push({ slot: o.material.name, geometry: o.geometry });
     });
+    delete pieces.chalet_new;
     for (const p of Object.values(pieces)) {
       p.range = info.lods?.[p.name]?.range ?? [30, 90, 300];
       p.tris = p.lods.map((l) => l.reduce((s, x) => s + x.geometry.index.count / 3, 0));

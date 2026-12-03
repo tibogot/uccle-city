@@ -23,6 +23,8 @@ import { positionWorld, vec4, vec2, float, uniform, texture, clamp, ivec2, textu
 const FILL_OLD = typeof location !== "undefined" && /[?&]wxfill=old(&|$)/.test(location.search);
 /** ?snowsdf=old (snowfix, rule snow-edge-sdf): the wall feet cut as before (the layer's cut = every cliff cell) */
 const SDF_OLD = typeof location !== "undefined" && /[?&](snowsdf|snowedge|polish1)=old(&|$)/.test(location.search);
+// (claude/xmasfix, rule snow-roof-crease) ?xmasfix=old: a ridge / valley the raster cuts at an angle read as a step (cut)
+const CREASE_OLD = typeof location !== "undefined" && /[?&]xmasfix=old(&|$)/.test(location.search);
 export const SOLID_LAYER = 20;     // meshes that stop rain and carry snow (ground, roads, roofs, cars, walls)
 export const CANOPY_LAYER = 21;
 export const CAR_LAYER = 23;      // snow caps (claude/snowtracks): parked cars carry their own cap meshes (snowCaps.js); the layer is cut on their tops
@@ -92,7 +94,7 @@ export function createOverheadMap({ renderer, centre = new THREE.Vector3(), size
       const roadPx = await pass(scene, ROAD_LAYER);
       // (snow caps: the parked cars' tops, only when the caller marked some: the layer is cut there)
       const carPx = map.carsMarked ? await pass(scene, CAR_LAYER) : null;
-      const job = { solidPx, canopyPx, roadPx, carPx, res, cell, origin: [bakeO.x, bakeO.y], fillOld: FILL_OLD, sdfOld: SDF_OLD };
+      const job = { solidPx, canopyPx, roadPx, carPx, res, cell, origin: [bakeO.x, bakeO.y], fillOld: FILL_OLD, sdfOld: SDF_OLD, creaseOld: CREASE_OLD };
       const t1 = performance.now();
       let r;
       try {

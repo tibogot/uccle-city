@@ -1,14 +1,14 @@
-# Mesh audit: christmas chalet_lod0 (needle-vs-needle overlaps exempt: 14)
+# Mesh audit: christmas chalet_lod0 (needle-vs-needle overlaps exempt: 0)
 
-9,676 triangles, 5,224 welded vertices, 0 open edges, 0 rays, 236 ms.
+15,036 triangles, 7,992 welded vertices, 0 open edges, 0 rays, 814 ms.
 
-**0 blocking**, 1288 warnings. Clean (no blocking item).
+**0 blocking**, 1286 warnings. Clean (no blocking item).
 
 | check | severity | count |
 |---|---|---|
 | sliver | warn | 1280 |
 | nonmanifold | warn | 6 |
-| seam | info | 175 |
+| seam | info | 231 |
 | backtoback | info | 166 |
 
 Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
@@ -71,52 +71,52 @@ Positions: the file's scene coordinates (glTF, Y up, node transforms applied).
 | 1.50, 1.85, 0.97 | chalet_lod0/chalet_trim | 4 |
 | -1.50, 1.00, 0.97 | chalet_lod0/chalet_trim | 4 |
 
-## seam (info, 175)
+## seam (info, 231)
 
 | at | parts | length_m | pieces | min_angle_deg |
 |---|---|---|---|---|
-| 0.34, 1.72, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.42 | 74 | 13.8 |
-| -1.69, 1.79, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.4 | 63 | 13.4 |
-| -1.31, 1.69, 1.35 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.38 | 56 | 12.7 |
-| 0.67, 1.75, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.26 | 54 | 14.7 |
-| -0.67, 1.76, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.31 | 50 | 14.6 |
-| -1.01, 1.67, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.29 | 49 | 15.6 |
-| -0.33, 1.72, 1.35 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.27 | 48 | 14.7 |
-| 1.35, 1.68, 1.35 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.27 | 45 | 13.4 |
-| 0.17, 1.63, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.21 | 44 | 12.8 |
-| 0.99, 1.68, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.27 | 40 | 14.5 |
-| 0.02, 1.66, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.26 | 37 | 13.2 |
+| -1.60, 1.73, 1.31 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.36 | 58 | 18.3 |
+| 0.05, 1.68, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.31 | 56 | 14.6 |
+| -0.87, 1.67, 1.31 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.26 | 49 | 21 |
+| 0.49, 1.76, 1.28 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.27 | 49 | 25 |
+| 0.12, 1.67, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.24 | 47 | 24.2 |
+| 0.90, 1.67, 1.30 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.22 | 41 | 25.9 |
+| -0.96, 1.64, 1.33 | chalet_lod0/metal_frame + chalet_lod0/fir_needles | 0.16 | 40 | 30.7 |
+| -0.96, 1.69, 1.38 | chalet_lod0/metal_frame + chalet_lod0/fir_needles | 0.21 | 40 | 17.3 |
+| 0.94, 1.64, 1.32 | chalet_lod0/metal_frame + chalet_lod0/fir_needles | 0.15 | 38 | 58.9 |
+| -0.33, 1.69, 1.32 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.21 | 37 | 39.9 |
+| 0.69, 1.69, 1.42 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.19 | 37 | 17.7 |
+| 1.18, 1.67, 1.30 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.22 | 37 | 25.5 |
 | -1.16, 1.99, 1.26 | chalet_lod0/chalet_wood + chalet_lod0/roof_felt | 9.44 | 36 | 58.7 |
 | -1.25, 0.97, 1.00 | chalet_lod0/chalet_trim + chalet_lod0/chalet_wood | 5.08 | 34 | 90 |
-| -0.96, 1.65, 1.33 | chalet_lod0/metal_frame + chalet_lod0/fir_needles | 0.15 | 30 | 24 |
-| 0.94, 1.65, 1.33 | chalet_lod0/metal_frame + chalet_lod0/fir_needles | 0.15 | 30 | 24 |
+| -1.28, 1.68, 1.31 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.21 | 33 | 17.4 |
+| -1.10, 1.67, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 30 | 47.9 |
+| -1.04, 1.66, 1.30 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 30 | 59.1 |
+| -0.17, 1.65, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 30 | 43.4 |
+| 1.65, 1.76, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.17 | 30 | 32.3 |
+| -1.28, 1.68, 1.30 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 29 | 54 |
+| 0.88, 1.67, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 29 | 52.1 |
+| 1.19, 1.65, 1.30 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 29 | 46.6 |
 | -0.75, 1.97, 1.02 | chalet_lod0/chalet_wood + chalet_lod0/sign_board | 3.27 | 28 | 60 |
-| -0.81, 1.71, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 26 | 47.3 |
-| -0.36, 1.72, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 25 | 45.6 |
-| -1.25, 1.00, 0.94 | chalet_lod0/chalet_trim + chalet_lod0/chalet_trim | 5.23 | 24 | 90 |
-| -0.34, 1.72, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 24 | 36.5 |
-| -0.12, 1.68, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 24 | 29.8 |
-| 0.21, 1.68, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.17 | 24 | 47.1 |
-| 0.33, 1.71, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 24 | 65.5 |
-| 0.64, 1.73, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 24 | 45.1 |
-| 0.87, 1.69, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 24 | 36.8 |
-| 1.25, 1.01, 1.02 | chalet_lod0/chalet_trim + chalet_lod0/chalet_wood | 0.23 | 23 | 90 |
-| -1.73, 1.97, 1.35 | chalet_lod0/chalet_trim + chalet_lod0/roof_felt | 7.01 | 23 | 56.5 |
-| -1.73, 1.97, -1.35 | chalet_lod0/chalet_trim + chalet_lod0/roof_felt | 7.01 | 23 | 56.5 |
-| -0.75, 2.11, 1.02 | chalet_lod0/chalet_wood + chalet_lod0/sign_board | 3.05 | 23 | 60 |
-| -0.66, 1.73, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 23 | 40 |
-| -0.25, 1.67, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 23 | 45.7 |
-| 1.22, 1.67, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.17 | 23 | 55 |
-| -0.78, 1.66, 1.45 | chalet_lod0/bulb_warm + chalet_lod0/fir_needles | 0.07 | 22 | 37.9 |
-| -1.66, 1.76, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.16 | 22 | 51.2 |
-| -1.46, 1.72, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 22 | 43.5 |
-| -1.01, 1.67, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 22 | 54.5 |
-| -0.56, 1.78, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 22 | 47.7 |
-| -0.44, 1.74, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.17 | 22 | 40.3 |
-| -0.02, 1.67, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.13 | 22 | 62.8 |
-| 0.97, 1.68, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 22 | 32.1 |
+| -1.66, 1.75, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 28 | 49.5 |
+| -1.32, 1.65, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 28 | 53 |
+| -1.16, 1.63, 1.32 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 28 | 46.2 |
+| -0.95, 1.68, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 28 | 42.5 |
+| -0.38, 1.68, 1.33 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.16 | 28 | 37.8 |
+| 0.10, 1.65, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 28 | 50.9 |
+| 0.47, 1.73, 1.31 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 28 | 54.4 |
+| 1.29, 1.66, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 28 | 54.3 |
+| -0.18, 1.62, 1.37 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 28 | 12.9 |
+| -0.59, 1.73, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.16 | 27 | 21.9 |
+| -0.24, 1.65, 1.36 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 27 | 58 |
+| 1.27, 1.65, 1.32 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.15 | 27 | 62.3 |
+| 0.99, 1.65, 1.35 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.17 | 27 | 19 |
+| -1.46, 1.70, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 26 | 50.8 |
+| -0.98, 1.65, 1.31 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.13 | 26 | 56.3 |
+| -0.20, 1.68, 1.38 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.14 | 26 | 45.6 |
+| -0.08, 1.63, 1.32 | chalet_lod0/fir_needles + chalet_lod0/fir_needles | 0.13 | 26 | 57.7 |
 
-(135 more in the JSON)
+(191 more in the JSON)
 
 ## backtoback (info, 166)
 

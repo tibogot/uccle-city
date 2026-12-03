@@ -19,7 +19,7 @@ export const SD_CLAMP = 0.6;
 /** a raised kept patch whose cells all lie within this many cells of the cut is a ledge (narrowCut) */
 export const NARROW = 2.25;
 
-export function computeOverheadShape({ solidPx, canopyPx, roadPx = null, carPx = null, res, cell, origin, fillOld = false, sdfOld = false }) {
+export function computeOverheadShape({ solidPx, canopyPx, roadPx = null, carPx = null, res, cell, origin, fillOld = false, sdfOld = false, creaseOld = false }) {
   const FILL_OLD = fillOld;
   const N = res, S = SHAPE;
   const H = new Float32Array(N * N), Hs = new Float32Array(N * N), shelter = new Float32Array(N * N), shape = new Float32Array(N * N), cliff = new Uint8Array(N * N);
@@ -180,11 +180,31 @@ export function computeOverheadShape({ solidPx, canopyPx, roadPx = null, carPx =
         const s = Math.abs(a) < Math.abs(b) ? a : b;
         return Math.abs(s) < SLOPE_MAX ? s / cell : 0;
       };
-      const gx = grad(l, r), gz = grad(u, d);
+      // (claude/xmasfix, rule snow-roof-crease; creaseOld = ?xmasfix=old) a ridge / valley the raster cuts at an angle:
+      // the two planes either side (each from the 1st and 2nd neighbour) meet between the neighbours and the cell lies
+      // on them (the lower of the two over a ridge, the higher in a valley): a crease, never a step on that axis, its
+      // slope the plane it lies on. The flatter-side slope above made the bend look like a 15-25 cm drop on every 2nd-3rd
+      // ridge cell of a 45-55 deg roof cut at an angle: a dotted cut along the ridge (holes, saw-teeth) and full-depth
+      // bumps beside it (the falcon start's roofs, 2026-12-01)
+      const crease = (di, dj) => {
+        if (creaseOld) return 0;
+        const m1 = at(i - di, j - dj), m2 = at(i - 2 * di, j - 2 * dj), p1 = at(i + di, j + dj), p2 = at(i + 2 * di, j + 2 * dj);
+        if (h < -1e3 || m1 < -1e3 || m2 < -1e3 || p1 < -1e3 || p2 < -1e3) return 0;
+        const sL = m1 - m2, sR = p2 - p1, bend = sL - sR;
+        if (Math.abs(sL) > SLOPE_MAX || Math.abs(sR) > SLOPE_MAX || Math.abs(bend) < 0.04) return 0;   // parallel planes: an offset is a step
+        const x = (p1 - sR - m1 - sL) / bend;                     // L(x) = m1 + sL (x + 1) meets R(x) = p1 + sR (x - 1)
+        if (!(x >= -1 && x <= 1)) return 0;
+        const L0 = m1 + sL, R0 = p1 - sR, hc = bend > 0 ? Math.min(L0, R0) : Math.max(L0, R0);
+        // (the slope of the plane the cell lies on: next to an apex the other plane is the flat top between two cells)
+        return Math.abs(h - hc) < 0.04 ? Math.max(1e-6, Math.abs(Math.abs(h - L0) <= Math.abs(h - R0) ? sL : sR) / cell) : 0;
+      };
+      const cx = crease(1, 0), cz = crease(0, 1);
+      const gx = cx || grad(l, r), gz = cz || grad(u, d);
       slope[o] = Math.atan(Math.hypot(gx, gz)) * 180 / Math.PI;
       // steps after the plane: a neighbour much LOWER than the plane = I am on a drop edge; much HIGHER = a wall foot
       let lo = false, hi = false;
       for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        if (di ? cx : cz) continue;                               // (a crease axis: no step either way)
         const e = at(i + di, j + dj) - (h + gx * di * cell + gz * dj * cell);
         // a ridge / valley bends the slope (up to 2 x its rise): a crease, not a step
         const tol = S.cliff + 2 * Math.abs(di ? gx : gz) * cell;

@@ -9588,7 +9588,9 @@ function inRings2(rings, x, z) {
   }
   return inside3;
 }
-function surfaceVote(surf, roads, SURFACE2, city = null) {
+function surfaceVote(surf, roads, SURFACE2, city = null, opts = {}) {
+  const whole = opts.whole === false ? null : city?.bySurface ?? null;
+  const ev = /* @__PURE__ */ new Map();
   const N2 = new Map((roads.nodes || []).map((n) => [n.id, n]));
   const exact = /* @__PURE__ */ new Map(), loose = /* @__PURE__ */ new Map(), named = [];
   const add = (m, k, v) => {
@@ -9611,7 +9613,7 @@ function surfaceVote(surf, roads, SURFACE2, city = null) {
   }
   for (const [k, list] of loose) if (new Set(list.map((d) => d.street)).size > 1) loose.delete(k);
   const cache = /* @__PURE__ */ new Map();
-  const stats = { surfaces: 0, named: 0, exact: 0, loose: 0, spatial: 0, city: 0, unmatched: 0, filled: 0 };
+  const stats = { surfaces: 0, named: 0, exact: 0, loose: 0, spatial: 0, whole: 0, city: 0, unmatched: 0, filled: 0 };
   const of = (s) => {
     if (cache.has(s)) return cache.get(s);
     let res = null;
@@ -9640,7 +9642,12 @@ function surfaceVote(surf, roads, SURFACE2, city = null) {
           }
         }
         const pick2 = (m) => [...m].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0] ?? null;
-        if (inside3.size) {
+        ev.set(s, { inside: inside3, all });
+        const w = whole && s.id != null ? whole[s.id] : void 0;
+        if (w !== void 0) {
+          stats.whole++;
+          res = w;
+        } else if (inside3.size) {
           stats.spatial++;
           res = pick2(inside3);
         } else res = pick2(all);
@@ -9693,7 +9700,10 @@ function surfaceVote(surf, roads, SURFACE2, city = null) {
     }
     return stats.filled;
   };
-  return { of, fillUntagged, stats };
+  return { of, fillUntagged, stats, evidence: (s) => {
+    of(s);
+    return ev.get(s) ?? null;
+  } };
 }
 var CODE_NAME = { 1: "sett", 2: "paving_stones", 3: "cobblestone", 4: "gravel", 5: "paving_herringbone" };
 function oldNameVote(roads, SURFACE2) {
@@ -24447,7 +24457,7 @@ async function buildTileData(entry, base) {
     }
   }
   if (surf && entry.surfVote !== false) {
-    surf.surfVote = surfaceVote(surf, roads, SURFACE, await streetVote(base));
+    surf.surfVote = surfaceVote(surf, roads, SURFACE, await streetVote(base), { whole: entry.xmasFix !== false });
     surf.surfVote.fillUntagged();
   }
   if (tunnels?.length) tunnelRoads(roads, tunnels);
@@ -25367,4 +25377,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "20e43f6c1b3fad12";
+self.__TILE_CODE_HASH = "449f7ba98046b13f";

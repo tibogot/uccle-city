@@ -92,7 +92,7 @@
     3.314,
     3.105
    ],
-   "triangles_lod0": 9676,
+   "triangles_lod0": 15036,
    "slots": [
     "chalet_trim",
     "chalet_wood",
@@ -449,7 +449,7 @@
    "lods": [
     {
      "node": "chalet_lod0",
-     "triangles": 9676,
+     "triangles": 15036,
      "draws": 10,
      "slots": [
       "chalet_trim",
@@ -473,14 +473,14 @@
       44,
       88,
       88,
-      3372
+      8732
      ],
      "error_m": 0,
      "vertex_ao": false
     },
     {
      "node": "chalet_lod1",
-     "triangles": 6116,
+     "triangles": 6340,
      "draws": 9,
      "slots": [
       "chalet_trim",
@@ -494,22 +494,22 @@
       "fir_needles"
      ],
      "slot_triangles": [
-      644,
-      2784,
+      638,
+      2806,
       792,
       136,
       40,
-      32,
+      30,
       88,
       88,
-      1512
+      1722
      ],
      "error_m": 0.015,
      "vertex_ao": true
     },
     {
      "node": "chalet_lod2",
-     "triangles": 3848,
+     "triangles": 3824,
      "draws": 7,
      "slots": [
       "chalet_trim",
@@ -521,13 +521,13 @@
       "fir_needles"
      ],
      "slot_triangles": [
-      552,
-      2154,
+      544,
+      2140,
       64,
       20,
       88,
       88,
-      882
+      880
      ],
      "error_m": 0.025,
      "vertex_ao": true
@@ -540,7 +540,7 @@
    ]
   }
  },
- "glb_bytes": 5984760,
+ "glb_bytes": 6105108,
  "lod_ranges_m": {
   "note": "per piece (lods[piece].range): each LOD's band END (camera distance)"
  },
@@ -695,35 +695,35 @@
   },
   "chalet_lod0": {
    "blocking": 0,
-   "warnings": 1288,
-   "foliage_exempt": 14,
+   "warnings": 1286,
+   "foliage_exempt": 0,
    "counts": {
     "sliver": 1280,
     "nonmanifold": 6,
     "backtoback": 166,
-    "seam": 175
+    "seam": 231
    }
   },
   "chalet_lod1": {
    "blocking": 0,
-   "warnings": 1189,
-   "foliage_exempt": 6,
+   "warnings": 1187,
+   "foliage_exempt": 1,
    "counts": {
-    "sliver": 1183,
+    "sliver": 1181,
     "nonmanifold": 6,
-    "backtoback": 177,
-    "seam": 142
+    "backtoback": 179,
+    "seam": 190
    }
   },
   "chalet_lod2": {
    "blocking": 0,
-   "warnings": 988,
+   "warnings": 991,
    "foliage_exempt": 0,
    "counts": {
-    "sliver": 982,
-    "nonmanifold": 6,
-    "backtoback": 97,
-    "seam": 120
+    "sliver": 977,
+    "nonmanifold": 14,
+    "backtoback": 107,
+    "seam": 153
    }
   }
  },
@@ -776,5 +776,103 @@
    "see_through_middle": 0.095
   },
   "note": "tools/christmas/fir_review.py: the fir at 45 m from the street (game pixel density), near (LOD0) vs middle (LOD1) level, Cycles, same sun"
+ },
+ "chalet_old": {
+  "glb": "chalet_v1.glb",
+  "lods": {
+   "lods": [
+    {
+     "node": "chalet_lod0",
+     "triangles": 9676,
+     "draws": 10,
+     "slots": [
+      "chalet_trim",
+      "chalet_wood",
+      "gold_metal",
+      "chalet_interior",
+      "bulb_warm",
+      "metal_frame",
+      "sign_board",
+      "roof_felt",
+      "snow_fake",
+      "fir_needles"
+     ],
+     "slot_triangles": [
+      716,
+      4064,
+      64,
+      792,
+      408,
+      40,
+      44,
+      88,
+      88,
+      3372
+     ],
+     "error_m": 0,
+     "vertex_ao": false
+    },
+    {
+     "node": "chalet_lod1",
+     "triangles": 6116,
+     "draws": 9,
+     "slots": [
+      "chalet_trim",
+      "chalet_wood",
+      "chalet_interior",
+      "bulb_warm",
+      "metal_frame",
+      "sign_board",
+      "roof_felt",
+      "snow_fake",
+      "fir_needles"
+     ],
+     "slot_triangles": [
+      644,
+      2784,
+      792,
+      136,
+      40,
+      32,
+      88,
+      88,
+      1512
+     ],
+     "error_m": 0.015,
+     "vertex_ao": true
+    },
+    {
+     "node": "chalet_lod2",
+     "triangles": 3848,
+     "draws": 7,
+     "slots": [
+      "chalet_trim",
+      "chalet_wood",
+      "bulb_warm",
+      "sign_board",
+      "roof_felt",
+      "snow_fake",
+      "fir_needles"
+     ],
+     "slot_triangles": [
+      552,
+      2154,
+      64,
+      20,
+      88,
+      88,
+      882
+     ],
+     "error_m": 0.025,
+     "vertex_ao": true
+    }
+   ],
+   "range": [
+    40,
+    130,
+    600
+   ]
+  },
+  "note": "the piece before claude/xmasfix (?xmasfix=old)"
  }
 }

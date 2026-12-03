@@ -1044,16 +1044,47 @@ def build_chalet():
     # the fir garland in three scallops under the front fascia (touching it at the hooks), sprigs, 16 LEDs
     fb = RZ - math.tan(pitch) * (D / 2 + OV) - 0.09                   # the fascia's bottom
     ey = Y0 - OV + 0.01
-    xs = [X0 - OS + 0.08 + (W + 2 * OS - 0.16) * i / 30 for i in range(31)]
-    gp = [Vector((x, ey, fb - 0.041 - 0.12 * abs(math.sin(math.pi * 3 * i / 30)))) for i, x in enumerate(xs)]
-    tube(M, gp, 0.04, "fir_needles", segs=8, col=(0.4, 0.75, 1.0))
-    for i in range(40):
-        p = gp[int(i * 30 / 40)]; a = rnd.uniform(0, 2 * math.pi)
-        d = Vector((rnd.uniform(-0.6, 0.6), -abs(math.cos(a)) * 0.7 - 0.3, -abs(math.sin(a)) * 0.8)).normalized()
-        frond(M, p + Vector((0, -0.01, -0.01)), d, rnd.uniform(0.11, 0.15), 0.06, 0.0, 0.0, (rnd.random(), 0.8, 1.0), seed=1300 + i, nl=5, na=6, side=0)
+    # (claude/xmasfix, rule chalet-garland-smooth) each scallop a CATENARY sampled every ~3 cm (was 10 straight pieces of
+    # |sin| with a sharp V at each hook: visible facets and an angular sag from under the awning), the rope rounded over
+    # the hooks (a cubic that meets the catenary's height and slope 5 cm out), a 12-sided lumpy fir rope (was a smooth
+    # 8-sided pipe) shaded as the garland's dark inside (COLOR_0.g 0.45), and 84 sprigs all round it incl. its underside
+    # (was 40 to the front: the rope's pale silvery underside read as a flat ribbon from 0.5 m)
+    NSC, SAG, CA, HR = 3, 0.12, 1.3, 0.05                         # scallops, sag (m), catenary shape, hook rounding (m)
+    xa, xb = X0 - OS + 0.08, X1 + OS - 0.08
+    Ls = (xb - xa) / NSC
+    def cat(f):                                                    # 0 at the hooks (f 0, 1), -SAG mid-scallop
+        return (math.cosh(CA * (2 * f - 1)) - math.cosh(CA)) / (math.cosh(CA) - 1) * SAG
+    def sag(x):
+        u = (x - xa) / Ls; k = min(NSC - 1, max(0, int(u))); f = u - k
+        d = min(f, 1 - f) * Ls                                     # distance to the nearest hook
+        if d >= HR: return cat(f)
+        fr = HR / Ls; s_r = cat(fr); g = (cat(fr + 1e-4) - cat(fr - 1e-4)) / (2e-4 * Ls)      # height / slope at HR (one side)
+        g = -abs(g)                                                # falling away from the hook
+        a = (3 * s_r - g * HR) / HR ** 2; b = (g * HR - 2 * s_r) / HR ** 3                  # p(0)=0, p'(0)=0, p(HR)=s_r, p'(HR)=g
+        return a * d * d + b * d ** 3
+    NP = int(round((xb - xa) / 0.03)) + 1
+    xs = [xa + (xb - xa) * i / (NP - 1) for i in range(NP)]
+    gp = [Vector((x, ey, fb - 0.041 + sag(x))) for x in xs]
+    garc = [0.0]
+    for i in range(1, NP): garc.append(garc[-1] + (gp[i] - gp[i - 1]).length)
+    rr = [0.041 * (1 + 0.1 * math.sin(s * 31.0) + 0.05 * math.sin(s * 73.0 + 1.1)) for s in garc]
+    rr = [min(r, 0.04 + abs(sag(x))) for r, x in zip(rr, xs)]                              # (never above the fascia's bottom)
+    tube(M, gp, rr, "fir_needles", segs=12, col=(0.4, 0.45, 1.0))
+    def at_arc(s):
+        k = max(0, min(NP - 2, next((q for q in range(1, NP) if garc[q] >= s), NP - 1) - 1))
+        t = (s - garc[k]) / max(1e-9, garc[k + 1] - garc[k])
+        return gp[k].lerp(gp[k + 1], t), (gp[k + 1] - gp[k]).normalized()
+    for i in range(84):
+        s = garc[-1] * (i + rnd.uniform(0.15, 0.85)) / 84
+        p, tg = at_arc(s)
+        b = rnd.uniform(-0.12, 1.12) * math.pi                     # round the rope: front (0) .. down (pi/2) .. back (pi)
+        rad = Vector((0, -math.cos(b), -math.sin(b)))
+        d = (rad + tg * rnd.uniform(-0.55, 0.55)).normalized()
+        if d.z > 0.06: d.z = 0.06; d = d.normalized()                # (never up into the fascia / the propped shutter)
+        frond(M, p + rad * 0.022, d, rnd.uniform(0.11, 0.15), 0.06, 0.0, 0.0, (rnd.random(), 0.8, 1.0), seed=1300 + i, nl=5, na=6, side=0)
     bvh = BVHTree.FromPolygons([tuple(v) for v in M.V], M.F, all_triangles=False)
     for i in range(16):
-        p = gp[1 + int(i * 28 / 15)] + Vector((0, -0.07, -0.03))
+        p = gp[int(round((1 + i * 28 / 15) / 30 * (NP - 1)))] + Vector((0, -0.07, -0.03))
         for _ in range(14):
             loc_, _n, _i, dist = bvh.find_nearest(p)
             if loc_ is None or dist >= 0.02: break

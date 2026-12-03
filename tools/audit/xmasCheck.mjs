@@ -219,6 +219,22 @@ for (const [i, c] of (site.chalets ?? []).entries()) standsWell(`chalet ${i}`, r
   const want = (site.select?.areas ?? []).map((a) => [a.centre[0], a.centre[1], a.radius]);
   out(want.length > 0 && JSON.stringify(areas) === JSON.stringify(want), `boot: bootGate.js XMAS_AREAS = site.json select.areas (${JSON.stringify(areas)} vs ${JSON.stringify(want)})`);
 }
+// ---- the market chalets' eave garland (claude/xmasfix, rule chalet-garland-smooth): smooth up close, LOD0 only
+{
+  const py = fs.readFileSync(path.join(ROOT, "tools/blender/christmasKit.py"), "utf8");
+  const ch = py.slice(py.indexOf("def build_chalet"), py.indexOf("BUILD = {"));
+  const step = Number(/NP = int\(round\(\(xb - xa\) \/ ([\d.]+)\)\) \+ 1/.exec(ch)?.[1] ?? 1);
+  const sides = Number(/tube\(M, gp, rr, "fir_needles", segs=(\d+)/.exec(ch)?.[1] ?? 0);
+  const sprigs = Number(/for i in range\((\d+)\):\s+s = garc\[-1\]/.exec(ch)?.[1] ?? 0);
+  out(/def cat\(f\):/.test(ch) && /math\.cosh/.test(ch) && step <= 0.035 && /HR = .*0\.05/.test(ch) && sides >= 12 && sprigs >= 80,
+    `chalet garland (christmasKit.py build_chalet): catenary scallops sampled every ${step * 100} cm (<= 3.5), rounded over the hooks, a ${sides}-sided rope (>= 12), ${sprigs} sprigs (>= 80); old: |sin| in 10 pieces, 8 sides, 40 sprigs`);
+  const info = J("models/christmas/christmas.json"), L = info.lods?.chalet?.lods ?? [], fn = (l) => l.slot_triangles[l.slots.indexOf("fir_needles")] ?? 0;
+  const old = info.chalet_old, OL = old?.lods?.lods ?? [], kitJs = fs.readFileSync(path.join(ROOT, "viewer/christmas/xmasKit.js"), "utf8");
+  out(L.length === 3 && fn(L[0]) >= 8000 && L[1].triangles <= 1.1 * (OL[1]?.triangles ?? 0) && L[2].triangles <= 1.1 * (OL[2]?.triangles ?? 0),
+    `chalet garland: the detail on the near level only: LOD0 garland ${fn(L[0])} triangles, LOD1 / LOD2 ${L[1]?.triangles} / ${L[2]?.triangles} (old ${OL[1]?.triangles} / ${OL[2]?.triangles}, <= +10 %)`);
+  out(fs.existsSync(path.join(ROOT, "models/christmas", old?.glb ?? "-")) && /const CHALET_OLD = QS\.get\("xmasfix"\) === "old";/.test(kitJs) && /CHALET_OLD \? loader\.loadAsync\(BASE \+ "chalet_v1\.glb"\)/.test(kitJs),
+    `chalet garland: ?xmasfix=old loads the old chalet (${old?.glb}) with the kit's low-priority loader, only under the switch`);
+}
 // (no light, no DynamicDrawUsage in viewer/christmas/: the meta row, tools/audit/gate.d/xmas.mjs)
 console.log(fails ? `xmasCheck: ${fails} FAIL` : "xmasCheck: all PASS");
 process.exit(fails ? 1 : 0);
