@@ -211,8 +211,9 @@ Owner: "in winter we need smoke from chimneys ... of course it should be very op
   kept: <= 0.21 m a frame measured on a 300 m drive), near the camera (1.5 -> 7 m) and over 3 s when a tile arrives.
 - **Measured** (RTX 4050 laptop, preflight YELLOW: memory / Chrome / other city servers warnings, GPU 0 % at rest;
   one page in front, alternated on / off with `debug/gpuAB.js`-style rounds, 10-90 % mean of the GPU timestamps):
-  Saint-Job roofs from 16 m (600 flues drawn of 1695): +0.01 ms (8 rounds p50), 12-round tmean +0.004 ms at the 60 m
-  view (noise +-0.3); close among the plumes (14 m from a stack): +0.14 ms; +1 draw.
+  final config (600 flues x 10 puffs), 10 rounds each: Saint-Job roofs from 16 m (600 drawn of 1695 candidates)
+  +0.03 ms mean / +0.04 median (5.43 -> 5.46 ms); close among the plumes, 14 m from a stack: +0.15 mean / +0.11 median
+  (noise -0.2..+0.8); the 60 m view (8-puff version, 12 rounds) +0.004 ms; +1 draw. Gathers 0.2-0.8 ms.
 - **Left**: no soft-depth fade against roofs (the scene's depth is not readable inside its own pass: the puffs start
   small at the pot top and rise away); no lamp light on the smoke at night (dim moonlit only); far-ring (lite) tiles
   carry no roof kit, so no smoke beyond the full ring (it is faded out by then).
