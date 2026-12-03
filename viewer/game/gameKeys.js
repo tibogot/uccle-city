@@ -44,6 +44,10 @@ const GAME_ROWS = [
 // ?falconcatch=old keep the rows before for what they switch back.
 const FQ = typeof location !== "undefined" ? location.search : "";
 const F_DIVE_OLD = /[?&]falcondive=old(&|$)/.test(FQ), F_THR_OLD = /[?&]falconthrottle=old(&|$)/.test(FQ), F_CATCH_OLD = /[?&]falconcatch=old(&|$)/.test(FQ);
+// (claude/falconB3) eat / feed (E on a perch with food), the litter (F grabs it, G over a bin), the clean-up run's mode:
+// no new key, the same E / F / G under the left hand; ?falconeat=old / ?falconcleanup=0 keep the rows before
+const F_EAT_OLD = /[?&]falconeat=old(&|$)/.test(FQ), F_CLEAN_OFF = /[?&]falconcleanup=0(&|$)/.test(FQ);
+const F_HUNT_MODES = F_CLEAN_OFF ? /^(missions|free)$/ : /^(missions|free|cleanup)$/;
 /** the falcon's H: its controls card (as "?"); photo mode moves to its pause menu (H leaves it) */
 const FALCON_HELP = ["KeyH"];
 const CALLS = [
@@ -84,14 +88,15 @@ export const GAME_KEYS = {
     ]],
     ["Hunt", [
       F_CATCH_OLD ? { k: ["KeyF"], pad: "X", label: "talons · hold on a pigeon in view: dive onto it", hud: "dive" }
-        : { k: ["KeyF"], pad: "X", label: "hold: chase the marked pigeon · close and ahead: the STRIKE", hud: "chase" },
-      ...(F_CATCH_OLD ? [] : [{ k: ["KeyG"], pad: "D-pad down", label: "drop the prey (one at a time)", hud: "drop", modes: /^(missions|free)$/ }]),
-      { k: ["KeyE"], pad: "A", label: "land on the perch in reach / take off (the eyrie's ledge with prey: deliver it)", hud: "land" },
+        : { k: ["KeyF"], pad: "X", label: F_CLEAN_OFF ? "hold: chase the marked pigeon · close and ahead: the STRIKE" : "hold: chase the marked pigeon · close and ahead: the STRIKE · litter marked below: swoop and GRAB it · standing beside it: pick it up with the beak", hud: "chase" },
+      ...(F_CATCH_OLD ? [] : [{ k: ["KeyG"], pad: "D-pad down", label: F_CLEAN_OFF ? "drop the prey (one at a time)" : "drop what you hold (one at a time) · litter over a bin: it goes in", hud: "drop", modes: F_HUNT_MODES }]),
+      F_EAT_OLD ? { k: ["KeyE"], pad: "A", label: "land on the perch in reach / take off (the eyrie's ledge with prey: deliver it)", hud: "land" }
+        : { k: ["KeyE"], pad: "A", label: "land on the perch in reach / take off · perched with prey: EAT it (mantle and pluck: energy back) · the eyrie's ledge with food: FEED the eyases", hud: "land / eat" },
       { k: ["KeyV"], pad: "Y", label: "camera (chase / head)", hud: "camera" },
       { k: ["KeyR"], label: "start the course again", hud: "again", modes: /^rings-/ },
     ]],
     ["Game", GAME_ROWS.map((r) => (r.k[0] === "KeyH" ? { k: ["KeyH", HELP], label: "these controls (photo mode: the pause menu)", hud: "controls" } : r.k[0] === HELP ? null : r)).filter(Boolean)],
-  ], menu: [{ id: "reset", label: "Back to Saint-Job", modes: /^(missions|free)$/ }, { id: "photo", label: "Photo mode (H: back)" }] },
+  ], menu: [{ id: "reset", label: "Back to Saint-Job", modes: F_HUNT_MODES }, { id: "photo", label: "Photo mode (H: back)" }] },
   demo: { title: "Kit demo", groups: [
     ["Drive", [
       { k: MOVE, alt: ARROWS, label: "throttle, brake / reverse, steer", hud: "drive" },

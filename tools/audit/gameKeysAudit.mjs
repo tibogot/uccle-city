@@ -70,7 +70,7 @@ const AZERTY = { plain: (c) => AZ_SWAP[c] ?? ({ Digit1: "&", Digit2: "é", Digit
 const LAYOUTS = { qwerty: QWERTY, azerty: AZERTY };
 
 // ---------------------------------------------------------------- the states
-const STATES = [["free", null], ["police", "missions"], ["falcon", "free"], ["falcon", "rings-spires"], ["demo", "missions"]];
+const STATES = [["free", null], ["police", "missions"], ["falcon", "free"], ["falcon", "cleanup"], ["falcon", "rings-spires"], ["demo", "missions"]];   // (claude/falconB3: the clean-up run)
 const allPass = [];
 for (const [state, mode] of STATES) {
   GK.setGameState(state === "free" ? null : state, mode);

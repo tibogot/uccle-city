@@ -70,6 +70,7 @@ export class StrikeRun {
     this.pos = new P3(); this.vel = new P3();
     this.d0 = 0; this.V0 = 0; this.realT = 0; this.after = -1; this.result = ""; this.n = 0; this.grabD = Infinity;
     this.ts = 1; this.cw = 0;           // the time scale and the strike camera's weight now (tick(): fields, no boxed returns)
+    this.minEy = -0.2;                  // (falconB3) the end tangent's lowest slope near a solid (an item swoop: level, 0.05)
   }
   /** fp / fv the falcon's position / velocity, pp / pv the bird's, miss: it will dodge */
   begin(i, fp, fv, pp, pv, closing, miss) {
@@ -102,7 +103,7 @@ export class StrikeRun {
     let ex = P1.x - P0.x, ey = P1.y - P0.y, ez = P1.z - P0.z;
     const el = len3(ex, ey, ez) || 1;
     ex /= el; ey /= el; ez /= el;
-    if (P1.y - floorY < 3 + STRIKE.feet && ey < -0.2) { ey = -0.2; const h = Math.sqrt(ex * ex + ez * ez) || 1, k = Math.sqrt(1 - ey * ey) / h; ex *= k; ez *= k; }
+    if (P1.y - floorY < 3 + STRIKE.feet && ey < this.minEy) { ey = this.minEy; const h = Math.sqrt(ex * ex + ez * ez) || 1, k = Math.sqrt(1 - ey * ey) / h; ex *= k; ez *= k; }
     const Ve = Math.max(this.V0, this.d0 / T * 0.85);
     V1.x = ex * Ve; V1.y = ey * Ve; V1.z = ez * Ve;
     const s2 = s * s, s3 = s2 * s;
@@ -149,13 +150,15 @@ export function strikeMiss(kind, dodgeReady, closing, angle) {
  *  on(ev, fn): "catch" { kind, slot, look, t } | "drop" | "deliver" | any how release() is given; returns off() */
 export class PreyHold {
   constructor() {
-    this.held = false; this.kind = ""; this.slot = ""; this.look = null; this.t0 = 0; this.catches = 0; this.drops = 0; this.delivers = 0;
+    this.held = false; this.kind = ""; this.slot = ""; this.look = null; this.t0 = 0; this.catches = 0; this.drops = 0; this.delivers = 0; this.food = false; this.beak = false;
     this.fns = new Map(); this.last = { how: "", kind: "", t: 0 };
   }
   on(ev, fn) { let L = this.fns.get(ev); if (!L) this.fns.set(ev, (L = [])); L.push(fn); return () => { const k = L.indexOf(fn); if (k >= 0) L.splice(k, 1); }; }
   emit(ev, a) { const L = this.fns.get(ev); if (L) for (let k = 0; k < L.length; k++) { try { L[k](a, this); } catch (e) { console.warn(`[falcon] held prey ${ev}:`, e); } } }
   take(kind, slot, look, t) {
     this.held = true; this.kind = kind || ""; this.slot = slot || ""; this.look = look || null; this.t0 = t; this.catches++;
+    // (falconB3) what is held: food (a bird; an item with look.food) or not (litter: look.litter), in the beak or the talons
+    this.food = !(look && look.litter) || !!(look && look.food); this.beak = !!(look && look.beak);
     this.emit("catch", this);
   }
   /** how: "drop" | "deliver" | B3's own ("eat", "feed" ...); false when nothing is held */

@@ -20,6 +20,10 @@ import { PLACE } from "../falconFlight/church.js";
 import { CTL_OLD } from "../falconFlight/falconInput.js";
 import { FUN_OLD, placeStarter } from "../falconFlight/falconFun.js";
 import { startRings, stopRings, ringsActive } from "./ringsGame.js";
+// (claude/falconB3) eat / feed / the beak (falconEat.js) and the litter's clean-up run (litter.js, falconItems.js)
+import { EAT_OLD, feathered } from "../falconFlight/falconEat.js";
+import { CLEANUP_OFF, ROUND } from "./falconItems.js";
+import { FalconLitter } from "./litter.js";
 
 const DEG = Math.PI / 180;
 const S = {
@@ -55,6 +59,25 @@ const S = {
   mobEntity(n) {
     S.mobbers.startCrows(S.eyrie, n, S.out);
     return { alive: true, x: S.eyrie.x, z: S.eyrie.z, y: 0, label: "the crows", update() {}, release() { S.mobbers.stop(); this.alive = false; } };
+  },
+  /** (falconB3) a spot for litter: the drawn street level under open sky (no roof, no furniture, no crown within 6 m) */
+  okSpot(x, z) {
+    const w = S.flyer().w;
+    if (w.tileAt && !w.tileAt(x, z)) return null;
+    const gy = w.drawnGround ? w.drawnGround(x, z) : w.ground(x, z), c = w.column(x, z, gy + 1.2);
+    if (Math.abs(c.floor - gy) > 0.15 || c.ceil < gy + 6 || (c.furn ?? -1) >= 0) return null;
+    return c.floor;
+  },
+  /** (falconB3) the market's chalets placed in the city (the Christmas season: viewer/christmas/xmasCity.js) */
+  chalets() { return (window.xmas?.chalets || []).filter((c) => c.placed !== false); },
+  /** (falconB3) a clean-up round as a mission entity: the litter laid out, the round's clock; released = the round off */
+  cleanupEntity(n) {
+    const L = S.litter, g = S.game();
+    S.cleanSeed = (S.cleanSeed || 0) + 1;
+    L.scatter(ROUND.items[Math.min(n - 1, ROUND.items.length - 1)], 101 + n * 7 + S.cleanSeed * 13, S.okSpot, S.chalets());
+    L.round.start(n);
+    g.noHunt = true;
+    return { alive: true, x: PLACE.x, z: PLACE.z, y: 0, label: "the litter", update() {}, release() { L.round.on = false; this.alive = false; } };
   },
   /** a pigeon in the talons (the defend mission's second half) */
   givePrey() {
@@ -119,9 +142,11 @@ export const FALCON_GAME = {
     // (rule falcon-rings: the ring courses, ringsGame.js)
     { id: "rings-spires", label: "Rings: the spires", desc: "Saint-Job's tower to Saint-Pierre's, over the roofs" },
     { id: "rings-avenue", label: "Rings: the avenue", desc: "down Avenue Brugmann, under the tram wires" },
-    { id: "rings-stoop", label: "Rings: the stoop", desc: "dive through the rings off the Observatory" }],
+    { id: "rings-stoop", label: "Rings: the stoop", desc: "dive through the rings off the Observatory" },
+    // (claude/falconB3, rule falcon-cleanup) the clean-up run: litter into the bins from the air, timed rounds
+    ...(CLEANUP_OFF ? [] : [{ id: "cleanup", label: "Clean-up run", desc: "grab the litter round the Place, drop it in the bins from the air" }])],
   options: [{ id: "assist", label: "Aim assist in the strike", default: true }, { id: "avoid", label: "Flight assist: steer clear of roofs, trees and the ground", default: true }],   // (no sound tick: the speaker button is the one switch, docs/SOUND_CITY.md)
-  idleText: { "rings-spires": "Fly through the rings, the gold one is next. R: start again.", "rings-avenue": "Fly through the rings, the gold one is next. R: start again.", "rings-stoop": "Fly through the rings, the gold one is next. R: start again.", missions: "Rest on a perch or circle the tower: the falcon will call.", free: "Free flight. Hunt anytime: pigeons on the squares, starlings and parakeets over the parks." },
+  idleText: { "rings-spires": "Fly through the rings, the gold one is next. R: start again.", "rings-avenue": "Fly through the rings, the gold one is next. R: start again.", "rings-stoop": "Fly through the rings, the gold one is next. R: start again.", missions: "Rest on a perch or circle the tower: the falcon will call.", cleanup: "Grab the litter (F), drop it over a bin (G): the higher, the more points.", free: "Free flight. Hunt anytime: pigeons on the squares, starlings and parakeets over the parks." },
   keys: { default: CTL_OLD ? "<kbd>W S A D</kbd> fly · <kbd>Space</kbd> flap · <kbd>Shift</kbd> stoop · <kbd>F</kbd> talons · <kbd>E</kbd> land · <kbd>V</kbd> camera · click: mouse aim · <kbd>Esc</kbd> pause"
     : FUN_OLD ? "click + mouse or <kbd>A D</kbd> steer · <kbd>W S</kbd> down / up · <kbd>Space</kbd> climb · <kbd>Shift</kbd> stoop · <kbd>E</kbd> land · <kbd>F</kbd> talons · <kbd>V</kbd> camera · <kbd>Esc</kbd> pause"
     : "click + mouse or <kbd>A D</kbd> steer · look at a pigeon, hold <kbd>F</kbd> (or <kbd>Shift</kbd>) = dive onto it · <kbd>Space</kbd> climb, tap = sprint · <kbd>Shift</kbd> stoop · <kbd>E</kbd> land · <kbd>V</kbd> camera · <kbd>Esc</kbd> pause" },
@@ -165,6 +190,14 @@ export const FALCON_GAME = {
         S.eyrie = { x: w.x, y: w.y, z: w.z };
         S.out = { x: o.x * Math.cos(a) + o.z * Math.sin(a), z: -o.x * Math.sin(a) + o.z * Math.cos(a) };
       }
+      // (falconB3) the litter (free flight and the clean-up run): the bins and anchors round the eyrie, its pipeline warmed
+      const withLitter = !CLEANUP_OFF && (mode === "free" || mode === "cleanup");
+      if (withLitter && !S.litter) {
+        S.litter = new FalconLitter({ flyer: fl, scene: host.scene, camera: host.camera });
+        try { await S.litter.load(S.eyrie.x, S.eyrie.z); S.litter.mesh.visible = true; S.litter.mesh.count = 1; await warm([S.litter.mesh], host.camera, 6); S.litter.mesh.count = 0; } catch (e) { host.log(`falcon litter: ${e.message}`); }
+        S.litter.onScore = (pts, labels) => { kit.record.score += pts; kit.save.touch(); };
+        S.litter.onBanner = (h, p, sm, miss) => banner(h, p, sm, miss);
+      }
       S.hunt.assist = options.assist ? 1 : 0;
       if (fl.game.assist) fl.game.assist.avoid = options.avoid !== false && !/[?&]falconavoid=0(&|$)/.test(location.search);
       S.startCheck = !/[?&]falconstart=old(&|$)/.test(location.search);
@@ -176,7 +209,7 @@ export const FALCON_GAME = {
       const G0 = fl.game;
       S.perch0 ??= G0.perchInReach;
       G0.perchInReach = function () {
-        const ledge = fl.bird.prey && this.perches.find((q) => q.eyrie);
+        const ledge = (this.carryingFood ?? fl.bird.prey) && this.perches.find((q) => q.eyrie);
         if (ledge) {
           const f = this.f, dx = ledge.pos.x - f.pos.x, dy = ledge.pos.y - f.pos.y, dz = ledge.pos.z - f.pos.z, d = Math.hypot(dx, dy, dz);
           const ahead = (dx * -Math.sin(f.heading) + dz * -Math.cos(f.heading)) / Math.max(Math.hypot(dx, dz), 0.1);
@@ -204,6 +237,7 @@ export const FALCON_GAME = {
         }
         S.hunt.frame(dt);
         const g = fl.game;
+        if (S.litter?.g) S.litter.frame(dt);
         // (falcon fun, round 2) the two nearest squares with pigeons on the minimap / the full map (the flock glyph)
         if (g.fun && (S.flockT = (S.flockT || 0) + dt) >= 1) { S.flockT = 0; flockMarkers(kit, fl); }
         if ((S.hudT = (S.hudT || 0) + dt) >= 0.25) { S.hudT = 0; S.hunt.hud(); }
@@ -228,6 +262,15 @@ export const FALCON_GAME = {
         fl.game.fun.starter = st ? { i: st.i, flock: fl.pigeons } : null;
         host.log(st ? `falcon fun: the first pigeon on a roof ${Math.hypot(st.x - S.eyrie.x, st.z - S.eyrie.z).toFixed(0)} m out, ${(S.eyrie.y - st.y).toFixed(0)} m under the eyrie, crowns ${st.gap == null ? "-" : st.gap.toFixed(1)} m off${st.clear === false ? " (no clear spot: the clearest)" : ""}` : "falcon fun: no roof under the launch for the first pigeon");
       }
+      // (falconB3) the energy (eat to keep it up), the meal's effects (the plucked feathers, the begging eyases), the
+      // litter laid out and wired to the game (free flight: 14 items; the clean-up run lays its own per round)
+      mealHooks(fl, true);
+      fl.game.energyOn = !EAT_OLD; fl.game.energy = 0.85;
+      if (withLitter && S.litter?.loaded) {
+        if (mode === "free") S.litter.scatter(ROUND.items[0], 7, S.okSpot, S.chalets());
+        S.litter.attach(fl.game);
+        host.log(`falcon litter: ${S.litter.field.n} items, ${S.litter.field.bins.length} bins round the eyrie${S.chalets().length ? `, a sausage at the market (${S.chalets().length} chalets)` : ""}`);
+      }
       S.prev = { P: fl.game.f.P };
       // the tiercel: a fit adult (the flight lab's numbers are a juvenile's): wingbeats last ~22 s, rest back in ~20 s
       const P0 = fl.game.f.P;
@@ -235,7 +278,11 @@ export const FALCON_GAME = {
       if (fl.audio) fl.audio.on = true;                          // (the falcon's sound follows the speaker button)
       tiercel(fl, true);
     } finally { kit.hud.toast(null); }
-    if (mode === "missions") {
+    if (mode === "cleanup" && S.litter?.g) {
+      S.cleanN = 1;
+      kit.radio("Saint-Job", "Litter round the Place de Saint-Job! Grab it (F), drop it in the bins from the air (G): the higher the drop, the more points.", { icon: "falcon" });
+      setTimeout(() => { if (kit.current?.def.id === "falcon" && !kit.mission) kit.startMission(S.M.cleanup(S.cleanN)); }, 4500);
+    } else if (mode === "missions") {
       const m = nextMission(kit) || S.M.first;
       kit.radio("The falcon", "The eyases are awake and hungry. Off you go, tiercel.", { icon: "falcon" });
       setTimeout(() => { if (kit.current?.def.id === "falcon" && !kit.mission) kit.startMission(m); }, 4500);
@@ -250,6 +297,11 @@ export const FALCON_GAME = {
     const i = kit.host.updaters.indexOf(S.frameFn); if (i >= 0) kit.host.updaters.splice(i, 1); S.frameFn = null;
     S.mobbers?.stop();
     if (S.hunt) { S.hunt.show(false); S.hunt.hunger = null; }
+    // (falconB3) the litter off, the energy off, the meal's hooks out
+    if (S.litter?.g) S.litter.detach();
+    if (S.litter) S.litter.round.on = false;
+    if (fl?.game) { fl.game.noHunt = false; fl.game.energyOn = false; fl.game.carryHome = null; fl.game.holdChip = ""; }
+    mealHooks(fl, false);
     if (fl?.game) {
       fl.preySource = null;
       fl.game.pigeons = fl.pigeons ?? null; fl.game.target = -1; fl.game.timeScale = 1;
@@ -263,6 +315,14 @@ export const FALCON_GAME = {
     if (S.offerAt && kit.time >= S.offerAt && S.offerDef) { S.offerAt = 0; offer(kit, S.offerDef, `Ready for "${S.offerDef.title}"? Y to start.`); }
   },
   onMissionEnd(kit, r) {
+    if (kit.current.mode === "cleanup") {
+      // (falconB3) the next round on the radio (Y): passed, a harder one; failed, the same again
+      const R = S.litter?.round, n = S.cleanN || 1;
+      S.cleanN = r.result.ok ? n + 1 : n;
+      const line = r.result.ok ? `Round ${n} done: ${R?.binned ?? 0} in the bins, ${R?.score ?? 0} pts. More litter by the Place: round ${S.cleanN}?` : `Only ${R?.binned ?? 0} of ${R?.goal ?? 0} in the bins. Again?`;
+      setTimeout(() => { if (kit.current?.def.id === "falcon" && !kit.mission) offer(kit, S.M.cleanup(S.cleanN), `${line} (Y)`); }, 5000);
+      return;
+    }
     if (kit.current.mode !== "missions") return;
     if (!r.result.ok) { S.offerAt = kit.time + 25; S.offerDef = r.def; return; }
     const n = nextMission(kit);
@@ -306,6 +366,43 @@ function tiercel(fl, on) {
   if (fam?.male) {
     if (on) { fam.male.state = "test"; fam.male.pos.set(0, -800, 0); fam.male.speed = 0; }
     else if (fam.male.state === "test") fam.perchAt(fam.male, "cross");
+  }
+}
+/** (falconB3) the hunt layer's banner for the litter and the meal (hunt.js's element: one banner at a time) */
+function banner(title, line, small = "", miss = false) {
+  const E = S.hunt?.e; if (!E?.banner) return;
+  E.banner.classList.remove("on"); void E.banner.offsetWidth;
+  E.banner.querySelector("h2").textContent = title; E.bannerP.textContent = line; E.bannerS.textContent = small || "";
+  E.banner.classList.add("fun"); E.banner.classList.toggle("miss", !!miss);
+  S.hunt.cache.set("ban.fun", true); S.hunt.cache.set("ban.miss", !!miss);
+  E.banner.classList.add("on");
+}
+/** (falconB3) the meal's effects (falconGame.js onMeal): the plucked feathers at the prey, the eyases begging toward the
+ *  tiercel through the feed (the family's own begging, falcons.js updateChick, given him as the adult near), the beak's
+ *  pick-up handed to the litter, the banner. on = false: all out */
+function mealHooks(fl, on) {
+  const g = fl?.game, fam = window.__falcons;
+  if (!g) return;
+  if (!on) {
+    g.onMeal = null;
+    if (fam && Object.prototype.hasOwnProperty.call(fam, "updateChick")) delete fam.updateChick;
+    return;
+  }
+  if (EAT_OLD) return;
+  const P = (S._mp ??= { x: 0, y: 0, z: 0 });
+  const point = () => { const p = fl.bird.prey; if (p?.getWorldPosition) { const v = (S._mv ??= g.pos.clone()); p.getWorldPosition(v); P.x = v.x; P.y = v.y; P.z = v.z; } else { P.x = g.mealView.x; P.y = g.mealView.y + 0.05; P.z = g.mealView.z; } return P; };
+  g.onMeal = (ev, M) => {
+    if (ev === "pluck" && fl.puff && feathered(M.kind)) { const q = point(); fl.puff.burst(q.x, q.y + 0.06, q.z, 0, 1.2, 0, M.how === "feed" ? 3 : 7, 0.75); }
+    else if (ev === "eaten") { banner("EATEN", `${M.kind || "the prey"} · energy ${Math.round(g.energy * 100)} %`, "no more hunger for a while"); S.kit?.record && (S.kit.record.score += 10); }
+    else if (ev === "begin" && M.how === "feed" && fam) {
+      // the eyases beg toward him (falcons.js: "an adult near"): his position in the church's frame
+      const B = (S.beg ??= { pos: g.pos.clone() });
+      if (fam.inv) B.pos.copy(g.pos).applyMatrix4(fam.inv);
+    }
+  };
+  if (fam && !Object.prototype.hasOwnProperty.call(fam, "updateChick")) {
+    const base = Object.getPrototypeOf(fam).updateChick;
+    if (base) fam.updateChick = function (c, dt, near) { const M = S.game()?.meal; return base.call(this, c, dt, near || (M?.on && M.how === "feed" && S.beg ? S.beg : near)); };
   }
 }
 export { S as FALCON_STATE };

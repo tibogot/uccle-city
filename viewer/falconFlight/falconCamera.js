@@ -320,6 +320,35 @@ export class FalconCamera {
     this.look.lerp(_sk, w);
   }
 
+  /** (falconB3) the meal frame: o.eat = { w, x, y, z (the prey / the scrape), yaw (the falcon's facing), feed, n (the
+   *  meal: the side is picked once a meal, the free one, the right first) }; weight w */
+  eatFrame(b, o, span, w, cam) {
+    const E = o.eat, F = b.pos, s = Math.max(span, 0.8);
+    const fx = -Math.sin(E.yaw), fz = -Math.cos(E.yaw), rx = Math.cos(E.yaw), rz = -Math.sin(E.yaw);
+    // eat: ahead and beside, low (the prey lies just ahead of the feet); feed: behind and beside, looking past him in
+    const ahead = E.feed ? -1.25 * s : 1.05 * s, side = E.feed ? 0.85 * s : 0.95 * s, up = E.feed ? 0.75 * s : 0.42 * s;
+    if (this.eatN !== E.n) {
+      this.eatN = E.n; this.eatSide = 1;
+      for (let si = 0; si < 2; si++) {
+        const sd = si ? -1 : 1, x = F.x + fx * ahead + rx * sd * side, y = F.y + up, z = F.z + fz * ahead + rz * sd * side;
+        const c = o.colY ? o.colY(x, z, y) : null;
+        if (!c || (y > c.floor + 0.25 && y < c.ceil - 0.25)) { this.eatSide = sd; break; }
+        if (si) this.eatSide = 0;                                    // (neither side free: over the falcon)
+      }
+    }
+    const sd = this.eatSide;
+    if (sd) _sp.set(F.x + fx * ahead + rx * sd * side, F.y + up, F.z + fz * ahead + rz * sd * side);
+    else _sp.set(F.x - fx * 0.6 * s, F.y + 1.4 * s, F.z - fz * 0.6 * s);
+    if (o.col) { const fl = o.col(_sp.x, _sp.z).floor + 0.25; if (_sp.y < fl) _sp.y = fl; }
+    if (!CAM_OLD && o.colY) {
+      _pv.set(F.x, F.y + 0.15 * s, F.z); _bd.subVectors(_sp, _pv); const Lb = _bd.length();
+      if (Lb > 1e-3) { const C = this.cast(o, _pv.x, _pv.y, _pv.z, _bd.x / Lb, _bd.y / Lb, _bd.z / Lb, Lb, (this._cast ??= [0, 0])); _sp.copy(_pv).addScaledVector(_bd, Math.min(1, C[0] / Lb)); }
+    }
+    _sk.set(F.x + (E.x - F.x) * 0.6, F.y + (E.y - F.y) * 0.6 + 0.12 * s, F.z + (E.z - F.z) * 0.6);
+    cam.position.lerp(_sp, w);
+    this.look.lerp(_sk, w);
+  }
+
   /**
    * b: { pos (Vector3), va {x,y,z} (air velocity), V, phi, heading, gamma, lift, span, stun, fold }; o: { aim (Vector3
    * dir) | null, steady (the assisted flight: along the heading), look {yaw, pitch}, zoom, perched, perchYaw }
@@ -494,6 +523,11 @@ export class FalconCamera {
         } else this.guarded = 0;
       }
     }
+    // (falconB3) THE MEAL FRAME (falconEat.js): eating on a perch / feeding the eyases, a low three-quarter view framing
+    // the falcon and the prey at its feet (the feed: from beside the ledge, into the scrape); o.eat = falconGame.js mealView
+    const ew = o.eat && this.mode !== "head" ? clamp(o.eat.w, 0, 1) : 0;
+    this.eatW = ew;
+    if (ew > 0) this.eatFrame(b, o, span, ew, cam);
     cam.up.copy(_u);
     cam.lookAt(this.look);
     // roll (positive phi = right wing down: the horizon tilts the other way) + shake
