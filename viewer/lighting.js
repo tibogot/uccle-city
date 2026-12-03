@@ -27,6 +27,12 @@ import { sunDirection } from "../vendor/firmament/firmamentCelestial.js";
 import { createVolumetricFog } from "../vendor/volumetric-fog/volumetricFog.js";
 import { NTE, NTE_SKY, NTE_FOG_BLUE } from "./lookNte.js";
 import { SunStepper, farPlane, FAR_FADE } from "./sunStep.js";
+import { fitShadowBox, fitBias } from "./shadowFit.js";   // (claude/bikelight: a bounded place, the bike lab)
+// (claude/bikelight, ?bikesky=old: none) the eye adaptation's cap lifted over the twilight gap (viewer/twilightEV.js)
+import { twilightLiftEV } from "./twilightEV.js";
+import { FIRMAMENT_AE } from "../vendor/firmament/firmamentExposure.js";
+export const TWILIGHT_LIFT = typeof location === "undefined" || new URLSearchParams(location.search).get("bikesky") !== "old";
+const AE_MAX0 = FIRMAMENT_AE.max, AE_NIGHTMAX0 = FIRMAMENT_AE.nightMax;
 
 // FIRMAMENT (default; ?sky=old = the Preetham SkyMesh below): the owner's engine sky (vendor/firmament):
 // physical atmosphere, cumulus + cirrus, the real sun (and moon) for Brussels, the sky's own
@@ -536,7 +542,13 @@ export class Lighting {
 
   /** This frame's exposure factor (Firmament's eye adaptation, x0.6..x6, at most x2 at night); 1 for the old sky. */
   adapt(dt) {
-    return this.firmament && this.sky ? this.sky.exposureFactor(dt) : 1;
+    if (!(this.firmament && this.sky)) return 1;
+    // (TWILIGHT_LIFT) the cap raised over the minutes after sunset (the sun's elevation, not the key's: the moon)
+    if (TWILIGHT_LIFT) {
+      const k = Math.pow(2, this.twilightEV = twilightLiftEV(Math.asin(Math.max(-1, Math.min(1, this._sd.y))) * 180 / Math.PI));
+      FIRMAMENT_AE.max = AE_MAX0 * k; FIRMAMENT_AE.nightMax = AE_NIGHTMAX0 * k;
+    }
+    return this.sky.exposureFactor(dt);
   }
 
   /** Per frame (Firmament): everything our materials read from the sky. */
@@ -693,6 +705,8 @@ export class Lighting {
       this.sun.target.updateMatrixWorld();
       return;
     }
+    // (claude/bikelight, viewer/shadowFit.js) a page with a BOUNDED place (the bike lab) fits the box to it instead
+    if (this.shadowFit) { this.updateFitted(); return; }
     // the fade radius follows the view smoothly; the box is the smallest fixed size that holds it
     const F = shadowFade, L = F.levels;
     this.fadeHalf = this.fadeHalf == null || this.snapNext ? half : damp(this.fadeHalf, half, F.tau, dt);
@@ -757,6 +771,39 @@ export class Lighting {
     else this.sun.position.copy(f).addScaledVector(z, 900);
     // (SUN_STEP) that is the SHADOW camera's place (stepShadowCamera); the light itself shines from the live sun
     if (SUN_STEP) { (this.shadowPos ??= new THREE.Vector3()).copy(this.sun.position); this.sun.position.copy(f).addScaledVector(this.sunDir, 900); }
+    this.sun.target.position.copy(f);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  /** (claude/bikelight, rule shadow-fit-bounded) THE BOX FITTED TO A BOUNDED PLACE: `this.shadowFit` = the receivers'
+   *  box { x0, x1, z0, z1, y0, y1 } (viewer/shadowFit.js). The box depends on the (stepped) sun only: it never follows
+   *  the camera, so it never shifts or resizes while the sun stands still (no shimmer, the static cache kept). The
+   *  shadows fade to lit over the box's last 1.5 % (FadedShadowNode). `this.fit` = the fit (texels, bias, depth). */
+  updateFitted() {
+    const sh = this.sun.shadow, sc = sh.camera, N = sh.mapSize.x;
+    const z = this._lz ??= new THREE.Vector3();
+    z.copy(this.sunDir).normalize();
+    if (z.y < 0.02) z.y = 0.02;                       // (a set sun: the last few degrees held, the key light is off anyway)
+    if (SUN_STEP) {
+      const S = this.sunStepper ??= new SunStepper();
+      if (S.update(z, this.fit?.texelX ?? 0.03)) shadowSun.id = S.id;
+      z.set(S.dir.x, Math.max(0.02, S.dir.y), S.dir.z).normalize();
+    }
+    const fit = this.fit = fitShadowBox(z, this.shadowFit, N, this.fit ?? {});
+    if (sc.right !== fit.hx || sc.top !== fit.hy || sc.far !== fit.far || sc.near !== fit.near) {
+      Object.assign(sc, { left: -fit.hx, right: fit.hx, top: fit.hy, bottom: -fit.hy, near: fit.near, far: fit.far });
+      sc.updateProjectionMatrix();
+    }
+    shadowFade.uRadius.value = 0.985; shadowFade.uBand.value = 0.015;
+    const b = fit.bias = fitBias(fit);
+    sh.bias = -b.depth / (fit.far - fit.near);       // (r187 adds it to the NDC depth: metres / the depth range)
+    sh.normalBias = b.normal;
+    sh.radius = 1;
+    const f = this._lf ??= new THREE.Vector3();
+    f.set(fit.cx, fit.cy, fit.cz);
+    (this.shadowPos ??= new THREE.Vector3()).copy(f).addScaledVector(z, fit.dist);
+    this.sun.position.copy(f).addScaledVector(this.sunDir, fit.dist);   // (the light itself: the live sun)
+    if (!SUN_STEP) this.sun.position.copy(this.shadowPos);
     this.sun.target.position.copy(f);
     this.sun.target.updateMatrixWorld();
   }

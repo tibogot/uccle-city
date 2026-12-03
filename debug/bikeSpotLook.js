@@ -24,6 +24,21 @@ import { lodEye } from "../viewer/lodFade.js";
 import { wind } from "../viewer/foliage/wind.js";
 import { SPOT, terrainH, spotPaint, solidAt, spotHeight, GRAFFITI, graffitiLayout, pieceWidth, labHouseAt } from "../viewer/bike/bikeSpot.js";
 import { buildSpotMeshes } from "../viewer/bike/bikeSpotMeshes.js";
+// (claude/bikelight, rules shadow-fit-bounded / lab-time-of-day) the shadow fitted to the lab + its soft filter, the
+// time of day on the city's own sun, the lab's lamps on the city's fixed lamp-light pool
+import { pcssFilter, syncPCSS, PCSS, PCSS_STATE } from "../viewer/shadowPCSS.js";
+import { labTimeFromUrl, applyLabTime } from "../viewer/bike/bikeTime.js";
+import { SEASON } from "../viewer/seasons/seasonMode.js";
+import { SPOT_LAMPS, labShadowArea } from "../viewer/bike/bikeSpot.js";
+import { addLampHeads, lampHead, lampLightPool } from "../viewer/lamps.js";
+import { loadLampModel } from "../viewer/lampModel.js";
+import { addLamps, addLampLight } from "../viewer/lampLight.js";
+const QL = new URLSearchParams(location.search);
+/** ?bikeshadow=old: the city's camera-following box (90 m half at the lab: 4.39 cm texels, 32 cm on the ground along a
+ *  7.8 deg sun) and three's 5-tap PCF; ?biketime=old: the two presets on the city's date, no lamps */
+export const LAB_LIGHT = { shadow: QL.get("bikeshadow") !== "old", time: QL.get("biketime") !== "old" };
+/** the receivers the lab's sun shadow is fitted to (viewer/bike/bikeSpot.js labShadowArea) */
+export const LAB_SHADOW_AREA = labShadowArea();
 
 const P = positionWorld;
 const n3 = (k, o = 0) => mx_noise_float(P.mul(k).add(o)).mul(0.5).add(0.5);          // 0..1
@@ -296,10 +311,16 @@ const terrainLo = float(0);
 export async function buildSpotLook({ renderer, scene, camera, quality = "high", time = "golden" }) {
   const t0 = performance.now();
   camera.far = Math.max(camera.far, 6000); camera.updateProjectionMatrix();
-  const lighting = new Lighting(scene, renderer, time);
+  const T0 = LAB_LIGHT.time ? labTimeFromUrl(QL, SEASON.day) : null;
+  const lighting = new Lighting(scene, renderer, T0 ? T0.base : time);
+  if (LAB_LIGHT.shadow) { lighting.shadowFit = LAB_SHADOW_AREA; lighting.sun.shadow.filterNode = pcssFilter; }   // (before any material compiles)
+  // the lamps' light: the city's pool of 6 point lights, in the scene from now to the end (0 by day): the light count
+  // never changes, whatever the time of day
+  const lampLights = LAB_LIGHT.time ? lampLightPool(scene) : null;
+  if (T0) { lighting.urlHour = null; applyLabTime(lighting, null, T0); }
   await lighting.attach(camera);
   const pipe = createPipeline(renderer, scene, camera);
-  pipe.setExposureScale(lighting.exposureScale); pipe.look(time);
+  pipe.setExposureScale(lighting.exposureScale); pipe.look(T0 ? T0.base : time);
   const hazeHook = (rt, d, size) => lighting.hazeHook(rt, d, size);
 
   const need = ["asphalt", "paving_concrete", "brick_red_brussels", "render_white", "roof_tiles_red", "slate"];
@@ -337,6 +358,12 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
     advert: (() => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3 }); m.colorNode = color(0xdfe6ea); m.emissiveNode = mix(color(0x2c5f8f), color(0xf2c12e), smoothstep(0.4, 0.6, fract(P.y.mul(0.45).add(P.z.mul(0.2))))).mul(0.35); return m; })(),
   };
   const gm = groundMat(G);
+  // (claude/bikelight) the lamps' pools on the ground: the city's lamp light map (viewer/lampLight.js: painted once,
+  // one texture read, x night): the ground, the ramps and the concrete take it as the city's ground does
+  if (SPOT_LAMPS.length) {
+    addLamps("bike-spot", SPOT_LAMPS.map((l) => lampHead(l.x, 0, l.z, l.yaw)));
+    for (const m of [gm, mats.wood, mats.concrete, mats.paving]) addLampLight(m);
+  }
   const fine = new THREE.Mesh(M.ground.fine.geo, gm), far = new THREE.Mesh(M.ground.far.geo, gm);
   fine.receiveShadow = far.receiveShadow = true; fine.castShadow = true; fine.name = "spot-ground"; far.name = "spot-far";
   scene.add(fine, far);
@@ -347,6 +374,28 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
     scene.add(mesh); meshes.push(mesh);
   }
 
+  // ---- the lab's street lamps (the city's Brussels lamp model: iron + glass, one instanced draw each)
+  let lamps = null;
+  if (SPOT_LAMPS.length) {
+    const LM = await loadLampModel();
+    if (LM) {
+      const lod = LM.lods[0], iron = new THREE.InstancedMesh(lod.iron, LM.iron, SPOT_LAMPS.length), glass = new THREE.InstancedMesh(lod.glass, LM.glass, SPOT_LAMPS.length);
+      const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one3 = new THREE.Vector3(1, 1, 1), heads = [];
+      SPOT_LAMPS.forEach((l, i) => {
+        const y = terrainH(l.x, l.z) - 0.05;                       // (5 cm into the ground: joins rule)
+        M4.compose(new THREE.Vector3(l.x, y, l.z), q.setFromAxisAngle(up, l.yaw), one3);
+        iron.setMatrixAt(i, M4); glass.setMatrixAt(i, M4);
+        heads.push(lampHead(l.x, y, l.z, l.yaw));
+      });
+      iron.castShadow = iron.receiveShadow = true; glass.castShadow = false;
+      iron.name = "spot-lamps"; glass.name = "spot-lamps-glass";
+      iron.computeBoundingSphere(); glass.computeBoundingSphere();
+      scene.add(iron, glass);
+      addLampHeads("bike-spot", heads);
+      lamps = { iron, glass, heads };
+    }
+  }
+
   // ---- grass blades on the grass (1 m raster over the fine area: R density, G length, B dry, A flowers)
   let grass = null;
   try {
@@ -354,7 +403,7 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
       grass = new Grass(renderer, { preset: quality, lights: [lighting.sun, lighting.hemi].filter(Boolean) });
       grass.groundAt = (x, z) => terrainH(x, z);
       const F = SPOT.fine, GW = F.x1 - F.x0, GH = F.z1 - F.z0, data = new Uint8Array(GW * GH * 4), w = [0, 0, 0, 0];
-      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; return !labHouseAt(x, z, 0.5); };
+      const clear = (x, z) => { for (const [dx, dz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (solidAt(x + dx, z + dz)) return false; if (SPOT_LAMPS.some((l) => Math.abs(l.x - x) < 0.8 && Math.abs(l.z - z) < 0.8)) return false; return !labHouseAt(x, z, 0.5); };
       for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
         const x = F.x0 + i + 0.5, z = F.z0 + j + 0.5;
         spotPaint(x, z, w);
@@ -380,10 +429,14 @@ export async function buildSpotLook({ renderer, scene, camera, quality = "high",
 
   console.log(`[bike spot look] ${(performance.now() - t0).toFixed(0)} ms: ground ${M.ground.fine.count} + ${M.ground.far.count} verts, ${M.parts.length} merged parts, ${M.houses.length} houses, ${M.trees.length} trees, grass ${!!grass}`);
   return {
-    lighting, pipe, ground: fine, far, meshes, grass, trees, M,
+    lighting, pipe, ground: fine, far, meshes, grass, trees, M, lamps, time: T0, PCSS, PCSS_STATE,
     setTime(id) { lighting.apply(id); pipe.look(id); },
+    /** (claude/bikelight) a lab time { base, hour, day } (viewer/bike/bikeTime.js): uniforms + sky only, no light added */
+    setLabTime(t) { applyLabTime(lighting, pipe, t); this.time = t; },
     update(dt, focus, s) {
       lighting.update(camera.position.y, terrainH(camera.position.x, camera.position.z), focus, 60, dt);
+      if (LAB_LIGHT.shadow) syncPCSS(lighting.fit);
+      lampLights?.(camera.position);
       lodEye.value.copy(camera.position);
       trees?.update?.(camera.position);
       if (grass) {

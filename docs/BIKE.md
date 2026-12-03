@@ -825,3 +825,59 @@ Owner: "puddles in the bike lab since there will be puddles in the city... of co
 - **Season**: the lab has no ?day= season; the city never freezes puddles (weatherState: below 0 C they only stop
   filling), so nothing to match. Known: the plaza dip, seen from above (> ~40 deg), reads as a dark patch - the city's
   look (dark albedo x metalness); left as the city has it.
+
+### Round 10: the lab's light - a fitted shadow, the time of day (2026-12-03, claude/bikelight, rules shadow-fit-bounded / lab-time-of-day, gate row `bikelight`)
+Owner 2026-12-03 (lab shots + GTA bike-park mood shots): "in the bike lab the shadows look bad ... i want that bike lab to
+really look awesome ... a time of the day or something because i feel now its a bit dark ... a good scene to check how the
+light of sun and environment looks in a smaller place than the whole city". Job 1 of the lab's look round (materials and
+terrain are later jobs).
+- **Root cause, the shadows**: the lab inherited the CITY's sun shadow: lighting.update(.., half 60) -> the 90 m level of
+  shadowFade.levels, a 4096 px box following the bike: **4.39 cm texels across the sun**. The lab ran on the city's real
+  date (December): golden = a **7.8 deg** sun, so a texel lay 4.39 / sin 7.8 = **32 cm on the ground along the sun** (49 cm
+  at the lowest sun used). The tree's shadow on the funbox was that: a few stretched texels under a 5-tap PCF. And the
+  bias was the city's -0.0002 of a ~1190 m depth range = **24 cm** along the light (+ 5 cm normal): a lit gap at every
+  ramp / ledge foot.
+- **The fit** (viewer/shadowFit.js, lighting.js `updateFitted` when a page sets `lighting.shadowFit`; bikeSpot.js
+  `labShadowArea`: x -52..54, z -48..57, the houses' 13 m): the box is the receivers' box seen from the sun (8 corners on
+  the light's axes), so a low sun gets a short box along the sun. **<= 3.7 cm across, <= 7.9 cm on the ground at every sun
+  >= 5 deg** of a summer and a winter day; winter golden 3.6 x 0.9 cm (6.5 cm on the ground); summer late afternoon
+  2.8 x 1.8 cm. Bias 1-5 cm + 0.5 texel normal (winter golden 5 + 1.8 cm). The box is the stepped sun's alone: over 60
+  frames of a slow pan the shadow camera's matrices stayed bit-identical (the old box changed every frame); only the
+  cache's 30-frame refresh redraws. Outside the area (the far ground, the tree ring beyond the houses) no sun shadow
+  (faded over the box's last 1.5 %).
+- **The filter** (viewer/shadowPCSS.js, `shadow.filterNode`): PCSS - receiver-plane depth bias (each tap on the
+  receiver's own plane: no acne on the quarter pipe / kickers with a 1-5 cm bias), an 8-tap blocker search, the penumbra
+  = blocker distance x the sun's 0.53 deg (x "soft"), 1.25 texels .. 0.25 m, 12 PCF taps; the rotation noise locked to
+  the MAP (no TAA in the lab: a screen-locked pattern swam over the shadows as the camera moved). Sharp at the funbox's
+  foot, soft under a crown. Panel "Shadows (fitted to the lab)": soft, widest penumbra, sharpest, the live texel numbers.
+- **Contact shading**: the city's GTAO (post.js, radius 0.9, weight 0.6) already runs in the lab; with the bias down to
+  a few cm the shadows now meet the ramp and ledge feet (the 24 cm gap was what read as "floating"). No new pass.
+- **Time of day** (viewer/bike/bikeTime.js, panel "Time of day"): morning 8.5 h, noon 13 h, late afternoon 16.3 h
+  (default), golden, overcast, dusk (lamps) - each the city's Lighting preset (clouds, post look, fog) at a solar hour on
+  a day, through Lighting's own sun (sunDirection, Brussels); an hour slider (4-23), a day slider + "summer day (200)" /
+  "city today"; the sun's elevation shown. URL as the city: ?time= (the lab's names or the city's), ?hour=, ?day=,
+  ?season=. **A summer day by default** (the city's date decides ITS season; in December the lab's golden was 7.8 deg and
+  its midday 16.5 deg: the "a bit dark" was mostly that - a LAB SETUP issue).
+- **Lamps**: 6 Brussels lamps (the city's Blender lamp, one instanced draw for the iron + one for the glass, post
+  colliders) round the plaza and the dirt line, lit by the city's FIXED lamp-light pool (lamps.js lampLightPool: 6 point
+  lights in the scene from boot, 0 by day; addLampHeads registers the lab's heads) and the city's lamp light map on the
+  ground / ramps / concrete (lampLight.js). Changing the time never adds or removes a light.
+- **The twilight gap - SHARED, the city gets it too** (viewer/twilightEV.js, lighting.js adapt, ?bikesky=old): Firmament's
+  eye adaptation caps at x6 by day / x2 at night; between them the cap binds. Measured on the hour slider (day 200): the
+  exposed frame's mean went 0.14 (+3.4 deg) -> 0.015 (-2.2 deg), darker than full night (0.027 at -6.5 deg): a black
+  screen after sunset, in the lab and on any city clock between golden and twilight. The cap is lifted by up to 1.4 EV
+  between +1 and -4.6 deg: the frame's mean 0.037-0.08 there. 0 at every city / tour preset's sun (checked for 3 days).
+- Switches: ?bikeshadow=old (the city's box + three's PCF), ?biketime=old (golden / midday on the city's date, no
+  lamps), ?bikesky=old (no twilight lift, lab and city).
+- GPU cost (lab, funbox view, Dec golden, `?gputime=1`, 8 s each, loads alternated A B C C A; preflight RED from the
+  other job's CPU load, gpuWatch HOT 67/75 C, 26 % capped: read as indicative): old shadow + old time 3.93 / 3.93 ms
+  median (111 draws, 2 lights), old shadow + new time 3.87 ms (113 draws, 8 lights), new 4.00 / 3.93 ms (114 draws,
+  8 lights). The PCSS (8 + 12 taps) and the 6 pooled lamps cost within the noise (< 0.1 ms); +3 draws (the lamps).
+- Shots: uccle-jobs/bikelight-shots (funbox + tree old vs new, Dec golden; the time-of-day sheet; the pan strip).
+- Left: the "dusk" preset is the city's twilight (-4.7 deg, the night look): dark with the lamps; the blue hour lives on
+  the hour slider (~20.0-20.5 h on day 200). Materials (asphalt reads near-black at low sun) and the terrain's grass
+  edge are for the materials / terrain jobs.
+- City tour (the shared lighting.js / lamps.js edits): run bikelight_1203 against foundation_c4a27dd4_pinned (weekday
+  pinned): 15 / 22 views ok, the 7 flagged (stjob-shops, brugmann-maisons, churchill-blocks, orange-villas,
+  waterloo-fortjaco, stjob-station, night-vanderkindere) differ ONLY in pedestrians (positions vary between boots even
+  with ?weekday=1&pedhour=17): not this branch. No lighting / shadow change anywhere in the city.
