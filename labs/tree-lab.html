@@ -35,10 +35,15 @@
 </script>
 </head>
 <body>
-<div id="title"><b>Tree Lab</b> — the city's tree chain (LODs, morph, impostors, fades, shadows) and new species · <a href="./">all labs</a> · <a href="../viewer/index.html?view=stjob">trees in the city</a></div>
-<div id="walkbar"></div>
-<canvas id="mask" width="512" height="512"></canvas>
-<div id="info">loading…</div>
-<script type="module" src="./tree-lab.js"></script>
+<script type="module">
+  // (claude/treeround 2026-12-03) the CATALOGUE by default (labs/tree-catalog.js: the city's trees through the city's
+  // code: the pool, the crowns by species and season, the bare winter twigs, the shrubs, LOD + impostor hand-over, perf);
+  // ?old=1 = the lab of 2026-11-12 (the plane / beech / copper beech / horse chestnut studies, the LOD walk, pop meter)
+  const tq = new URLSearchParams(location.search);
+  if (tq.get("old") === "1") {
+    document.body.insertAdjacentHTML("beforeend", "<div id=\"title\"><b>Tree Lab (species studies, 2026-11)</b> · <a href=\"?\">the catalogue</a> — the city's tree chain (LODs, morph, impostors, fades, shadows) and new species · <a href=\"./\">all labs</a> · <a href=\"../viewer/index.html?view=stjob\">trees in the city</a></div>\n<div id=\"walkbar\"></div>\n<canvas id=\"mask\" width=\"512\" height=\"512\"></canvas>\n<div id=\"info\">loading…</div>");
+    import("./tree-lab.js");
+  } else import("./tree-catalog.js");
+</script>
 </body>
 </html>
