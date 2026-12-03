@@ -99,7 +99,7 @@ body.game-on .gplay, body.loading .gplay, .gmenu.on ~ .gplay { display: none; }
 .gmenu .gm-keys { columns: 2 300px; column-gap: 24px; } .gmenu .gm-keys section { break-inside: avoid; margin-bottom: 6px; }
 .gmenu .gm-keys h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--g-acc); margin: 10px 0 4px; }
 .gmenu .gm-keys table { border-collapse: collapse; width: 100%; } .gmenu .gm-keys td { padding: 3px 0; vertical-align: top; font-size: 13px; }
-.gmenu .gm-keys td:first-child { white-space: nowrap; padding-right: 10px; width: 1%; } .gmenu .gm-or { color: var(--g-muted); font-size: 11px; }
+.gmenu .gm-keys td:first-child { padding-right: 10px; width: 48%; } .gmenu .gm-keys td:first-child kbd { white-space: nowrap; } .gmenu .gm-or { color: var(--g-muted); font-size: 11px; }
 .gmenu .gm-keys kbd { display: inline-block; min-width: 18px; text-align: center; font: 600 11.5px ui-monospace, Consolas, monospace; border: 1px solid var(--g-line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; margin: 0 1px; }
 @media (max-width: 640px) { .ghud .g-radio { top: auto; bottom: 96px; } .ghud .g-timer { font-size: 22px; } .ghud .g-keys { display: none; } }
 `;
