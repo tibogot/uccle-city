@@ -39,6 +39,12 @@ MESH, OUT = arg("--mesh"), arg("--out")
 BIND, SPAN = int(arg("--bind", "48")), float(arg("--span", "1.05"))
 GLIDE_F = int(arg("--glide", "256"))
 JUV = "--no-juvenile" not in argv
+# THE PEREGRINE LOOK (claude/falconB2, rule falcon-look): "old" = the v2 as the owner approved it on 2026-11-27 (models/bird/v2/);
+# "peregrine" (the default) = the same mesh, rig and UVs with a peregrine's plumage (black hood + malar, white cheeks,
+# dark slate upperparts, blackish primaries) and its flight shape (the hand's primaries closed to a point, the tail
+# closed to a wedge in the Glide and the Flap): models/bird/v2p/
+LOOK = arg("--look", "peregrine")
+assert LOOK in ("old", "peregrine"), "--look old|peregrine"
 assert MESH and OUT, "usage: -- --mesh <glb> --out <raw.glb>"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -149,6 +155,22 @@ NV = len(me.vertices)
 CO = np.array([tuple(v.co) for v in me.vertices])
 GN = [g.name for g in tgt.vertex_groups]
 print(f"[v2b] mesh: {NV} vertices, {sum(len(p.vertices) - 2 for p in me.polygons)} triangles, materials {[m.name for m in me.materials]}, box {tuple(round(x, 3) for x in CO.min(0))} .. {tuple(round(x, 3) for x in CO.max(0))}")
+# THE TAIL (LOOK peregrine, rule falcon-look): the download's tail reaches 6.3 cm past the folded wing tips (perched:
+# 23.7 cm from the hips against the primaries' 17.4): a long-tailed bird's outline, the thin spike behind the perched and
+# the stooping bird. A peregrine's folded wings reach (almost) to its tail's tip. The tail shortened along its own line
+# beyond the undertail coverts (a continuous squeeze of the free part, every tail-skinned vertex by its weight: nothing
+# opens between the coverts and the feathers), the tip TAIL_CUT nearer
+TAIL_CUT = 0.040                                    # m (the folded tips ~2.3 cm short of the tail's end: a peregrine's)
+if LOOK == "peregrine":
+    gi_ = {i for i, n in enumerate(GN) if n.startswith(("tail", "b_l_TF", "b_r_TF", "b_Tail"))}
+    tw_ = np.array([min(1.0, 2.0 * sum(g.weight for g in v.groups if g.group in gi_)) for v in me.vertices])
+    b_ = np.array(REST["tail_1"].translation); sel_ = tw_ > 0.5
+    far_ = CO[sel_][np.argmax(np.linalg.norm(CO[sel_] - b_, axis=1))]; ax_ = (far_ - b_) / np.linalg.norm(far_ - b_)
+    L_ = float((far_ - b_) @ ax_); s0_ = 0.30 * L_; k_ = 1.0 - TAIL_CUT / (L_ - s0_)
+    sv_ = (CO - b_) @ ax_
+    CO = CO - np.outer(np.maximum(0.0, sv_ - s0_) * (1.0 - k_) * tw_, ax_)
+    me.vertices.foreach_set("co", CO.reshape(-1)); me.update()
+    print(f"[v2b] look: the tail {L_ * 100:.1f} cm from its base, its free part (past {s0_ * 100:.1f} cm) x{k_:.3f}: the tip {TAIL_CUT * 100:.1f} cm nearer")
 
 # ------------------------------------------------------------------------------------------------ 6. its clips, baked
 ORDER = sorted(RIG.bones, key=lambda b: len(b.parent_recursive))
@@ -462,7 +484,35 @@ def off_floor(name):
 off_floor("Perch")      # (not TakeOff / Land: their own wing beats reach under the feet' level, in the air)
 set_action(arm, actions["Perch"]); scene.frame_set(0); upd()
 IDLE = {pb.name: Matrix.LocRotScale(pb.location, pb.rotation_quaternion, None) for pb in PB}; set_action(arm, None)
-key_clip("Glide", [p_glide, p_glide], [0, 12])
+# THE FLIGHT SHAPE (LOOK peregrine, rule falcon-look): the download's glide frame spreads the primaries into separate
+# "fingers" and fans the tail wide: a pigeon's / a buteo's outline from the chase camera. A peregrine glides on a
+# pointed hand (the primaries together) with the tail closed to a narrow wedge. Each flight-feather bone turned about
+# the wing's normal toward the leading edge (deg, the left wing; mirrored), the tail's own fan bones closed
+HAND_CLOSE = dict(zip(("wing_feather_4_1", "wing_feather_3_1", "wing_feather_2_1", "wing_feather_1_1"), (-float(x) for x in arg("--hand", "8,11,9,7").split(","))))
+TAIL_CLOSE = float(arg("--tailclose", "13"))                                      # deg at the outer pair (fan_tail's split: 0.55 at the inner)
+TAIL_LIFT = 18                                       # deg: the download's glide hangs its tail ~45 deg below the body line
+LOOK_BONES = [f"{n}_{S}" for n in HAND_CLOSE for S in "LR"] + [b.name for b in RIG.bones if b.name.startswith("tail_fan_")] + ["tail_1"]
+def close_hand():
+    for n, deg in HAND_CLOSE.items():
+        for S, sg in (("L", 1), ("R", -1)):
+            turn(f"{n}_{S}", (0, 0, 1), math.radians(sg * deg))     # (the glide's wing lies near level: its normal is up)
+    fan_tail(-TAIL_CLOSE); turn("tail_1", (1, 0, 0), math.radians(TAIL_LIFT))
+def p_glide_look():
+    p_glide()
+    if LOOK == "peregrine": close_hand()
+key_clip("Glide", [p_glide_look, p_glide_look], [0, 12])
+if LOOK == "peregrine":
+    # the same closing on every frame of the Flap, as a LOCAL turn of each bone (the Glide's: old^-1 new), so the beat
+    # keeps its own motion and its loop stays exact
+    p_glide(); upd(); q0 = {n: PB[n].rotation_quaternion.copy() for n in LOOK_BONES}
+    p_glide_look(); upd(); dq = {n: q0[n].inverted() @ PB[n].rotation_quaternion for n in LOOK_BONES}
+    fl = actions["Flap"]; set_action(arm, fl); f0, f1 = int(fl.frame_range[0]), int(fl.frame_range[1])
+    for f in range(f0, f1 + 1):
+        scene.frame_set(f); upd(); qf = {n: PB[n].rotation_quaternion.copy() for n in LOOK_BONES}
+        for n in LOOK_BONES:
+            PB[n].rotation_quaternion = qf[n] @ dq[n]; PB[n].keyframe_insert("rotation_quaternion", frame=f)
+    set_action(arm, None)
+    print(f"[v2b] look: the Glide's and the Flap's hands closed ({HAND_CLOSE}), the tail closed {TAIL_CLOSE} deg and lifted {TAIL_LIFT} deg (Flap f{f0}-{f1})")
 key_clip("Stoop", [p_stoop, p_stoop], [0, 12])
 key_clip("Talons", [p_talons, p_talons], [0, 12])
 key_clip("Flare", [p_flare(1.0), p_flare(0.85), p_flare(1.0)], [0, 6, 12])
@@ -553,16 +603,23 @@ def posed(clip, frame=0):
     set_action(arm, actions[clip]); scene.frame_set(frame); upd()
     ev = tgt.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = ev.to_mesh()
     X = np.empty(len(m.vertices) * 3); m.vertices.foreach_get("co", X); N = np.empty(len(m.vertices) * 3); m.vertices.foreach_get("normal", N); ev.to_mesh_clear()
-    H = {n: Vector(PB[n].head) for n in ("hips", "spine_1", "head")}; set_action(arm, None)
+    H = {n: Vector(PB[n].head) for n in ("hips", "spine_1", "head")}
+    posed.M = {n: np.array(PB[n].matrix) for n in ("head", "mouth_upper", "spine_2")}; set_action(arm, None)
     return X.reshape(-1, 3), N.reshape(-1, 3), H
-def juvenile(TEXDIR):
-    meta = json.load(open(os.path.join(TEXDIR, "textures.json")))
+_ATTRS = {}
+FACE_POSE = {}
+def look_attrs():
+    """the per-vertex attributes the painters read, rasterised per texel by raster(): 0-2 the Glide's position, 3-5 its
+    normal, 6 head, 7 legs, 8 a flight-feather card, 9 tail, 10 wing (not a card), 11 shows when folded, 12-14 the
+    PERCH (frame 1) position in the head bone's own frame (the bind's head is turned), 15 the hand's flight feathers (primaries), 16 the beak, 17 the head and the neck"""
+    if _ATTRS: return _ATTRS
     def wsum(prefixes):
         gi = {i for i, n in enumerate(GN) if n.startswith(prefixes)}
         return np.array([sum(g.weight for g in v.groups if g.group in gi) for v in me.vertices])
     P_, N_, H_ = posed("Glide")
     HEADW = wsum(("head", "mouth", "spine_3", "b_Jaw")); LEGW = wsum(("UpperLeg", "LowerLeg", "AnkleLeg", "Foot", "Toes") + tuple("b_" + s + "_Digit" for s in "lr"))
     TAILW = wsum(("tail", "b_l_TF", "b_r_TF", "b_Tail")); WINGW = wsum(("wing", "b_l_SF1", "b_r_SF1", "b_l_Clav", "b_r_Clav"))
+    PRIMW = wsum(("wing_4", "wing_5", "wing_tip", "wing_feather_3", "wing_feather_4", "b_l_PF", "b_r_PF")); MOUTHW = wsum(("mouth", "b_Jaw")); NECKW = wsum(("head", "mouth", "spine_3", "b_Jaw", "spine_2"))
     fslot = next((i for i, s_ in enumerate(tgt.material_slots) if "Feather" in s_.material.name), -1)
     FEATH = np.zeros(NV)
     for p_ in me.polygons:
@@ -575,14 +632,50 @@ def juvenile(TEXDIR):
         d_ = Xc - h_; o_ = d_ - np.outer(d_ @ u_, u_); o_ /= np.maximum(np.linalg.norm(o_, axis=1, keepdims=True), 1e-9)
         EXPO = np.maximum(EXPO, ((Nc * o_).sum(1) > 0.1).astype(float))
     EXPO *= (N_[:, 2] < 0.3) * (WINGW > 0.5)
-    ATTR = np.concatenate([P_, N_, HEADW[:, None], LEGW[:, None], FEATH[:, None], TAILW[:, None], WINGSW[:, None], EXPO[:, None]], 1); NA = ATTR.shape[1]
+    # (the face is read on the PERCH (frame 1: the head straight over the body), in the head bone's frame there: the bind's
+    # head is turned, so the cheek / neck vertices skinned partly to the neck lay skewed in the head's frame on one side
+    # and the malar painted on one cheek only)
+    Xf, _, _ = posed("Perch", 1); FACE_POSE.update(posed.M)
+    Hinv = np.linalg.inv(FACE_POSE["head"]); COH = Xf @ Hinv[:3, :3].T + Hinv[:3, 3]    # (the perch in the head bone's frame)
+    FACE_POSE["COH"] = COH
+    ATTR = np.concatenate([P_, N_, HEADW[:, None], LEGW[:, None], FEATH[:, None], TAILW[:, None], WINGSW[:, None], EXPO[:, None],
+                           COH, PRIMW[:, None], MOUTHW[:, None], NECKW[:, None]], 1)
     me.calc_loop_triangles()
     uvl = me.uv_layers[0].data; UV = np.empty(len(uvl) * 2); uvl.foreach_get("uv", UV); UV = UV.reshape(-1, 2)
     LT = np.empty(len(me.loop_triangles) * 3, np.int64); me.loop_triangles.foreach_get("loops", LT); LT = LT.reshape(-1, 3)
     MI = np.empty(len(me.loop_triangles), np.int64); me.loop_triangles.foreach_get("material_index", MI)
     LV = np.empty(len(me.loops), np.int64); me.loops.foreach_get("vertex_index", LV)
     zc = float(np.median(P_[(np.abs(P_[:, 0]) < 0.03) & (np.abs(P_[:, 1] - H_["hips"].y) < 0.04), 2])) if ((np.abs(P_[:, 0]) < 0.03) & (np.abs(P_[:, 1] - H_["hips"].y) < 0.04)).any() else H_["hips"].z
-    hz_ = np.array(H_["head"])
+    _ATTRS.update(ATTR=ATTR, NA=ATTR.shape[1], UV=UV, LT=LT, MI=MI, LV=LV, zc=zc, hz=np.array(H_["head"]), P=P_)
+    pose_reset(); set_action(arm, None); upd()
+    return _ATTRS
+def raster(si, w, h):
+    """the attributes of material slot si's triangles at every texel of a w x h map (barycentric), grown 3 texels"""
+    T = look_attrs(); ATTR, NA, UV, LT, MI, LV = T["ATTR"], T["NA"], T["UV"], T["LT"], T["MI"], T["LV"]
+    G = np.zeros((h, w, NA), np.float32); COV = np.zeros((h, w), bool)
+    for tri in LT[MI == si]:
+        uv = UV[tri] * [w, h] - 0.5; at = ATTR[LV[tri]]
+        x0, y0 = np.floor(uv.min(0)).astype(int); x1, y1 = np.ceil(uv.max(0)).astype(int)
+        x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, w - 1), min(y1, h - 1)
+        if x1 < x0 or y1 < y0: continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        (ax_, ay_), (bx_, by_), (cx_, cy_) = uv
+        den = (by_ - cy_) * (ax_ - cx_) + (cx_ - bx_) * (ay_ - cy_)
+        if abs(den) < 1e-12: continue
+        l0 = ((by_ - cy_) * (gx - cx_) + (cx_ - bx_) * (gy - cy_)) / den; l1 = ((cy_ - ay_) * (gx - cx_) + (ax_ - cx_) * (gy - cy_)) / den; l2 = 1 - l0 - l1
+        ins = (l0 >= -0.02) & (l1 >= -0.02) & (l2 >= -0.02)
+        if not ins.any(): continue
+        G[gy[ins], gx[ins]] = l0[ins][:, None] * at[0] + l1[ins][:, None] * at[1] + l2[ins][:, None] * at[2]; COV[gy[ins], gx[ins]] = True
+    for it in range(3):
+        nb = box(G, COV, 1); grow = (~COV) & (box(COV.astype(float), np.ones_like(COV), 1) > 0); G[grow] = nb[grow]; COV = COV | grow
+    return G, COV
+ORIG = {}                                             # image name -> the download's own pixels (h, w, 4), before the look
+def pixels(img):
+    if img.name in ORIG: return ORIG[img.name].copy()
+    w, h = img.size; A = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(A); return A.reshape(h, w, 4)
+def juvenile(TEXDIR):
+    meta = json.load(open(os.path.join(TEXDIR, "textures.json")))
+    T = look_attrs(); zc, hz_ = T["zc"], T["hz"]
     BROWN_D, BROWN, BROWN_M, BUFF, BUFF_L, STREAK = C(0.12, 0.08, 0.055), C(0.24, 0.16, 0.10), C(0.42, 0.30, 0.19), C(0.80, 0.66, 0.46), C(0.90, 0.80, 0.62), C(0.26, 0.17, 0.11)
     def ramp(y):
         y = np.clip(y, 0, 1)
@@ -595,23 +688,8 @@ def juvenile(TEXDIR):
         bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); base = src_image(bsdf.inputs["Base Color"])
         if base is None: continue
         w, h = base.size
-        A = np.empty(w * h * 4, np.float32); base.pixels.foreach_get(A); A = A.reshape(h, w, 4)
-        G = np.zeros((h, w, NA), np.float32); COV = np.zeros((h, w), bool)
-        for tri in LT[MI == si]:
-            uv = UV[tri] * [w, h] - 0.5; at = ATTR[LV[tri]]
-            x0, y0 = np.floor(uv.min(0)).astype(int); x1, y1 = np.ceil(uv.max(0)).astype(int)
-            x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, w - 1), min(y1, h - 1)
-            if x1 < x0 or y1 < y0: continue
-            gx, gy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
-            (ax_, ay_), (bx_, by_), (cx_, cy_) = uv
-            den = (by_ - cy_) * (ax_ - cx_) + (cx_ - bx_) * (ay_ - cy_)
-            if abs(den) < 1e-12: continue
-            l0 = ((by_ - cy_) * (gx - cx_) + (cx_ - bx_) * (gy - cy_)) / den; l1 = ((cy_ - ay_) * (gx - cx_) + (ax_ - cx_) * (gy - cy_)) / den; l2 = 1 - l0 - l1
-            ins = (l0 >= -0.02) & (l1 >= -0.02) & (l2 >= -0.02)
-            if not ins.any(): continue
-            G[gy[ins], gx[ins]] = l0[ins][:, None] * at[0] + l1[ins][:, None] * at[1] + l2[ins][:, None] * at[2]; COV[gy[ins], gx[ins]] = True
-        for it in range(3):
-            nb = box(G, COV, 1); grow = (~COV) & (box(COV.astype(float), np.ones_like(COV), 1) > 0); G[grow] = nb[grow]; COV = COV | grow
+        A = pixels(base)                                # (the download's adult, not the look's: the ramp reads its lightness)
+        G, COV = raster(si, w, h)
         p = G[..., 0:3]; n = G[..., 3:6]; headw, legw, cardw, tailw, wingsw, expo = (G[..., k] for k in range(6, 12))
         rgb = A[..., :3]; Y = rgb @ np.array([0.30, 0.59, 0.11], np.float32); Yb = box(Y, COV, 10); detail = np.clip(Y / np.maximum(Yb, 0.02), 0.4, 1.8)
         upper = ramp(Y * 0.92)
@@ -633,6 +711,12 @@ def juvenile(TEXDIR):
         col = mixc(col, ramp(Y * 0.95), smooth(0.35, 0.7, headw) * (1 - yellow))
         col = mixc(col, C(0.58, 0.64, 0.70) * np.clip(Y / 0.6, 0.6, 1.2)[..., None], yellow * (1 - smooth(0.3, 0.6, legw)))
         col = mixc(col, rgb * C(0.92, 0.95, 0.80) + C(0.04, 0.04, 0.06), yellow * smooth(0.3, 0.6, legw))
+        if LOOK == "peregrine" and not (cardw > 0.5).all():
+            # the juvenile's face (rule falcon-look): the same hood and malar as the adult's, dark brown, a narrower malar
+            # (a young bird's moustache is thinner), the cheeks and throat buff
+            dark, pale = face_masks(G, rgb, malar_w=0.8)
+            col = mixc(col, BROWN_D * 0.85 * np.clip(detail, 0.8, 1.25)[..., None], dark)
+            col = mixc(col, BUFF_L * np.clip(fine, 0.9, 1.1)[..., None], pale)
         OUTI = np.dstack([np.where(COV[..., None], col, rgb), A[..., 3:4]]).astype(np.float32)
         key = "juvenile" if not done else f"juvenile_{len(done)}"
         a_ = (np.clip(OUTI[::-1], 0, 1) * 255 + 0.5).astype(np.uint8); a_.tofile(os.path.join(TEXDIR, key + ".rgba"))
@@ -642,6 +726,110 @@ def juvenile(TEXDIR):
     json.dump(meta, open(os.path.join(TEXDIR, "textures.json"), "w"), indent=1)
     print("[v2b] juvenile plumage: " + ", ".join(f"{k} on {m} ({b} {w}px, {c} texels)" for k, m, b, w, c in done))
 
+# ------------------------------------------------------------------------------------------------ 10. the peregrine look
+# (LOOK peregrine, rule falcon-look, claude/falconB2) What read as a PIGEON, measured on the old renders (falconB2-shots
+# sheet): the upperparts a light, saturated blue-grey (sRGB ~0.55 luminance: a feral pigeon's grey) all over, the head
+# the same grey as the back (no hood), a faint grey moustache, and in flight a widely fanned tail and "fingered"
+# primaries. A peregrine: a BLACK hood (crown, face to below the eye, nape) with a thick black MALAR stripe down from the
+# eye, white cheeks and throat between them, DARK SLATE upperparts (paler blue-grey rump), blackish primaries, a barred
+# tail with a dark band near the tip; finely barred pale underparts with a cleaner, warm-washed upper breast.
+# Painted on the download's own UVs, per texel, from the texel's place on the bird (raster(): the bind position for the
+# face, the Glide's position / normal for upper and under) and its own detail (the feather pattern kept: every colour
+# is scaled by the texel's lightness over its neighbourhood). Base colour only: no lighting, no AO baked in.
+def face_frame():
+    """the face's frame in the head bone's own frame: the eyes' centres (the two clusters of the eye mesh along its main
+    axis), the lateral axis through them, forward toward the beak tip, up away from the neck; the eye's radius"""
+    es = next(i for i, s_ in enumerate(tgt.material_slots) if "Eye" in s_.material.name)
+    vs = sorted({v for p_ in me.polygons if p_.material_index == es for v in p_.vertices})
+    look_attrs(); Hinv = np.linalg.inv(FACE_POSE["head"]); loc = lambda X: X @ Hinv[:3, :3].T + Hinv[:3, 3]
+    E = FACE_POSE["COH"][vs]; m0 = E.mean(0); _, _, Vt = np.linalg.svd(E - m0); ax = Vt[0]
+    side = (E - m0) @ ax > 0; c1, c2 = E[side].mean(0), E[~side].mean(0); mid = (c1 + c2) / 2
+    Lx = (c1 - c2) / np.linalg.norm(c1 - c2)
+    # (forward: toward the beak's BASE, the cere (mouth_upper's joint), not its hooked tip: the gape line, near level)
+    tip = loc(FACE_POSE["mouth_upper"][None, :3, 3])[0]; F = tip - mid; F -= Lx * (F @ Lx); F /= np.linalg.norm(F)
+    U = np.cross(F, Lx); neck = loc(FACE_POSE["spine_2"][None, :3, 3])[0]
+    if (neck - mid) @ U > 0: U = -U
+    r = float(np.mean([np.abs((E[k] - c) @ U).max() for k, c in ((side, c1), (~side, c2))]))
+    half = float(np.linalg.norm(c1 - c2) / 2)
+    print(f"[v2b] look: the eyes {half * 2000:.1f} mm apart, radius {r * 1000:.1f} mm, the beak's base {(tip - mid) @ F * 1000:.1f} mm ahead")
+    return mid, Lx, F, U, r, half
+FACE = None
+def face_masks(G, rgb, malar_w=1.0):
+    """(dark, pale) weights per texel: dark = the hood (crown, face down to just under the eye, the lores to the gape),
+    the malar stripe below the eye, the nape behind the cheek; pale = the cheek patch and the throat. In eye radii from
+    the left eye's centre (A forward, V up, S out from the midline), on the bind (the perched idle: the head level)."""
+    global FACE
+    FACE = FACE or face_frame()
+    mid, Lx, F, U, r, half = FACE
+    d = G[..., 12:15] - mid; headw = G[..., 6]; mouthw = G[..., 16]
+    A = (d @ F) / r; V = (d @ U) / r; S = np.abs(d @ Lx) / r; Se = half / r
+    # (the zone: the head and the upper neck, by distance from the eyes' level, not by the head's weights: the neck's sides
+    # skin to spine_2 and stayed the back's slate under the cheek; the wings and the legs out)
+    wingw = G[..., 10]; legw = G[..., 7]; neckw = G[..., 17]
+    # (and skinned to the head / neck: the bind's head is turned, so the mantle on one side lay "in front of" the nape)
+    zone = smooth(0.25, 0.55, neckw) * smooth(-8.0, -6.5, V) * smooth(10.5, 9.0, np.linalg.norm(d, axis=-1) / r) * (1 - smooth(0.3, 0.6, wingw)) * (1 - smooth(0.3, 0.6, legw))
+    hb = -1.0 - 0.3 * smooth(0.6, 1.6, A)                         # the hood's lower edge: just under the eye, the lores to the gape
+    hood = smooth(hb - 0.3, hb + 0.2, V)
+    an = -2.7 + 0.30 * (V + 1.0)                                  # the nape's front edge (behind the cheek), slanting back as it goes down
+    nape = smooth(an + 0.35, an - 0.25, A)
+    # the malar: a tapering stroke straight down from under the eye, a little back, its end rounded (distance to its
+    # centre line, the half width 1.15 eye radius at the eye to 0.5 at its end)
+    p0, p1 = np.array([0.15, -0.6]), np.array([-0.30, -4.1]); seg = p1 - p0
+    t = np.clip(((A - p0[0]) * seg[0] + (V - p0[1]) * seg[1]) / (seg @ seg), 0, 1)
+    dist = np.hypot(A - (p0[0] + t * seg[0]), V - (p0[1] + t * seg[1])); hw = (1.15 - 0.65 * t) * malar_w
+    malar = smooth(hw + 0.2, hw - 0.15, dist) * smooth(0.40 * Se, 0.65 * Se, S)
+    yellow = smooth(0.25, 0.45, rgb[..., 0] - rgb[..., 2]) * smooth(0.35, 0.55, rgb[..., 1]) * smooth(0.10, 0.25, rgb[..., 0] - rgb[..., 1] * 0.8 + 0.1)
+    beak = smooth(1.9, 2.3, A) * smooth(0.9, 0.4, V)              # (the beak and the cere ahead of the eye: as they are)
+    keep = np.maximum(np.maximum(smooth(0.35, 0.65, mouthw), beak), yellow)   # the beak, the cere, the eye ring: as they are
+    dark = zone * np.maximum(np.maximum(hood, nape), malar) * (1 - keep)
+    pale = zone * (1 - np.maximum(np.maximum(hood, nape), malar)) * (1 - keep) * smooth(-0.4, -0.9, V)
+    if "--look-debug" in argv: face_masks.dbg = (zone * hood, zone * malar, zone * nape, pale, V, A)
+    return dark, pale
+SLATE_T = C(0.86, 0.95, 1.10) / 0.94                                # a cool slate tint at luminance 1
+def peregrine_paint():
+    T = look_attrs(); hz_ = T["hz"]
+    for si, slot in enumerate(tgt.material_slots):
+        mat = slot.material
+        if "Eye" in mat.name: continue
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); base = src_image(bsdf.inputs["Base Color"])
+        if base is None or base.name in ORIG: continue
+        w, h = base.size; A = pixels(base); ORIG[base.name] = A.copy()
+        G, COV = raster(si, w, h)
+        p = G[..., 0:3]; n = G[..., 3:6]; headw, legw, cardw, tailw, wingsw, expo = (G[..., k] for k in range(6, 12)); primw = G[..., 15]
+        rgb = A[..., :3]; Y = rgb @ np.array([0.30, 0.59, 0.11], np.float32); Yb = box(Y, COV, 10); detail = np.clip(Y / np.maximum(Yb, 0.02), 0.4, 1.8)
+        fine = np.clip(box(detail, COV, 1) / np.maximum(box(detail, COV, 6), 0.05), 0.8, 1.2)
+        slate = lambda k: mixc(rgb * k[..., None], (Y * k)[..., None] * SLATE_T, 0.7)
+        # the upperparts: dark slate on the mantle / scapulars / coverts, paler toward the rump (the Glide: nose -Y)
+        rump = smooth(-0.02, 0.07, p[..., 1])
+        k_up = 0.60 + 0.07 * rump                  # (a paler rump than the mantle, but only a little: a pale rump from the chase camera read as a pigeon's white one)
+        underm = np.maximum(smooth(0.10, -0.30, n[..., 2]), smooth(-0.45, -0.80, n[..., 1]) * (1 - smooth(0.5, 0.8, headw)) * (1 - smooth(0.3, 0.6, wingsw)))
+        underm = underm * (1 - cardw) * (1 - smooth(0.5, 0.8, tailw)) * (1 - smooth(0.2, 0.6, expo))
+        col = mixc(rgb, slate(k_up), (1 - underm) * (1 - cardw) * (1 - smooth(0.3, 0.6, legw)))
+        # the flight feathers: primaries blackish slate, secondaries dark slate, the tail slate with a dark band near its tip
+        tt = np.clip((p[..., 1] - 0.05) / 0.17, 0, 1)                # (along the tail in the Glide: 0 its base, 1 its tip)
+        band = smooth(0.62, 0.72, tt) * smooth(0.90, 0.82, tt) * smooth(0.5, 0.8, tailw)
+        k_card = np.where(primw > 0.5, 0.48, 0.66) * (1 - smooth(0.5, 0.8, tailw)) + (0.62 - 0.26 * band) * smooth(0.5, 0.8, tailw)
+        col = mixc(col, slate(k_card), cardw)
+        # the upper breast: whiter and cleaner (the bars fade toward the throat), a faint warm wash
+        bib = underm * smooth(0.10, 0.06, np.linalg.norm(p - hz_, axis=-1)) * (1 - cardw)
+        col = mixc(col, C(0.95, 0.92, 0.86) * fine[..., None], 0.55 * bib)
+        if not (cardw > 0.5).all():
+            dark, pale = face_masks(G, rgb)
+            col = mixc(col, C(0.070, 0.074, 0.088) * np.clip(detail, 0.8, 1.3)[..., None], dark)
+            col = mixc(col, C(0.95, 0.94, 0.91) * fine[..., None], pale)
+            # the cere, the eye ring and the feet: a cleaner, warmer yellow (the download's is a little green)
+            yellow = smooth(0.25, 0.45, rgb[..., 0] - rgb[..., 2]) * smooth(0.35, 0.55, rgb[..., 1]) * smooth(0.10, 0.25, rgb[..., 0] - rgb[..., 1] * 0.8 + 0.1)
+            col = mixc(col, rgb * C(1.04, 0.97, 0.80), yellow)
+            if "--look-debug" in argv:
+                h_, m_, n_, p_, V_, A_ = face_masks.dbg
+                col = mixc(col, C(1, 0, 0), h_); col = mixc(col, C(0, 1, 0), m_); col = mixc(col, C(0, 0, 1), n_); col = mixc(col, C(1, 1, 0), p_)
+                grid = (np.abs(V_ - np.round(V_)) < 0.06) | (np.abs(A_ - np.round(A_)) < 0.06)
+                col = mixc(col, C(1, 0, 1), grid * smooth(0.15, 0.45, headw))
+        OUTI = np.dstack([np.where(COV[..., None], np.clip(col, 0, 1), rgb), A[..., 3:4]]).astype(np.float32)
+        base.pixels.foreach_set(OUTI.reshape(-1)); base.update()
+        if base.packed_file: base.pack()
+        print(f"[v2b] look: {base.name} ({mat.name}) painted, {int(COV.sum())} texels")
+if LOOK == "peregrine": peregrine_paint()
 export()
 if JUV: juvenile(OUT + ".tex")
 
