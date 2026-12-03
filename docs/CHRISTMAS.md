@@ -18,6 +18,59 @@ December sun, on the snow days white roofs and lawns, clearly visible from 55-85
 `observatory_xmas` / `observatory_snow` (`?tile=H5&day=340` / `&day=356`), `townhall_xmas` / `townhall_snow`
 (`?tile=D3&day=340` / `&day=356`), 259-284 KB AVIF, 277-283 KB JPG. `?coverseason=old` = the boot cover July.
 
+## THREE LEFTOVERS FIXED (claude/xmasfix, 2026-12-03; `?xmasfix=old` = all three as before)
+
+The "Open" items (1), (2) and (4) of the go-live check below.
+
+1. **The bare triangle at the Alsemberg x De Bue junction** (rule vote-whole-surface, gate row `wxroadedge` "seams").
+   Root cause: not a hole, a PAVING VOTE cut by the tile grid. The junction box (UrbIS streetsurface/11433) is cut by the
+   tile seam at z -500; each tile voted its piece by the OSM roads inside that piece only: E3 saw the sett way of the
+   Chaussee d'Alsemberg, E4 the first 8 m of a 25 m `paving_stones` way (r320428249_0) and voted pavers. Pavers are
+   salted (roadPaint saltMask 1), setts hardly (0.15): on a snow day the E4 piece (a triangle: the polygon's part south
+   of the seam) went bare and black in the white sett street; on a dry day it was a patch of concrete pavers in the
+   setts. Fix: the pieces' evidence summed over all tiles (tools/surfaceWhole.mjs, written by
+   tools/build_street_vote.mjs into data/roads/streetVote.json `bySurface`, read by streetNames.js surfaceVote). City-wide
+   479 named carriageway surfaces are cut by the grid; 6 voted apart (B7/B8/C8 25614, E3/E4 11433, G4/G5 19327, H10/I10
+   26804, J4/K4 7863, L6/L7 37831), now each one code. Re-run `node tools/build_street_vote.mjs` after the tiles' surfaces
+   or the road overrides change (the row fails while the table is stale).
+2. **Saw-teeth of the snow on steep roofs** (rule snow-roof-crease, row `snowedge` "ridge", "shed"). Root cause: the
+   overhead shape pass took the FLATTER side of a ridge cell for its plane, so on a roof whose ridge is at an angle to
+   the 12.5 cm grid the bend read as a 15-25 cm drop on every 2nd-3rd ridge cell: those cells became cliffs (a dotted cut
+   along the ridge; the signed distance blurred round each hole: teeth) and their neighbours got a too-low slope
+   (full-depth bumps). Synthetic gable roofs 40-55 deg x 6 ridge angles: 1294 of 98,560 roof cells cut and the depth off
+   the shed rule by up to 0.88 before; 0 cut and 0.009 after. Second, smaller: the layer's DYNAMIC cut (too little snow
+   past the 62 deg shed pitch, the window rim) followed the 0.42 line of a 0 / 1 vertex flag (9-17 cm teeth on the 25 cm
+   triangles); now the depth's own 4 mm iso-line (2.8-5.4 cm wobble, no teeth). Fix: viewer/weather/overheadShape.js
+   `crease()` (the planes from the 1st + 2nd neighbours meet between the neighbours and the cell lies on them: no step
+   on that axis, the slope of the plane it lies on); snowLayer.js `DYN_ISO` (one varying, one compare).
+3. **The chalets' low-poly eave garland** (rule chalet-garland-smooth, row `xmas` "chalet garland"). Root cause: the
+   Blender recipe, 10 straight pieces of |sin| per scallop with a V at each hook, an 8-sided pipe and 40 sprigs to the
+   front only: the rope's underside (the Nordmann material's silvery under-tone) read as a pale flat ribbon from under
+   the awning. Now (christmasKit.py build_chalet): each scallop a catenary every 3 cm, rounded over the hooks (a cubic
+   meeting the catenary's height and slope 5 cm out), a 12-sided lumpy rope shaded as the garland's dark inside, 84
+   sprigs all round incl. below. The chalet alone was rebuilt (`--only chalet`, AO baked, OptiX) and packed dry, then
+   swapped into the packed kit by tools/christmas/replacePiece.mjs (the compressed views copied as they are: the fir and
+   every other piece byte for byte). Chalet LOD0 9,676 -> 15,036 triangles (garland 3,372 -> 8,732), LOD1 6,116 -> 6,340,
+   LOD2 3,848 -> 3,824 (the garland simplified 1.8x harder on the far levels); christmas.glb 5.98 -> 6.11 MB; the old
+   chalet in models/christmas/chalet_v1.glb (533 KB), fetched only with `?xmasfix=old`. Mesh audit 0 blocking.
+
+Checked in the browser (quick boots, `?xmasfix=old` for before; shots in uccle-jobs/xmasfix-shots, `<item>-<day>-<view>-
+before|after.png`, day 340 dry and day 356 snow, `&with=weather`): (1) `tri-*`: on day 356 the E4 piece was a sharp
+bare paver triangle in the white sett street, now the junction is one white sett surface; on day 340 a pale paver patch
+in the setts, now setts throughout. (2) `roof-356-*` (E4 roofs west of the parvis) and `roofsj-356-*` (Saint-Job): the
+teeth along the ridges and hips are gone (crops `roof-356-ridgecrop-*`, `roof-356-hipcrop-*`); a fine feathering of the
+lit hip edge remains, far under the old teeth. The dark dashed line along some hips is NOT the snow (it stays with the
+snow layer hidden: the roof's hip line, listed). (3) `chalet-*`: smooth scallops, sprigs all round, from under the awning
+too. GPU (`?gputime=1`, Place Saint-Job, day 356, RED machine: GPU at a power cap, 76 C, 3 GB free, another agent on
+the GPU): four alternated loads new / old / new / old, street 7.08 / 5.64 / 5.44 / 4.39 ms and chalets 8.98 / 5.51 / 5.31
+/ 4.78 ms p50: a steady drift of the machine, no step between the variants; in one page the chalets' meshes on / off
+alternated 8 rounds: +0.08 ms new, +0.25 ms old (both inside the noise). Tours (peds=0): the city tour 0 of 22 flagged
+vs foundation_4be45587_nopeds; the Christmas tour 4 of 27 flagged vs foundation_4be45587_xmas_nopeds (coghen-blocks,
+orange-villas, defre-villas, stjob-railbridge), every diff in the bare winter tree crowns only (no snow, chalet or
+changed surface in those views: views_xmas runs `snowsched=old`, no weather); the same 4 views re-run with `xmasfix=old`
+flag 3 of 4 vs the baseline the same way, and new vs old differ by 0.03-0.98 % in the crowns alone: run-to-run crown
+noise, not this branch.
+
 ## GO-LIVE CHECK (claude/xmaslive, 2026-11-28, three days before 1 December)
 
 **Date switch: PASS.** The live site has no URL switch; gate row `xmasgolive` (tools/christmas/goLiveCheck.mjs, node)
@@ -61,11 +114,11 @@ the pinned day; the two games without quick). Shots: `C:/Users/tibog/Downloads/u
 - Open (not fixed here, listed): (1) the sett-coded streets (Rue Xavier De Bue, the Chaussee d'Alsemberg at the parvis)
   stay fully white on the snow days (roadPaint saltMask 0.15 for setts, by design) while a junction pad coded paving
   stones (saltMask 1) shows as a sharp bare TRIANGLE of setts in the white road (shot `debue_garlands_d350_day`): the
-  pads' surface code vs its neighbours' salting, a road-paint data class; (2) the steep roofs' snow layer edge still
-  shows the 25 cm triangle teeth near ridges (the dynamic cut, falcon start shot); (3) the falcon game's loading card was
+  pads' surface code vs its neighbours' salting, a road-paint data class: FIXED (claude/xmasfix, a tile-cut surface vote, see "Three leftovers fixed" above); (2) the steep roofs' snow layer edge still
+  shows the 25 cm triangle teeth near ridges (the dynamic cut, falcon start shot): FIXED (claude/xmasfix, the shape pass's ridge crease + the dynamic cut on the depth's iso-line); (3) the falcon game's loading card was
   a July (green) picture of Saint-Job under a snow-day game: FIXED (claude/wintercard, owner 2026-12-03 "switch to a
   winter card": see "Loading cards" below); (4) a chalet's front
-  garland seen from under its own awning (0.5 m) reads as a flat pale low-poly ribbon (walker only).
+  garland seen from under its own awning (0.5 m) reads as a flat pale low-poly ribbon (walker only): FIXED (claude/xmasfix, the chalet rebuilt with a smooth catenary rope).
 
 **Cool-GPU re-measure (rule timing-gpu-state): no COOL run is possible on this laptop.** After ~20 min with no city page
 (gpuWatch: 62 C, 0 % at rest; preflight YELLOW: other city servers listening, none rendering; browser.lock held, the
