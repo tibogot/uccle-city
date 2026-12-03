@@ -8,13 +8,20 @@
 //   winter, the start weather snowy (snowSchedule 15-26 Dec, or ?wx=snow_cover / snowfall) -> stjob_snow (+ snow cover)
 //
 // ?day= / ?xmas= / ?season= / ?wx= / ?snowsched=old / ?weather=old are respected because the resolvers read them.
-// Only the "stjob" still has seasonal versions (the observatory / town hall stills of the rotation and the boot
-// cover stay July: listed in docs/CHRISTMAS.md). ?cardseason=old: the July card always, as before.
+// (claude/seasoncovers, rule cover-matches-season) EVERY still has its seasonal versions: Saint-Job, the observatory and
+// the town hall, for the play loader (a game start, "Go to", a map teleport: this module) and the boot cover
+// (viewer/index.html's inline coverSeason script, the same table before any module runs: gate row gamecard runs it
+// against cardSeason). ?cardseason=old: the play loader's July stills always, as before; ?coverseason=old: the boot
+// cover's.
 import { seasonMode } from "../seasons/seasonMode.js";
 import { snowSchedule } from "../seasons/snowSchedule.js";
 
 /** the stills with seasonal versions: { summer, xmas (winter, dry), snow (winter, snow cover) } */
-export const SEASON_STILLS = { stjob: { summer: "stjob", xmas: "stjob_xmas", snow: "stjob_snow" } };
+export const SEASON_STILLS = {
+  stjob: { summer: "stjob", xmas: "stjob_xmas", snow: "stjob_snow" },
+  observatory: { summer: "observatory", xmas: "observatory_xmas", snow: "observatory_snow" },
+  townhall: { summer: "townhall", xmas: "townhall_xmas", snow: "townhall_snow" },
+};
 const SNOW_WX = ["snow_cover", "snow cover", "snowfall"];
 
 /** "summer" | "xmas" | "snow": the look the city will start with for these URL params at the instant `now` */

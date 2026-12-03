@@ -84,7 +84,10 @@ export async function createTrains({ rail, url = new URL("../../data/transit/snc
   const dayType = { Sat: "saturday", Sun: "sunday" }[now0.dow] || "weekday";
   let ownClock = () => startSecs + ((performance.now() - t0) / 1000) * scale;
   const clockFn = () => (clock ? clock() : ownClock());
-  const trips = doc.trips.filter((t) => t.days.includes(params.get("day") || dayType));
+  // ?day= names a timetable day here (weekday / saturday / sunday); a NUMBER is the season's day of the year (the dev
+  // panel's slider, the tours' pinned day=200): it used to filter out every train (claude/seasoncovers)
+  const dayQ = ["weekday", "saturday", "sunday"].includes(params.get("day")) ? params.get("day") : null;
+  const trips = doc.trips.filter((t) => t.days.includes(dayQ || dayType));
   trips.forEach((t, i) => { t._si = i; });                          // (the city sound tells the trains apart by it: soundFeed)
   let source = { delay: () => 0, cancelled: () => false };
   const L = model.layout.length;
@@ -178,7 +181,7 @@ export async function createTrains({ rail, url = new URL("../../data/transit/snc
   const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, "0")}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
   const info = () => {
     const T = clockFn() % 86400;
-    return `SNCB: ${stats.running} trains running at ${hhmm(T)} (${params.get("day") || dayType} timetable, ${trips.length} trips), ${fleet.stats.units} units drawn (cars LOD0 ${fleet.stats.perLod[0]} · LOD1 ${fleet.stats.perLod[1]} · LOD2 ${fleet.stats.perLod[2]}); in-view pops ${stats.appearInView}/${stats.vanishInView}`;
+    return `SNCB: ${stats.running} trains running at ${hhmm(T)} (${dayQ || dayType} timetable, ${trips.length} trips), ${fleet.stats.units} units drawn (cars LOD0 ${fleet.stats.perLod[0]} · LOD1 ${fleet.stats.perLod[1]} · LOD2 ${fleet.stats.perLod[2]}); in-view pops ${stats.appearInView}/${stats.vanishInView}`;
   };
   /** the running trains: [{ id, line, head, route, d, v, x, z, heading }] (checks; obstacles for traffic later) */
   const positions = () => {

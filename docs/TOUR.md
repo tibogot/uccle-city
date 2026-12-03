@@ -57,6 +57,23 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   every view at Saint-Job / Saint-Pierre / the shopping streets would change on 1 December. The layer has its own run:
   `debug/tour.html?run=<name>&views=/tools/tour/views_xmas.json` (the same views with `?xmas=1`).
 
+- **The date is pinned** (claude/seasoncovers, rule tour-pins-date, gate row `tourpins`): a tour must not depend on the
+  day, the weekday or the clock it runs at (a Sunday baseline vs a Wednesday run flagged stjob-shops, ham-terrace and
+  lycee-front twice in the week of 2026-11-30: the crowds' weekend density). Every views*.json `common` carries:
+
+  | switch | value | what it pins |
+  |---|---|---|
+  | `day` | 200 (views_xmas: 355 + `snowsched=old`) | the day of the year: the sun, the leaves, the crowns, the clothes' month (calendarMonth); the Christmas tour's forced 21 Dec look, dry, whatever the real date (before: the real day once the season began, the leaves of December, snow from 15 Dec) |
+  | `xmas` | 0 (views_xmas: 1) | the Christmas layer |
+  | `weekday` | 1 (a Wednesday) | the crowds (cityPeds) and the traffic mix (trafMix), both through viewer/seasons/cityWeekday.js |
+  | `pedhour` | 17 (night views 23, twilight 18) | the crowds' hour (a quick boot has no tram clock: the crowds read the visitor's clock) |
+  | `time` | golden (per view: midday / night / twilight) | the sun |
+  | `still` | 1 | the clouds, the parked-car pull-outs (below) |
+
+  NOT pinned (off in the tour's quick boots, or not date-driven): the trams' / trains' timetable day and clock (trams
+  off unless `&with=`; `?clock=` exists), the weather (off in quick mode; the snow schedule off under `xmas=0` /
+  `snowsched=old`), the traffic lights' cycle (performance.now), the city sound (muted). The gate row resolves every
+  view URL with the city's own resolvers on 29 instants (the year, the week, the clock) and wants one answer.
 - `?still=1` (viewer/lighting.js): the clouds, cirrus and volumetric fog do not drift (Firmament's wind 0 from the
   first frame). Without it the cloud field and its shadows depend on how long the boot took.
   It also sets the traffic sim's parking rate to 0 (viewer/traffic/trafficSim.js `parkRateFor`, claude/deckrail): no
@@ -142,7 +159,19 @@ Code: claude/tour at 76c4b064 + the tour commits (= claude/foundation with sharp
 | page memory | 0.4-1.1 GB JS heap, falls back after each view |
 | noise between two runs (same code) | pixels 0.01-0.14 %, worst cell 0.2-3.6 % (lycee-front 16.2 %), SSIM 0.9956-0.9992 |
 
-**Baseline**: `.tour/foundation/` and `.tour/foundation-2/` in the claude/tour worktree (C:/Users/tibog/Downloads/uccle-tour);
+**Current baseline (2026-12-03, claude/seasoncovers): `foundation_c4a27dd4_pinned`** in
+C:/Users/tibog/Downloads/uccle-jobs/tour (serve with `--out C:/Users/tibog/Downloads/uccle-jobs/tour`): claude/foundation
+at c4a27dd4 (falconB1, wintercard and the bike lab rounds included, which skipped the tour) with the pinned date
+(`day=200&weekday=1&pedhour=17`, above), 22/22 views ok in 872 s. Taken on a Thursday: foundation's crowds did not
+read `?weekday=` yet, the real day was a weekday too, so it equals the pinned run. Compare a branch with
+`node tools/tour/compare.mjs C:/Users/tibog/Downloads/uccle-jobs/tour/foundation_c4a27dd4_pinned C:/Users/tibog/Downloads/uccle-jobs/tour/<run>` (a baseline taken before the pins followed the date).
+claude/seasoncovers against it (`seasoncovers_1203`, 22/22 ok, 776 s): 6 views flagged (stjob-shops, churchill-blocks,
+orange-villas, defre-villas, waterloo-fortjaco, stjob-station), every changed cell a PEDESTRIAN (other people, other
+places) plus a few leaf-edge speckles: the pins fix the crowd's density, not where each person is at the capture (the
+crowd is seeded, but it steps on the frame time and spawns as tiles land, so the boot's length moves it). Open: a
+deterministic tour crowd (or `peds=0` in the tour) is the next step; until then a flag whose diff is people only is noise.
+
+Older: **Baseline**: `.tour/foundation/` and `.tour/foundation-2/` in the claude/tour worktree (C:/Users/tibog/Downloads/uccle-tour);
 `node tools/tour/compare.mjs foundation foundation-2` flags 0 of 22. To compare a branch against it, run the server with
 `--out C:/Users/tibog/Downloads/uccle-tour/.tour` (or copy the folder): then `node tools/tour/compare.mjs foundation <run>`.
 `claude/holes` (the hollow-building fix) should flag stjob-shops and f3-loggia-blocks against it.

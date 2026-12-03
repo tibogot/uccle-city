@@ -7,7 +7,10 @@
   "dynres": "0",
   "still": "1",
   "xmas": "0",
-  "time": "golden"
+  "time": "golden",
+  "day": "200",
+  "weekday": "1",
+  "pedhour": "17"
  },
  "size": [
   1280,
