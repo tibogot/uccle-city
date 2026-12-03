@@ -2,7 +2,7 @@
 // The browser loads the bundled copy, tileWorker.bundle.js (node tools/build_worker.mjs), because module
 // workers don't see the page's import map and vendor/roads imports three's earcut by bare name.
 // Built tiles are kept in IndexedDB (viewer/tileCache.js): a second visit reads them back instead (?tilecache=0: off).
-import { buildTileData, buildLiteData, transferables } from "./tileData.js";
+import { buildTileData, buildLiteData, transferables, setBuiltTiles } from "./tileData.js";
 import { cached, missWhy } from "./tileCache.js";
 
 // errors outside a build's own try (a rejected promise nobody awaits, a throw in a callback) never reached the page:
@@ -15,7 +15,8 @@ self.addEventListener("error", (e) => self.postMessage({ fatal: String(e.error?.
 let held = 0;
 const epoch = () => performance.timeOrigin + performance.now();
 self.onmessage = async (e) => {
-  const { id, entry, base, lite } = e.data;
+  const { id, entry, base, lite, tiles } = e.data;
+  if (tiles) setBuiltTiles(tiles);   // (rule boot-no-404) the manifest's built tiles: no request for a tile past the grid
   const tt = { in: epoch(), held: held++, hit: true, buildMs: 0, cacheMs: 0 };
   try {
     let tb = 0;

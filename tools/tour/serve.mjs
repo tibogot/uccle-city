@@ -80,6 +80,9 @@ if (BUNDLE) {
   console.log(`[tour] tile worker built from ${ROOT}'s sources: code hash ${BUNDLE.hash}${was === BUNDLE.hash ? " (= its committed bundle)" : ` (its committed bundle is ${was}: STALE, the tour uses the fresh build)`}; rebuilt when they change`);
 }
 
+// (claude/tourpeds, rule boot-no-404) every 404 answered since the tour page was last served: written into the run's
+// run.json (server404) and flagged by compare.mjs; a boot must not ask for a file that does not exist
+const missed = new Set();
 function save(req, res, u) {
   const run = u.searchParams.get("run") ?? "", name = u.searchParams.get("name") ?? "";
   if (!SAFE.test(run) || !SAFE.test(name) || !/\.(png|json)$/.test(name) || run.startsWith(".")) { res.writeHead(400); return res.end("bad name"); }
@@ -88,11 +91,13 @@ function save(req, res, u) {
   req.on("end", () => {
     const dir = path.join(OUT, run);
     fs.mkdirSync(dir, { recursive: true });
-    const buf = Buffer.concat(chunks);
+    let buf = Buffer.concat(chunks);
+    if (name === "run.json") try { buf = Buffer.from(JSON.stringify({ ...JSON.parse(buf.toString("utf8")), server404: [...missed] }, null, 1)); } catch { /* the page's own business */ }
     fs.writeFileSync(path.join(dir, name), buf);
     if (name === "run.json") {
       try {
         const j = JSON.parse(buf.toString("utf8"));
+        if (j.server404?.length) console.log(`[tour] ${run}: ${j.server404.length} request(s) answered 404 (rule boot-no-404): ${j.server404.slice(0, 8).join(", ")}`);
         console.log(`[tour] ${run}: DONE in ${(j.ms / 1000).toFixed(0)} s, ${j.results.filter((r) => r.ok).length}/${j.results.length} ok -> ${dir}`);
         for (const r of j.results) if (!r.ok) console.log(`[tour]   ${r.id}: ${r.fail ?? "not fully built"}`);
       } catch { /* the page's own business */ }
@@ -103,7 +108,12 @@ function save(req, res, u) {
 
 function serveFile(req, res, file) {
   fs.stat(file, (err, st) => {
-    if (err || !st.isFile()) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    if (err || !st.isFile()) {
+      // (claude/tourpeds) a missing file is printed: a boot that asks for one shows it here (rule boot-no-404)
+      console.log(`[tour] 404 ${req.url}`);
+      missed.add(req.url);
+      res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found");
+    }
     const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}-${(st.ino || 0).toString(36)}"`;
     // (the tour page itself: no-store, so Chrome never keeps a finished tour in the back-forward cache: with its
     // views' memory that was 14 GB held after navigating away)
@@ -125,6 +135,7 @@ const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end(); }
   if (p === "/") p = "/debug/tour.html";
+  if (p === "/debug/tour.html") missed.clear();   // (a new tour: its own 404 list)
   if (p === "/sw.js" && !KEEP_SW) {
     res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
     return res.end(req.method === "HEAD" ? undefined : SW_KILL);
@@ -138,7 +149,8 @@ const server = http.createServer((req, res) => {
       res.end(req.method === "HEAD" ? undefined : b.code);
     });
   }
-  const base = OVERLAY.has(p) ? HERE : ROOT;
+  // (every tools/tour/views*.json comes from THIS repo too: a baseline of another checkout runs today's views + pins)
+  const base = OVERLAY.has(p) || /^\/tools\/tour\/views[A-Za-z0-9_-]*\.json$/.test(p) ? HERE : ROOT;
   const file = path.join(base, p);
   if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
   serveFile(req, res, file.endsWith(path.sep) ? path.join(file, "index.html") : file);

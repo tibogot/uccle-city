@@ -614,6 +614,9 @@ let cityTraffic = null;
 // ?peds=0: no people (claude/peds2, viewer/pedestrians/cityPeds.js); each full tile's walk graph is kept here until they
 // start, then added / removed with its tile
 const PEDS = params.get("peds") !== "0";
+// (claude/tourpeds, rule boot-no-404) the manifest's built tile names, sent with every tile request: the builder asks
+// for no neighbour / street-model tile past the grid (viewer/tileData.js setBuiltTiles; before: 4 x 404 at the rim)
+let BUILT_TILES = null;
 const pedTiles = new Map();
 let cityPeds = null;
 let cityNight = null;                         // ?night=1 (viewer/nightLights/cityNight.js): lamps + cars as pool lights
@@ -910,7 +913,7 @@ function tileData(entry, lite = false, viaBoot = false, viaHold = false, why = "
   // stream() dropped, a boot / hold prefetch): this request takes it instead of a second build beside it
   const fl = TILE_ONCE ? inFlight.get(key) : null;
   if (fl && !fl.taken) { if (why !== "prefetch") fl.taken = true; traceMark(`request ${key} joined the running build`); return fl.p; }
-  const local = () => import("./tileData.js").then((m) => (lite ? m.buildLiteData : m.buildTileData)(entry, DATA.href));
+  const local = () => import("./tileData.js").then((m) => { m.setBuiltTiles(BUILT_TILES); return (lite ? m.buildLiteData : m.buildTileData)(entry, DATA.href); });
   if (!workers.length) return local();
   const w = lite && liteWorker ? liteWorker : viaBoot && bootWorker ? bootWorker : viaHold && holdWorkers.length ? holdWorkers.reduce((a, b) => (b.busy < a.busy ? b : a)) : workers.reduce((a, b) => (b.busy < a.busy ? b : a));   // (boot3: the boot worker; perfgame: the hold workers, the start tile's worker left alone)
   const p = new Promise((resolve, reject) => {
@@ -919,7 +922,7 @@ function tileData(entry, lite = false, viaBoot = false, viaHold = false, why = "
     const trace = traceReq(entry.name, lite, w, lite ? "far" : viaBoot ? "boot" : viaHold ? "holdpre" : why);
     const watch = TILE_WATCHDOG_S > 0 ? setTimeout(() => { if (pendingReq.has(id)) bootProblem(`tile ${entry.name}${lite ? " (far)" : ""}: no answer from the tile worker in ${TILE_WATCHDOG_S} s (try ?tilecache=0; the worker's own console may say more)`); }, TILE_WATCHDOG_S * 1000) : null;
     pendingReq.set(id, { resolve, reject, w, name: entry.name, watch, trace, retry: () => { clearTimeout(watch); local().then(resolve, reject); } });
-    w.postMessage({ id, entry, base: DATA.href, lite });
+    w.postMessage({ id, entry, base: DATA.href, lite, tiles: BUILT_TILES });
   });
   const rec = { p, taken: why !== "prefetch" };
   inFlight.set(key, rec);
@@ -1495,6 +1498,7 @@ async function loadTile(entry, { layers, contourOn, verbose, why = "stream" }) {
 async function main() {
   soundGate.mountButton();                          // the mute / unmute button (all sound off by default; ?sound=1 on)
   const manifest = await getJSON("manifest.json");
+  BUILT_TILES = manifest.tiles.filter((t) => t.status !== "missing").map((t) => t.name);
   const sel = $("tileSel");
   for (const t of manifest.tiles) {
     const o = new Option(`${t.name}${t.status === "built" ? "" : ` (${t.status})`}`, t.name, false, t.name === TILE);

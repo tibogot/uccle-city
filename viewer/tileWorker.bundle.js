@@ -17152,7 +17152,7 @@ var trim = (keep) => {
   if (store.size > STORE_MAX) store = /* @__PURE__ */ new Map();
 };
 var netP = null;
-async function streetModelInputs({ base, name, bounds, overrides: overrides2, ver = "" }) {
+async function streetModelInputs({ base, name, bounds, overrides: overrides2, ver = "", exists = null }) {
   netP ??= fetch(new URL("../roads/network.json", base)).then((r) => r.ok ? r.json() : null).catch(() => null);
   const network = await netP;
   if (!network) return null;
@@ -17164,6 +17164,11 @@ async function streetModelInputs({ base, name, bounds, overrides: overrides2, ve
   await Promise.all(need.map(async (t) => {
     if (tiles.has(t)) {
       snap.set(t, touch(t));
+      return;
+    }
+    if (exists && !exists(t)) {
+      tiles.set(t, null);
+      snap.set(t, null);
       return;
     }
     const [surf, mk] = await Promise.all([get(`${t}/surfaces.json${q}`), get(`${t}/markings.json${q}`)]);
@@ -24148,10 +24153,15 @@ function publicAreas(feats) {
   };
   return (x, z) => polys.some((R2) => pip5(x, z, R2[0]) && !R2.slice(1).some((h) => pip5(x, z, h)));
 }
+var BUILT = null;
+function setBuiltTiles(names) {
+  BUILT = Array.isArray(names) && names.length ? new Set(names) : null;
+}
+var tileExists = (n) => !BUILT || BUILT.has(n);
 async function gardenDocNear(base, name, b, old = false) {
   const m = /^([A-Z])(\d+)$/.exec(name), R2 = 30;
   const near = m ? [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => String.fromCharCode(m[1].charCodeAt(0) + dx) + (+m[2] + dz)) : [];
-  const [own, ...nb] = await Promise.all([gardenDoc(base, name, old), ...near.map((n) => gardenDoc(base, n, old))]);
+  const [own, ...nb] = await Promise.all([gardenDoc(base, name, old), ...near.map((n) => tileExists(n) ? gardenDoc(base, n, old) : null)]);
   if (!b) return own;
   const inR = (x, z) => x > b.x0 - R2 && x < b.x1 + R2 && z > b.z0 - R2 && z < b.z1 + R2;
   const doc = own ? { ...own, segs: [...own.segs || []], pillars: [...own.pillars || []], gates: [...own.gates || []], hedges: [...own.hedges || []] } : { segs: [], pillars: [], gates: [], hedges: [] };
@@ -24323,6 +24333,7 @@ async function paddedGround(entry, base, hm) {
   const h = hm.h, S3 = (h.cols - 1) * h.step;
   const grids = (await Promise.all([[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(async ([di, dj]) => {
     const n = String.fromCharCode(L2 + entry.i + di) + (N2 + entry.j + dj);
+    if (!tileExists(n)) return null;
     try {
       const [hr, br] = await Promise.all([fetch(new URL(`${n}/terrain.json${v ? "?" + v : ""}`, base)), fetch(new URL(`${n}/terrain.u16${v ? "?" + v : ""}`, base))]);
       if (!hr.ok || !br.ok) return null;
@@ -24497,7 +24508,7 @@ async function buildTileData(entry, base) {
   const roadGround = tunnelGround(tunnels, rail && entry.underpassLevel !== false ? underpassGround(rail.heroes, roadGround0) : roadGround0);
   const gardenDoc0 = entry.sidewalkLevel !== false && entry.retainWalls !== false && surf ? await step("fetch gardens", () => gardenDocNear(base, entry.name, bounds, entry.gatesOld ? true : entry.frontgardenOld ? "fg" : false)) : null;
   const gardenNear = gardenDoc0 !== null || entry.sidewalkLevel !== false && entry.retainWalls !== false && surf ? gardenIndex(gardenDoc0) : null, gateNear = gardenNear ? gardenIndex(gardenDoc0, { gatesOnly: true, span: !entry.gatesOld }) : null;
-  const streetModel = surf && paint === "v2" && entry.streetModel !== false ? await step("street model inputs", () => streetModelInputs({ base, name: entry.name, bounds, overrides: ov, ver: (entry.files.surfaces || "").split("?")[1] || "" })) : null;
+  const streetModel = surf && paint === "v2" && entry.streetModel !== false ? await step("street model inputs", () => streetModelInputs({ base, name: entry.name, bounds, overrides: ov, ver: (entry.files.surfaces || "").split("?")[1] || "", exists: tileExists })) : null;
   const tramProfile = entry.sawtooth !== false && surf ? await step("tram profile", () => fetch(new URL("../transit/tram_profile.json", base)).then((r) => r.ok ? r.json() : null).catch(() => null)) : null;
   const rd = await step("roads", () => buildRoadData({
     streetModel,
@@ -25333,7 +25344,8 @@ self.addEventListener("error", (e) => self.postMessage({ fatal: String(e.error?.
 var held = 0;
 var epoch = () => performance.timeOrigin + performance.now();
 self.onmessage = async (e) => {
-  const { id, entry, base, lite } = e.data;
+  const { id, entry, base, lite, tiles: tiles2 } = e.data;
+  if (tiles2) setBuiltTiles(tiles2);
   const tt = { in: epoch(), held: held++, hit: true, buildMs: 0, cacheMs: 0 };
   try {
     let tb = 0;
@@ -25355,4 +25367,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "708522b588360e70";
+self.__TILE_CODE_HASH = "20e43f6c1b3fad12";

@@ -10,7 +10,8 @@
   "time": "golden",
   "day": "200",
   "weekday": "1",
-  "pedhour": "17"
+  "pedhour": "17",
+  "peds": "0"
  },
  "size": [
   1280,

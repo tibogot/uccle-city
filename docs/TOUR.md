@@ -7,7 +7,8 @@ on `claude/foundation`. Anything that changes the picture shows up as a flagged 
 
 Files (in git): `tools/tour/views.json` (the views + thresholds), `debug/tour.html` + `debug/tour.js` (the page that
 runs the tour in ONE page load), `tools/tour/serve.mjs` (static server + saves the images), `tools/tour/compare.mjs`
-(+ `png.mjs`). Images go to `.tour/<run>/` (git-ignored), never into git.
+(+ `png.mjs`). serve.mjs serves debug/tour.html, debug/tour.js and every tools/tour/views*.json from ITS repo whatever
+`--root` is, so a baseline of another checkout runs today's views and pins. Images go to `.tour/<run>/` (git-ignored), never into git.
 
 ## When the tour runs (owner, 2026-11-28)
 
@@ -69,6 +70,7 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   | `pedhour` | 17 (night views 23, twilight 18) | the crowds' hour (a quick boot has no tram clock: the crowds read the visitor's clock) |
   | `time` | golden (per view: midday / night / twilight) | the sun |
   | `still` | 1 | the clouds, the parked-car pull-outs (below) |
+  | `peds` | 0 | no city crowd (claude/tourpeds): the crowd is seeded, but it steps on the frame time and spawns as tiles land, so where each person stood at the capture followed the boot's length: 6-8 of 22 views flagged on every run, every diff a pedestrian. The crowd keeps its own gate rows `pedsgraph` (the walk graph) and `pedssim` (the city sim headless: density, crossings, no alloc); `weekday` / `pedhour` stay pinned for a view that turns it back on |
 
   NOT pinned (off in the tour's quick boots, or not date-driven): the trams' / trains' timetable day and clock (trams
   off unless `&with=`; `?clock=` exists), the weather (off in quick mode; the snow schedule off under `xmas=0` /
@@ -115,7 +117,8 @@ Browser rules: ONE Chrome tab (reuse it), nothing else heavy on the GPU. Server 
 3. **Compare**: `node tools/tour/compare.mjs foundation <branch>` prints the table and exits 1 when a view is flagged.
    Open `.tour/<branch>/_vs_foundation/report.html` and LOOK at every flagged view (baseline | run | diff: changed
    pixels in red, the grid cells over the cell threshold boxed in yellow). A flagged view the branch did not mean to
-   change = do not merge. Console errors in a view are flagged too.
+   change = do not merge. Console errors in a view are flagged too, and so is any request the server answered 404
+   during the run (rule boot-no-404: serve.mjs prints each one and writes the run's into run.json `server404`).
 4. Only some views: `...tour.html?run=x&only=stjob-shops,far-300m` (`&skip=` too); compare reports the missing ones as
    flagged.
 
@@ -159,7 +162,28 @@ Code: claude/tour at 76c4b064 + the tour commits (= claude/foundation with sharp
 | page memory | 0.4-1.1 GB JS heap, falls back after each view |
 | noise between two runs (same code) | pixels 0.01-0.14 %, worst cell 0.2-3.6 % (lycee-front 16.2 %), SSIM 0.9956-0.9992 |
 
-**Current baseline (2026-12-03, claude/seasoncovers): `foundation_c4a27dd4_pinned`** in
+**Current baselines (2026-12-03, claude/tourpeds), no crowd (`peds=0`)** in C:/Users/tibog/Downloads/uccle-jobs/tour
+(serve with `--out C:/Users/tibog/Downloads/uccle-jobs/tour`), both claude/foundation at 4be45587 (falconB2 merged),
+served read-only from the main checkout with the tour files (views*.json with `peds=0`) from the tourpeds worktree:
+
+| baseline | views | result |
+|---|---|---|
+| `foundation_4be45587_nopeds` | tools/tour/views.json | 22/22 ok, 722 s |
+| `foundation_4be45587_xmas_nopeds` | tools/tour/views_xmas.json (`&views=/tools/tour/views_xmas.json`) | 27/27 ok, 874 s: the first Christmas-tour baseline (chimney smoke, the Christmas layer) |
+
+Compare a branch with `node tools/tour/compare.mjs C:/Users/tibog/Downloads/uccle-jobs/tour/foundation_4be45587_nopeds C:/Users/tibog/Downloads/uccle-jobs/tour/<run>`
+(the Christmas tour: `... foundation_4be45587_xmas_nopeds .../<run> --views tools/tour/views_xmas.json`). Both baseline
+run.json files list the 36-37 requests foundation still answered 404 then (rule boot-no-404, fixed by claude/tourpeds):
+compare.mjs flags only the RUN's 404s.
+claude/tourpeds (merged with foundation 4be45587) against it, twice: `tourpeds_1203a` 22/22 ok in 698 s, **0 of 22
+flagged** (worst cell 2.4 % outside traffic-alsemberg, pixels <= 0.16 %, SSIM >= 0.9927), no 404; `tourpeds_1203b` 22/22
+ok in 719 s, 1 flagged: traffic-alsemberg (cell 51.4 % > 40), a white car driving down the middle of the street in
+the run and not in the baseline: the one view that turns the traffic on (`with=traffic`), whose moving cars depend on
+the boot's length the same way the crowd did (seeded, but stepped on the frame time and spawned as tiles land). Not
+pinned: a deterministic traffic sim (fixed steps from a fixed start) is not cheap, and turning it off would empty the
+view; a flag there whose diff is one moving car is noise (look at it). The other 21 views: worst cell 4.3 %.
+
+Before: **`foundation_c4a27dd4_pinned`** (2026-12-03, claude/seasoncovers, the crowd on) in
 C:/Users/tibog/Downloads/uccle-jobs/tour (serve with `--out C:/Users/tibog/Downloads/uccle-jobs/tour`): claude/foundation
 at c4a27dd4 (falconB1, wintercard and the bike lab rounds included, which skipped the tour) with the pinned date
 (`day=200&weekday=1&pedhour=17`, above), 22/22 views ok in 872 s. Taken on a Thursday: foundation's crowds did not
@@ -168,8 +192,7 @@ read `?weekday=` yet, the real day was a weekday too, so it equals the pinned ru
 claude/seasoncovers against it (`seasoncovers_1203`, 22/22 ok, 776 s): 6 views flagged (stjob-shops, churchill-blocks,
 orange-villas, defre-villas, waterloo-fortjaco, stjob-station), every changed cell a PEDESTRIAN (other people, other
 places) plus a few leaf-edge speckles: the pins fix the crowd's density, not where each person is at the capture (the
-crowd is seeded, but it steps on the frame time and spawns as tiles land, so the boot's length moves it). Open: a
-deterministic tour crowd (or `peds=0` in the tour) is the next step; until then a flag whose diff is people only is noise.
+crowd is seeded, but it steps on the frame time and spawns as tiles land, so the boot's length moves it). Done since: `peds=0` (claude/tourpeds).
 
 Older: **Baseline**: `.tour/foundation/` and `.tour/foundation-2/` in the claude/tour worktree (C:/Users/tibog/Downloads/uccle-tour);
 `node tools/tour/compare.mjs foundation foundation-2` flags 0 of 22. To compare a branch against it, run the server with
