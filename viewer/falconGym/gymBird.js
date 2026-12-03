@@ -84,7 +84,11 @@ export class GymBird {
       const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
       const [g, gFar] = await Promise.all([L.loadAsync(V2.href), L.loadAsync(V2_FAR.href).catch(() => null)]);
       // rotations only (+ v2's own root translation)
-      const b = new GymBird({ scene: g.scene, clips: g.animations.map((c) => rotOnly(c, c.name, true)), v2: true }, M, span, A);
+      const src = { scene: g.scene, clips: g.animations.map((c) => rotOnly(c, c.name, true)), v2: true };
+      const b = new GymBird(src, M, span, A);
+      // (claude/alpha, rule falcon-alpha: the young of the alpha flock are copies of this bird, GymBird.copy: the loaded
+      // glb, its clips and far LOD kept, nothing loaded twice)
+      b.recipe = { src, M, A, gFar };
       // the plumages: the adult = the glb's own base colours; the juvenile = the KTX2 files beside it, one a painted
       // material (asset.extras.variants: { juvenile*: { file, material } }), the adult's sampler and colour space
       const adult = new Map(b.meshes.map((m) => [m.material.name, m.material.map])), juvenile = new Map();
@@ -189,6 +193,18 @@ export class GymBird {
     this.setSpan(span);
   }
 
+  /** (claude/alpha, rule falcon-alpha) another bird of the same loaded v2: its own skeleton, mixer and layers, the
+   *  geometry shared, the materials `mats` (by material name: one set for every copy, e.g. the juvenile plumage) or this
+   *  bird's; its far LOD attached. null when this bird was not made by create("v2") */
+  copy(span = this.span, mats = null) {
+    const R = this.recipe;
+    if (!R) return null;
+    const b = new GymBird(R.src, R.M, span, R.A);
+    if (mats) for (const m of b.meshes) { const q = mats.get(m.material.name); if (q) m.material = q; }
+    b.plumages = this.plumages;
+    if (R.gFar) b.attachFar(R.gFar);
+    return b;
+  }
   /** the far LOD's mesh on this bird's skeleton and material (v2: the same 65 joints in the same order) */
   attachFar(g) {
     const far = [];
