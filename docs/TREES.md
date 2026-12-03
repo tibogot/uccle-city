@@ -13,6 +13,36 @@ URL parameters: `layout=`, `species=street|plane|beech`, `mix=` (forest patch: `
 `crown=`, `time=` (a lighting preset). The city's own parameters also work: `impstart`, `impend`, `treeshadowend`,
 `smooth=0`, `impprepass=0`.
 
+## 0. The catalogue (2026-12-03, branch `claude/treeround`): the default of `labs/tree-lab.html`
+
+The lab below (§1-§8) built its trees with `buildField(.., { variantOf })`, which bypasses the city tree pool: it never
+showed the autumn crowns, the crown thinning, the bare winter twigs or the shrubs. `labs/tree-catalog.js` (rule
+lab-city-path, gate row `treelab`) draws them through the city's own code; the old lab stays at `?old=1`.
+
+- **What it draws.** One city tree field (`buildStylizedTreeField` = the pool: 3 LODs, the depth pre-pass, the crowns'
+  look) with the impostor kit past `IMP.start` (the city's `treeKit()`), the band settle, the shrubs through
+  `bushPool().addBushes` in the city's list format. 308 trees: the **catalogue** grid (rows = the 8 crown species codes
+  of crownSeason.js: plane, maple, chestnut, oak, beech, lime, copper, other; columns = the 6 variants, picked through the
+  city's own `vi` index), every **shrub** kind x its shapes x 2 heights (24), an **avenue** of 2 x 130 trees to 1.6 km.
+  The rows' species go through the city's lookup: the lab hands `setCrownSpecies` its labelled positions.
+- **Season.** The city reads it at boot (`?day=`, `?season=`): the buttons reload (summer 200, miners 240, 285, peak
+  300, thinning 318, late Nov 330, winter bare 355, the city's today), with the crown-thinning and bare-tree A/B
+  switches (`crownthin=old`, `baretrees=0`).
+- **Time of day** live through viewer/bike/bikeTime.js (golden by default: a fixed solar hour is after sunset in
+  December); no light added or removed.
+- **Wind**: the foliage wind (shrubs; viewer/foliage/wind.js) and the vendor's tree sway (`windAmp`, 0 in the city).
+- **LOD**: the city's live `lodDist` / `farDist` / slack, `IMP.start`, the settling hand-over and shadow bands; views
+  (catalogue, eye level, close-up, crowns, shrubs, avenue, avenue from 60 m) and a **dolly** that walks the avenue at a
+  set speed (the popping check).
+- **Perf**: fps, GPU ms (timestamps, median), draws over every pass, the pool's instances per LOD, the trees held and
+  their triangles, the kit's far trees / atlas / bake, and an alternated on / off A/B of the trees in the page.
+  Measured 2026-12-03 (preflight RED: another job on the machine, a tour had just run), avenue view, winter: trees +
+  shrubs on - off **+0.20 ms** (rounds 0.26 / 0.20 / 0.20 / 0.20; 3.28 vs 3.08 ms), 33-37 draws, 60 fps.
+- Shots: `Downloads/uccle-jobs/treeround-shots/treelab-{summer-200,autumn-300,winter-355}-catalogue.jpg`,
+  `treelab-winter-355-avenue.jpg`, `treelab-summer-200-shrubs.jpg`.
+- URL: `labs/tree-lab.html?season=winter&day=355&view=avenue` (`view=`: catalogue, close-up, crowns, shrubs, avenue,
+  ...; `quality=`: the city's presets, native by default). `window.__treeLab`: `abTrees()`, `setView()`, `dolly`.
+
 ## 1. The lab
 
 **Lighting.** It uses the city's own lighting (`viewer/lighting.js`: the Firmament sky, the Brussels sun, the faded

@@ -10,6 +10,7 @@
 //   ...&views=/tools/tour/views.json                  another views file
 // Progress: window.__tour = { run, state: "running" | "done" | "failed", i, n, current, results: [...], ms } (poll it
 // every 5-10 s from chrome-devtools evaluate_script, memory "poll, don't wait blind"); the server prints each view too.
+import { capturePinned } from "./tourPhase.js";
 const P = new URLSearchParams(location.search);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // EVERYTHING read from a view's iframe is copied through JSON: an object of the iframe's realm (even an array) kept by
@@ -99,15 +100,16 @@ async function settle(w, S) {
   return { held, settleMs: Math.round(performance.now() - ts), exposure: st ? { value: +st.value.toFixed(4), target: +st.target.toFixed(4) } : null };
 }
 
-/** the final frame into W x H: renderFrame and drawImage in the same task (a WebGPU canvas is only readable then) */
+/** the final frame into W x H: the frame and drawImage in the same task (a WebGPU canvas is only readable then), on a
+ *  FIXED phase of the TAA's 16-frame jitter / dither cycle (debug/tourPhase.js, rule capture-taa-phase: the bare winter
+ *  crowns differed run to run by the phase the settle ended on); ?crownpin=old = the capture before (any phase) */
 async function capture(w, W, H) {
   const v = w.viewer, c = v.renderer.domElement;
   const out = new OffscreenCanvas(W, H), g = out.getContext("2d");
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
-  v.renderFrame();
-  g.drawImage(c, 0, 0, W, H);
+  const pin = await capturePinned(v, g, W, H, { old: P.get("crownpin") === "old" });
   const blob = await out.convertToBlob({ type: "image/png" });
-  return { blob, canvas: [+c.width, +c.height] };
+  return { blob, canvas: [+c.width, +c.height], pin: clone(pin) };
 }
 
 async function main() {
@@ -148,6 +150,8 @@ async function main() {
       Object.assign(r, await settle(w, cfg.settle ?? {}));
       const shot = await capture(w, W, H);
       r.canvas = clone(shot.canvas);
+      r.pin = shot.pin;
+      if (!shot.pin?.pinned && P.get("crownpin") !== "old") say(`${view.id}: capture NOT on the fixed TAA phase (${shot.pin?.why}): crowns may differ run to run`);
       r.cam = clone(w.viewer.camera.position.toArray().map((x) => +x.toFixed(2)));
       await post(`${view.id}.png`, shot.blob, "image/png");
       r.ok = rd.ready.ok !== false;

@@ -34,7 +34,7 @@ const KEEP_SW = process.argv.includes("--keep-sw");
 // unregisters itself (the live site keeps sw.js; --keep-sw serves the real file for a test that needs it)
 export const SW_KILL = `// tools/tour/serve.mjs (rule local-origins-capped): no offline cache on local checks\nself.addEventListener("install", () => self.skipWaiting());\nself.addEventListener("activate", (e) => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith("uccle-assets")) await caches.delete(k); await self.registration.unregister(); })()));\n`;
 const OUT = path.resolve(arg("out", path.join(HERE, ".tour")));
-const OVERLAY = new Set(["/debug/tour.html", "/debug/tour.js", "/tools/tour/views.json"]);
+const OVERLAY = new Set(["/debug/tour.html", "/debug/tour.js", "/debug/tourPhase.js", "/tools/tour/views.json"]);   // (tourPhase.js: rule capture-taa-phase)
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
   ".css": "text/css", ".wasm": "application/wasm", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "application/octet-stream",

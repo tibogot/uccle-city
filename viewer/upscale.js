@@ -171,7 +171,10 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sharpFor = (s) => SHARP_RCAS ? clamp(0.35 + (1 - s) / 0.4 * 0.35, 0.35, 0.7) : 0.2 + 0.5 * (1 - s);
 const quant = (s) => +(Math.round(s / STEP) * STEP).toFixed(3);
 function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
-const JITTER = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
+// (claude/treeround, rule capture-taa-phase) ONE cycle for the jitter and the dither phase: a still view's resolved frame
+// repeats every TAA_CYCLE frames (and only then), so a capture (debug/tourPhase.js) lands on a fixed phase of it
+export const TAA_CYCLE = 16;
+const JITTER = Array.from({ length: TAA_CYCLE }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]);
 
 /** 5-tap Catmull-Rom of a filtered texture (Jimenez, "Filmic SMAA" 2016: the 4 x 4 bicubic with the corners dropped,
  *  each remaining 2 x 2 group one bilinear fetch); >= 0 (the negative lobes on a bright edge) */
@@ -466,6 +469,8 @@ export function createUpscaler(renderer, camera) {
     win: [], lastChange: 0, calmSince: 0, changes: 0, history: [],
     _vp: new THREE.Matrix4(), _prevPos: new THREE.Vector3(), _prevDir: new THREE.Vector3(), _dir: new THREE.Vector3(),
     _has: false, _motion: 0, _frame: 0,
+    /** the jitter / dither cycle and this frame's place in it (the next begin() uses phase()): debug/tourPhase.js */
+    cycle: TAA_CYCLE, phase: () => U._frame % TAA_CYCLE,
   };
 
   const applyScale = (s) => {
@@ -532,7 +537,7 @@ export function createUpscaler(renderer, camera) {
     // the wires' minimum half-width: 0.6 internal pixels (metres per pixel per metre = 2 tan(fov / 2) / height)
     if (thinOn) wireHalfPx.value = 0.6 * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / (camera.zoom || 1) / inH;
     // the dithered fades / cross-fades: a new noise phase each frame, resolved by the history (Jimenez's IGN offset)
-    const f = U._frame % 16;
+    const f = U._frame % TAA_CYCLE;
     ditherFrame.value.set(5.588238 * f, 5.588238 * f);
     U._frame++;
   };

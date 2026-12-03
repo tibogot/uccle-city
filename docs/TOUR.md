@@ -85,6 +85,24 @@ Add a view: one entry `{ id, what, q: { ...URL switches }, tol? }`. Take a new b
   others). Normal play (no `still=1`) is unchanged. Check: gate row `tourdet` (tools/tour/tourDeterminism.mjs).
 - The tour holds three's TSL clock (`renderer._nodes.nodeFrame.time`) at a fixed value before settling: tree wind,
   water, flags give the same frame whatever the boot length.
+- **The capture lands on ONE phase of the TAA cycle** (claude/treeround, rule capture-taa-phase, gate row `tourphase`,
+  debug/tourPhase.js): the city renders through the TAAU even at `quality=native`, so the camera jitter (Halton, 16
+  frames) and the alpha cards' stochastic coverage (ditherNoise) move every frame and a still view is a loop of 16
+  pictures. Thin detail shows it: in the Christmas tour's bare winter crowns two consecutive frames differ by ~0.2 % of
+  the pixels, frames 16 apart by 0, and the tour captured whatever frame its settle ended on (it follows the boot), so
+  coghen-blocks / orange-villas / defre-villas / stjob-railbridge flagged against the same build (0.03-1 %). Now
+  `capture()` pauses the city loop, steps it (fixed dt, `viewer.step`) at least two cycles until the next frame is
+  phase 0 (`viewer.upscale().phase()`), renders that frame and reads it in one task, then resumes. run.json `pin` says
+  per view whether it was pinned (an older checkout without `viewer.upscale` keeps the old capture, said in the
+  status). `debug/tour.html?...&crownpin=old` = the capture before. debug/quick.js `shot(.., { data: true })` uses
+  the same capture (`{ phase: false }` = any phase).
+  Measured (claude/treeround, 2026-12-03): the Christmas tour twice on the branch, `treeround_1203_xmas_a` vs
+  `treeround_1203_xmas_b`: **0 of 27 flagged** (pixels <= 0.01 % outside traffic-alsemberg's 0.06 %, worst cell 1.1 %;
+  the four crown views 0-0.4 %). Against the old `foundation_4be45587_xmas_nopeds` (any-phase captures) both runs flag
+  the SAME 5 views with the same numbers (stjob-shops 0.58-0.60 %, coghen-blocks 0.54-0.55, orange-villas 0.94-0.95,
+  defre-villas 0.74, stjob-railbridge 0.58-0.59 %: every diff in the bare crowns, the Christmas tree and a number
+  plate): the baseline's phase, not a change. **Take new baselines** (both tours) after this merge. Summer tour
+  `treeround_1203` vs `foundation_4be45587_nopeds`: 0 of 22 flagged.
 - Build wait (rule ready-wait-adaptive, viewer/readyWait.js): each view waits for the quick boot's ready signal.
   Its base limit is 90 s after the cover; past it the wait goes on ONLY while the build still progresses (a tile
   landed, a compile job / fade / async pipeline / missing landmark finished within the last 20 s), up to a 240 s cap.
