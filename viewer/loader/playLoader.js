@@ -7,8 +7,11 @@
 // transform / opacity move (CSS: the compositor runs them while the main thread and the GPU are busy); opacity .99,
 // never 1 (a fully opaque layer over the WebGPU canvas lets Chrome stop compositing it: a long frame when it goes).
 // The bar only moves FORWARD. ?playloader=old: no screen, no wait (the game starts as before).
+// The still: `still` (a game's own card: the falcon game = "stjob", Saint-Job where it starts) or the next of STILLS;
+// the Saint-Job one in its season's version (viewer/loader/seasonCard.js, rule game-card-matches-season).
 //   const PL = playLoader();  PL.open({ title, sub })  PL.progress(f, line)  await PL.close()  PL.active
 export const PLAY_LOADER = new URLSearchParams(location.search).get("playloader") !== "old";
+import { cardStill } from "./seasonCard.js";   // claude/wintercard: the Saint-Job card in the season the city boots in (?cardseason=old: July)
 
 const STILLS = ["stjob", "townhall", "observatory"];
 const CSS = `
@@ -49,7 +52,7 @@ export function playLoader() {
       owners++;
       if (closing) { closing = null; }
       if (owners === 1 || el.classList.contains("gone")) {
-        const name = still || STILLS[imgK++ % STILLS.length];
+        const name = cardStill(still || STILLS[imgK++ % STILLS.length]);
         const base = new URL(`./stills/${name}`, import.meta.url).href;
         el.querySelector("source").srcset = `${base}.avif`;
         el.querySelector("img").src = `${base}.jpg`;

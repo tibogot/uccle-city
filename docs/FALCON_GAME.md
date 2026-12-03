@@ -8,6 +8,8 @@ eyrie is a gravel scrape on the belfry floor (`models/falcons/nest.glb`).
 
 The game is registered on the game kit (`docs/GAMEKIT.md`) with id `falcon` and replaces the "coming soon" card. Start
 it from the start menu (**P**) or with `?game=falcon` (`&gmode=free` for free flight). Branch `claude/falcongame1`.
+The loading card is Place Saint-Job in the season the city boots in (`def.still: "stjob"`, viewer/loader/seasonCard.js:
+July / the Christmas season dry / snow; rule game-card-matches-season, `?cardseason=old` = July always).
 
 | | |
 |---|---|

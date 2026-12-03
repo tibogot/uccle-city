@@ -108,7 +108,7 @@ export class GameKit {
     const PLo = PLAY_LOADER ? window.__playLoader : null;
     if (PLo) {
       if (window.__playLoaderBoot) window.__playLoaderBoot = false;
-      else PLo.open({ title: def.title, kicker: "Starting the game" });
+      else PLo.open({ title: def.title, kicker: "Starting the game", still: def.still ?? null });   // (def.still: the game's own card, claude/wintercard)
       PLo.progress(0.03, "Getting ready…", def.modes?.find((m) => m.id === mode)?.label || "");
       PLo.tip(def.tagline || "");
     }

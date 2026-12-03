@@ -68,6 +68,7 @@ culled), `viewer/features.js` (3 rows), `viewer/devPanel.js` (P in the key help)
 kit.register({
   id: "police", title: "Police", icon: "police",            // icons: hud.js ICONS (radio, police, falcon, car, person, demo, roam)
   tagline: "Unmarked car out of the Rue Rouge station…",
+  still: null,                                               // the play loader's card (viewer/loader/stills/<id>; null = the rotation); seasonal versions via seasonCard.js
   modes: [{ id: "missions", label: "Missions", desc: "the dispatch's jobs", primary: true },
           { id: "free", label: "Free patrol", desc: "lights + siren, no mission" }],
   options: [{ id: "calls", label: "Dispatch calls in free patrol", default: true }],   // checkboxes on the card, remembered per game
