@@ -624,7 +624,8 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   const cls = opts.styles === false ? null : classify(doc, P, I, (b, key) => wallStyle(hash01(key + "s"), b.height));
   const stats = { fit: {}, faces: 0, party: 0, street: 0, cornices: 0, buttresses: 0, ridges: 0, chimneys: 0, shops: 0, strips: 0, stripMerged: 0, stripJoins: 0, chimneysShared: 0 };
   // (claude/zfight, rule 34; opts.zfight === false = ?zfight=old: the UrbIS triangles as given)
-  const clean = opts.zfight === false ? null : coplanarCleaner();
+  // (claude/smallfix2, rule coplanar-gap-over-overlap) the gap measured over the overlap, not at the corners (?smallfix2=old)
+  const clean = opts.zfight === false ? null : coplanarCleaner({ sepOverOverlap: opts.smallfix2 !== false });
   const stepPlans = [];                                                          // (rule 34) the door steps placed in the tile (plans)
   doc.buildings.forEach((b, bi) => {
     let base = b.base, eaves = (b.eaves ?? b.top) - base;

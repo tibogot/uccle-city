@@ -24,6 +24,7 @@ import { BirdRig } from "../birdRig.js";
 import { birdRoll, rigBank, V2_WALK_MPS } from "./gymFlight.js";
 import { FalconBird, GRIP } from "../falconFlight/falconBird.js";
 import { HeldPrey, loadHeldPigeon } from "../falconFlight/heldPrey.js";
+import { repairGeometry } from "./normalRepair.js";
 
 const _I = new THREE.Quaternion();
 const ease = (c, t, r, dt) => c + (t - c) * (1 - Math.exp(-r * dt));
@@ -83,6 +84,10 @@ export class GymBird {
       if (!ktx) { ktx = new KTX2Loader().setTranscoderPath(TRANSCODER); if (renderer) ktx.detectSupport(renderer); }
       const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
       const [g, gFar] = await Promise.all([L.loadAsync(V2.href), L.loadAsync(V2_FAR.href).catch(() => null)]);
+      // (claude/smallfix2, rule normals-agree-with-faces) the body's normals that point away from their own faces (the
+      // dark-blue band across the back in the chase camera) repaired once, on the shared geometry (every copy, the far
+      // LOD too); ?smallfix2=old = as shipped. The root fix is falconV2b.py's (planned: no Blender while the owner works)
+      if (QS.get("smallfix2") !== "old") for (const s of [g.scene, gFar?.scene]) s?.traverse((o) => { if (o.isMesh) repairGeometry(o.geometry); });
       // rotations only (+ v2's own root translation)
       const src = { scene: g.scene, clips: g.animations.map((c) => rotOnly(c, c.name, true)), v2: true };
       const b = new GymBird(src, M, span, A);
