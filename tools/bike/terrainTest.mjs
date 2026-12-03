@@ -270,7 +270,8 @@ const ROOTP = new URL("../../", import.meta.url);
   const pts = []; for (let x = -30; x <= -20; x += 0.13) pts.push([x, TERRAIN.loop.z + TERRAIN.loop.R]);
   const broken = mismatch(pts, (x, z) => terrainH(x, z) + (Math.abs(x + 25) < 0.5 ? 0.03 : 0), (x, z) => drawnAt(fine, x, z));
   const floating = (() => { const q = M.parts.find((p) => p.mat === "rubber").pieces[0]; return q.feet.some(([x, y, z]) => y + 0.05 - terrainH(x, z) > 0.02); })();
-  const tdzSrc = readFileSync(new URL("debug/bikeSpotLook.js", ROOTP), "utf8"), D = "  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;\n";
+  // CRLF -> LF: a checkout with core.autocrlf (the main checkout) has CRLF, and the injected line D ends in "\n" (the merge of 2026-12-03 failed on main only)
+  const tdzSrc = readFileSync(new URL("debug/bikeSpotLook.js", ROOTP), "utf8").replace(/\r\n/g, "\n"), D = "  const diy = aux.z.greaterThan(0.5).select(float(1), float(0)), diyId = aux.z;\n";
   const tdzCaught = tdzSrc.includes(D) && tdzScan("x", tdzSrc.replace(D, "").replace("  paintC = mix(paintC, diyPaint, diy);", D + "  paintC = mix(paintC, diyPaint, diy);")).some((h) => h.name === "diy");
   const slopeGate = Math.abs(terrainExtra(-28, TERRAIN.loop.z + TERRAIN.loop.R)) > 1e-6 || Math.abs(terrainExtra(TERRAIN.bowl.x - 4, TERRAIN.bowl.z)) > 1e-6;
   check("self-test: a 3 cm bump in the ridden field only, a tyre lifted 5 cm, a gate moved onto the jump line / the bowl's side, the DIY paint read above its declaration are all caught",
