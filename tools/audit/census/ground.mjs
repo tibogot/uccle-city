@@ -56,6 +56,7 @@ const c = cli();
 const { CHILD, OUT, JOBS, WORST } = c;
 const OLD = c.flag("--old"), QUIET = c.flag("--quiet"), MAX = c.opt("--max", null);
 const TILES = c.ALL ? allBuiltTiles() : c.argv.filter((a) => /^[A-Z]\d+$/i.test(a)).map((t) => t.toUpperCase());
+const PROBE_CENTROID = process.env.BAREPROBE === "centroid";   // (claude/nodefix) the old bareBank probe
 const LUMP = 0.5, HOLE = 0.5, SPIKE = 0.5, TILT = 0.15, ROAD_TILT = 0.12, OVER = 0.02;
 const KINDS = ["lump", "hole", "spike", "tilt", "roadTilt", "over", "gardenVoid", "blade", "stacked", "bareBank", "gateNoSteps"];
 
@@ -405,17 +406,27 @@ if (fit) for (const [part, want, lim, kind] of [["concrete", [SC.sidewalk], TILT
       const fx = (pos[a] + pos[b2] + pos[c]) / 3, fz = (pos[a + 2] + pos[b2 + 2] + pos[c + 2]) / 3, ex = nx / Lh, ez = nz / Lh;
       if (!fit || fit.classAt(fx + ex * 0.5, fz + ez * 0.5) < 0) continue;            // a FRONT face (a street in front)
       if (fx < b.x0 || fx >= b.x1 || fz < b.z0 || fz >= b.z1) continue;
-      const key = Math.round(fx * 2) * 100003 + Math.round(fz * 2); if (seen.has(key)) continue; seen.add(key);   // (one probe per 0.5 m of face)
-      // walk into the garden (against the face's normal): the drawn surface = the lawn where it covers, else the terrain
-      let bare = 0, py = NaN;
-      for (let dd = 0.25; dd <= 8 + 1e-6; dd += 0.25) {
-        const x = fx - ex * dd, z = fz - ez * dd, ty = terr(x, z), ly = lawn.get(LK(x, z));
-        if (!(ty === ty)) break;
-        const shows = ly === undefined || ty > ly + 0.02;
-        if (shows && py === py && ty - py > TAN * 0.25) bare += ty - py;
-        py = shows ? ty : NaN;
+      // one probe per 0.5 m of face ALONG the wall (claude/nodefix): stations at absolute 0.5 m steps along the face, not
+      // one per triangle centroid, so a wall cut into more triangles (the 3 m street cell) is not counted longer; env
+      // BAREPROBE=centroid = the old per-centroid probe
+      const tx = -ez, tz = ex, pr = [a, b2, c].map((o) => pos[o] * tx + pos[o + 2] * tz), c0 = fx * tx + fz * tz;
+      const probes = [];
+      if (PROBE_CENTROID) probes.push(0); else for (let s0 = Math.ceil(Math.min(...pr) * 2) / 2; s0 <= Math.max(...pr) + 1e-9; s0 += 0.5) probes.push(s0 - c0);
+      for (const ds of probes) {
+        const qx = fx + tx * ds, qz = fz + tz * ds;
+        if (qx < b.x0 || qx >= b.x1 || qz < b.z0 || qz >= b.z1) continue;
+        const key = Math.round(qx * 2) * 100003 + Math.round(qz * 2); if (seen.has(key)) continue; seen.add(key);
+        // walk into the garden (against the face's normal): the drawn surface = the lawn where it covers, else the terrain
+        let bare = 0, py = NaN;
+        for (let dd = 0.25; dd <= 8 + 1e-6; dd += 0.25) {
+          const x = qx - ex * dd, z = qz - ez * dd, ty = terr(x, z), ly = lawn.get(LK(x, z));
+          if (!(ty === ty)) break;
+          const shows = ly === undefined || ty > ly + 0.02;
+          if (shows && py === py && ty - py > TAN * 0.25) bare += ty - py;
+          py = shows ? ty : NaN;
+        }
+        if (bare > 0.3) bad.push({ x: qx, z: qz, area: 0.5, v: bare });
       }
-      if (bare > 0.3) bad.push({ x: fx, z: fz, area: 0.5, v: bare });
     }
     group(bad, "bareBank", 1.0);
   }
