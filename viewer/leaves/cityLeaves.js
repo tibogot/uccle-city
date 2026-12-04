@@ -25,7 +25,7 @@ const LEAFZ_OLD = typeof location !== "undefined" && /[?&]leafz=old(&|$)/.test(l
 const sm = THREE.MathUtils.smoothstep;
 
 export const cityLeaves = {
-  on: LEAVES_ON, mode: LEAVES, sys: null,
+  on: LEAVES_ON, mode: LEAVES, sys: null, tileAt: new Map(), fieldBakeAt: null,
   tiles: new Map(),          // tile name -> Float32Array [x, y (ground), z, height, crown, species] per crown
   stats: { fields: 0, fieldMs: 0, trees: 0, piles: 0 },
   movers: null,              // main.js: { driver, walker, third: () => third, traffic: () => ..., falcon: () => obj }
@@ -78,6 +78,8 @@ export const cityLeaves = {
   /** a loaded tile's crowns (main.js loadTile, after its trees): trees = features.json trees, ground(x, z) */
   addTile(name, trees, bounds, ground) {
     if (!this.on) return;
+    // (claude/spawn3, rule spawn-leaves-placed: when each tile came, so the play loader knows a field predates it: leafHold.js)
+    if (bounds && !this.tileAt.has(name)) this.tileAt.set(name, { t: performance.now(), b: bounds });
     if (!this.sys) { (this.pending ??= []).push([name, [trees, bounds, ground]]); return; }
     const out = [];
     for (const t of trees ?? []) {
@@ -88,7 +90,7 @@ export const cityLeaves = {
     }
     this.tiles.set(name, new Float32Array(out));
   },
-  removeTile(name) { this.tiles.delete(name); this.pending = this.pending?.filter(([n]) => n !== name) ?? null; },
+  removeTile(name) { this.tiles.delete(name); this.tileAt.delete(name); this.pending = this.pending?.filter(([n]) => n !== name) ?? null; },
   /** the labelled tree within SNAP m, else a stable hash of the position (crownSeason.js speciesAt: the crowns' own) */
   speciesAt(x, z) { return crownSpeciesAt(x, z, SNAP); },
   /** the crowns within R of p: [{ x, y, z, r, h, species }] nearest first (species >= 0 only: conifers drop none) */
@@ -137,7 +139,7 @@ export const cityLeaves = {
     const trees = [];
     for (const t of this.crownsNear({ x: x0 + size / 2, z: z0 + size / 2 }, size * 0.75, 600)) trees.push(t.x, t.z, t.r, t.species);
     const spots = this.spots.filter((s) => s[0] > x0 && s[0] < x0 + size && s[1] > z0 && s[1] < z0 + size);
-    this.job = { x0, z0, size };
+    this.job = { x0, z0, size, bakeAt: W.bakeStartAt ?? null };
     this.worker.postMessage({ N, cell, origin: [x0, z0], H: map.H.slice(), road: map.road ? map.road.slice() : null, terrain: { n: tn, cell: 1, data: td }, trees: new Float32Array(trees), spots });
   },
   fieldDone(r) {
@@ -145,6 +147,7 @@ export const cityLeaves = {
     const sys = this.sys, j = this.job;
     this.fieldData.set(r.data); this.fieldTex.needsUpdate = true;
     sys.u.fOrigin.value.set(j.x0, j.z0); sys.u.fSize.value = j.size; sys.u.fieldOk.value = 1;
+    this.fieldBakeAt = j.bakeAt;                       // (claude/spawn3: the bake this field was built from started then)
     sys.setPiles(r.piles);
     Object.assign(this.stats, { fields: this.stats.fields + 1, fieldMs: r.ms, piles: r.piles.length, trees: sys.stats.trees });
   },

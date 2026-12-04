@@ -13,10 +13,33 @@ import { SCANS } from "./scans.js";
 export const GROUND_HOLD = ["asphalt", "paving_concrete", "cobbles"];
 const shipped = (name) => !!SCANS[name] && !!LIB_DEFS[name] && !GROUND_HOLD.includes(name);
 
+// SPAWN3 (claude/spawn3, rule shared-node-builds, docs/perf/SPAWN3_2026-12-04.md; ?spawn3=old = a new material with NEW
+// nodes per call, as before): three r187 keys a node build by the material's node OBJECTS, so every consumer's own
+// createMaterial("brick_red_brussels") (17 landmarks, ~10 hero bridges) built the same WGSL again, and the far-LOD
+// merge baked the same colour graph's mean again (farMerge.js meanOf: ~190 repeated builds + readbacks per boot). Now one
+// material per (name, plain options) is the template and each call returns a copy that shares its node objects and its
+// live look uniforms (the same default values every copy had): same pixels, one build. Options that carry nodes or
+// objects (a look, a varAttr's own attribute node...) are not plain: those calls build their own, as before.
+const SHARE = typeof location === "undefined" || !/[?&]spawn3=old(&|$)/.test(location.search);
+const templates = new Map();
+const plainOpts = (o) => Object.values(o).every((v) => v == null || ["string", "number", "boolean"].includes(typeof v));
+/** a copy sharing the template's node objects (an empty userData while cloning: lodFade.js cloneMaterial's reason) */
+function copyOf(t) {
+  const ud = t.userData; t.userData = {};
+  let c;
+  try { c = t.clone(); } finally { t.userData = ud; }
+  c.userData = { ...ud };
+  return c;
+}
+
 /** the library material when `name` has a shipped set, else null (the caller falls back to its own) */
 export function createMaterial(name, opts = {}) {
   if (!shipped(name)) return null;
-  return libCreate(name, opts);
+  if (!SHARE || !plainOpts(opts)) return libCreate(name, opts);
+  const key = `${name}|${SCANS[name]?.meta?.id ?? ""}|${JSON.stringify(opts)}`;
+  let t = templates.get(key);
+  if (!t) templates.set(key, (t = libCreate(name, opts)));
+  return copyOf(t);
 }
 
 /** (the Observatory's contract: getMaterial(slot), uv in metres) */

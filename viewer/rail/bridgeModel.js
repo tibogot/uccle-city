@@ -13,11 +13,11 @@
 // warmBridge(): the shaders (+ the fading copies) through the page's precompile, then the shadow pass drawn once far
 // under the city (async pipelines): nothing is built on a frame when the bridge shows or hands over.
 import * as THREE from "three/webgpu";
-import { attribute, uv, texture, float, vec2, vec3, floor, fract, mix, smoothstep, clamp, fwidth, max, abs, step, color, positionWorld, normalWorld, mrt } from "three/tsl";
+import { attribute, uv, texture, float, vec2, vec3, floor, fract, mix, smoothstep, clamp, fwidth, max, abs, step, color, positionWorld, normalWorld, mrt, materialAO } from "three/tsl";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import { hash2D, noise2D, filteredPulse, bumpNormal } from "../tslkit.js";
-import { SMOOTH, fadeVariant, fadeProxies, settleRamp } from "../lodFade.js";
+import { SMOOTH, fadeVariant, fadeProxies, settleRamp, cloneMaterial } from "../lodFade.js";
 import { libOn } from "../materials/libSwitch.js";
 import { decodeAO, AO_DECODE_OLD } from "../aoDecode.js";
 
@@ -205,8 +205,33 @@ async function loadAOPng(url) {
 
 // ------------------------------------------------------------------------------------------------ materials by slot
 let library;          // undefined: not tried; null: absent (foundation); else the module
+// SPAWN3 (claude/spawn3, rule shared-node-builds, docs/perf/SPAWN3_2026-12-04.md; ?spawn3=old = one library material and
+// one AO texture node per bridge, as before): the ~10 hero bridges / tunnels each made their own library material per
+// slot (new TSL nodes: library.createMaterial) and their own texture(aoTex) node, so three built the same WGSL once per
+// bridge (scene pass, fading copy, shadow pass: ~90 repeated node builds under the play loader, ~1.5-2 s of main thread).
+// Now ONE library material per slot is the template; each bridge's copy shares its node objects (cloneMaterial) and gets
+// its own AO through three's built-in aoMap property (materialAO: (aoMap.r - 1) * aoMapIntensity + 1 = the same
+// mix(1, r, 0.95), sampled on UV1 by aoMap.channel = 1), which three binds per material: one build for all bridges.
+export const SHARED_BRIDGE_MATS = typeof location === "undefined" || !/[?&]spawn3=old(&|$)/.test(location.search);
+const templates = new Map();
+export function sharedLibMaterial(slot, aoTex, create, clone) {
+  let t = templates.get(slot);
+  if (!t) {
+    t = create(slot);
+    t.aoNode = t.aoNode ? t.aoNode.mul(materialAO) : materialAO;
+    t.aoMapIntensity = 0.95;
+    t.userData.shared = true;
+    templates.set(slot, t);
+  }
+  const m = clone(t);
+  aoTex.channel = 1;                                // (the AO lives on UV1; the stand-ins sample it with uv(1) explicitly)
+  m.aoMap = aoTex; m.aoMapIntensity = 0.95;
+  m.userData.shared = true;
+  return m;
+}
 export async function materialFor(slot, aoTex) {
   if (library === undefined) library = libOn("bridges") ? await import("../materials/shipped.js").catch(() => null) : null;
+  if (SHARED_BRIDGE_MATS && library?.DEFS?.[slot]) return sharedLibMaterial(slot, aoTex, (s) => library.createMaterial(s, { mapping: "uv" }), cloneMaterial);
   const ao = texture(aoTex, uv(1)).r;
   const aoK = mix(float(1), ao, 0.95);
   if (library?.DEFS?.[slot]) {

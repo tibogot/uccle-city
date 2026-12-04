@@ -119,6 +119,7 @@ import { footTop, footColliders } from "./rail/footbridge.js";            // (cl
 import { footMaterials } from "./rail/footbridgeLook.js";
 import { cityGrass } from "./grass/cityGrass.js";
 import { cityLeaves } from "./leaves/cityLeaves.js";   // claude/leaves: autumn leaves (falling, on the ground, piles), 1 Oct - 31 Dec, ?leaves=0 / 1 (docs/LEAVES.md)
+import { LEAF_HOLD, LEAF_HOLD_MAX, leavesState } from "./leaves/leafHold.js";   // (claude/spawn3, rule spawn-leaves-placed: the hold waits for the spawn's ground leaves)
 import { cityBirds } from "./birds/cityBirds.js";
 import { liteShown } from "./liteShown.js";
 import { setAORenderer } from "./aoTexture.js";
@@ -2304,7 +2305,7 @@ async function main() {
   { let falconObj = null, falconLook = -1e9;
     cityLeaves.movers = { driver, walker, third: () => third, traffic: () => window.__traffic,
       falcon: () => { if (!falconObj && performance.now() - falconLook > 2000) { falconLook = performance.now(); falconObj = scene.getObjectByName("player-falcon") ?? null; } return falconObj; } }; }
-  cityLeaves.start({ scene, renderer, camera, updaters, world, weather: cityWeather, pipe, log }).catch((e) => log(`leaves: ${e.message}`));
+  cityLeaves.start({ scene, renderer, camera, updaters, world, weather: cityWeather, pipe, log }).catch((e) => { cityLeaves.dead = true; log(`leaves: ${e.message}`); });
   // ---- /WEATHER
   // ---- CITY SOUND (viewer/audio/citySound.js, docs/SOUND_CITY.md): the sound engine on the live city (traffic, trams,
   // trains, birds, wind, rain, people, bells, crashes). Nothing is built until the speaker button unmutes the first time;
@@ -2663,6 +2664,9 @@ async function main() {
     if (settle) maxMs += 25000;
     const t0 = performance.now();
     traceMark(`hold ${label || "?"} start`);
+    // (claude/spawn3 debug) one trace per hold: a second hold with the same label (the falcon start holds twice) gets #2
+    let tkey = label || "?"; for (let i = 2; window.__areaTrace?.[tkey]?.end != null; i++) tkey = `${label || "?"}#${i}`;
+    ((window.__areaTrace ||= {})[tkey] ||= {}).at = Math.round(t0);
     openHoldWorkers(2);
     const built = manifest.tiles.filter((t) => t.status !== "missing");
     const gap = (t) => Math.max(t.bounds.x[0] - x, 0, x - t.bounds.x[1], t.bounds.z[0] - z, 0, z - t.bounds.z[1]);
@@ -2677,7 +2681,8 @@ async function main() {
     const needLite = built.filter((t) => { const [tx, tz] = ctr(t); return Math.max(Math.abs(tx - hx), Math.abs(tz - hz)) / T <= far + 0.01 && gap(t) <= liteNear; }).map((t) => t.name);
     const has = (n) => world.tiles.some((t) => t.name === n);
     const needSet = new Set(needFull);
-    let q = 0, frames = 0, maxPipes = 1, maxJobs = 1;
+    let q = 0, frames = 0, maxPipes = 1, maxJobs = 1, restOkAt = null;
+    const seenAt = new Map();
     const st = { full: 0, lite: 0, jobs: 0, pipes: 0 };
     while (performance.now() - t0 < maxMs) {
       if (!busy) busy = (async () => { while (await stream()); })().finally(() => { busy = null; });
@@ -2723,10 +2728,18 @@ async function main() {
       // of serial compile queue after the cover; once loaded they compile in slices and show when done, the pipelines async)
       const settled = !settle || (gatesPending() === 0 && (!SETTLE_ALL || compileJobsLeft((names) => nearModel(names, x, z, 1e9)) === 0) && performance.now() - lastLongFrame > 1000 && !(NIGHT_HOLD && cityNight?.warmPending?.({ x, z, r: near })));   // (perf8 ?nighthold=old: the lamp-shadow warm-up of what the area brought done too; claude/nightload: at night the spawn ring's stand-in keys, cityNight.js nightStep)
       const gpuOk = st.jobs === 0 && st.pipes === 0 && fadeShadowLeft === 0 && settled;
-      q = tilesOk && gpuOk ? q + 1 : 0;
+      // (claude/spawn3, rule spawn-leaves-placed, ?spawn3=old: not waited for) the ground leaves round the spawn placed (their
+      // field from the overhead bake there), at most LEAF_HOLD_MAX ms past the other conditions
+      if (tilesOk && gpuOk) restOkAt ??= performance.now(); else restOkAt = null;
+      if (LEAF_HOLD) for (const n of needFull) if (!seenAt.has(n) && has(n)) seenAt.set(n, frames === 1 ? -Infinity : performance.now());   // (when each needed tile joined the world: its ground)
+      const leaf = LEAF_HOLD ? leavesState(cityLeaves, x, z, camera.position, Math.max(-Infinity, ...seenAt.values())) : null;
+      // (a field older than a tile it covers: ask the weather for a bake now, once per tile arrival, not every 30 s)
+      if (leaf && !leaf.ok && leaf.newest > (cityWeather.bakeStartAt ?? -Infinity)) cityWeather.wantBake = true;
+      const leavesOk = !leaf || leaf.ok || (restOkAt != null && performance.now() - restOkAt > LEAF_HOLD_MAX);
+      q = tilesOk && gpuOk && leavesOk ? q + 1 : 0;
       // (perf8 debug: when each condition first held, ms after the start of the hold: window.__areaTrace)
-      { const tr = ((window.__areaTrace ||= {})[label || "?"] ||= {}), now = Math.round(performance.now() - t0); if (tilesOk) tr.tiles ??= now; if (st.jobs === 0) tr.nearJobs ??= now; if (st.pipes === 0) tr.pipes ??= now; if (gatesPending() === 0) tr.gates ??= now; if (settled) tr.settled ??= now; if (fadeShadowLeft === 0) tr.fadeShadow ??= now; if (tilesOk && gpuOk) tr.all ??= now; tr.night = cityNight?.warmPending?.({ x, z, r: near }) ?? null;
-        if (fadeShadowLeft) delete tr.fadeShadow; if (!(tilesOk && gpuOk)) delete tr.all;
+      { const tr = ((window.__areaTrace ||= {})[tkey] ||= {}), now = Math.round(performance.now() - t0); if (tilesOk) tr.tiles ??= now; if (st.jobs === 0) tr.nearJobs ??= now; if (st.pipes === 0) tr.pipes ??= now; if (gatesPending() === 0) tr.gates ??= now; if (settled) tr.settled ??= now; if (fadeShadowLeft === 0) tr.fadeShadow ??= now; if (tilesOk && gpuOk && leavesOk) tr.all ??= now; if (leavesOk) tr.leaves ??= now; else delete tr.leaves; if (leaf) tr.leafWhy = leaf.why; tr.night = cityNight?.warmPending?.({ x, z, r: near }) ?? null;
+        if (fadeShadowLeft) delete tr.fadeShadow; if (!(tilesOk && gpuOk && leavesOk)) delete tr.all;
         if (!tilesOk) delete tr.tiles; if (st.jobs) delete tr.nearJobs; if (st.pipes) delete tr.pipes; if (!settled) delete tr.settled; tr.st = { ...st }; }
       holdThrottle = HOLD_THROTTLE && !(tilesOk && gpuOk);
       // the bar: tiles 70 %, shaders 25 %, the quiet frames the rest
@@ -2742,7 +2755,7 @@ async function main() {
     const r = { ms: Math.round(performance.now() - t0), frames, full: needFull.length, lite: needLite.length, ok: q >= quiet, ...st };
     log(`area ready${label ? ` (${label})` : ""}: ${r.ms} ms, ${r.full} full + ${r.lite} far tiles, ${frames} frames${r.ok ? "" : " (time limit)"}`);
     window.__areaReady = r;
-    { const tr = window.__areaTrace?.[label || "?"]; if (tr) { tr.end = r.ms; tr.ok = r.ok; } }
+    { const tr = window.__areaTrace?.[tkey]; if (tr) { tr.end = r.ms; tr.ok = r.ok; } }
     return r;
   };
   // teleport: park the camera over the target (orbit), let the streaming load the tile under it (the orbit target
