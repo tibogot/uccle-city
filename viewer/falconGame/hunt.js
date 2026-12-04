@@ -25,6 +25,7 @@ import { FUN, strikeScale } from "../falconFlight/falconFun.js";
 import { THROTTLE, DIVE, DIVE_OLD, THROTTLE_OLD } from "../falconFlight/falconStoop.js";
 import { CATCH_OLD } from "../falconFlight/falconStrike.js";
 import { capOf } from "../game/gameKeys.js";
+import { arrowOverMarker } from "./hudDeclutter.js";
 // (claude/falconB3) the energy bar, the meal's chip, the litter's chip / arrow (falconEat.js, litter.js)
 import { EAT_OLD, EAT } from "../falconFlight/falconEat.js";
 
@@ -426,6 +427,7 @@ export class FalconHunt {
     const behind = v.z > 1;
     if (behind) { x = -x; y = -y; }
     const inside = !behind && Math.abs(x) < 0.85 && Math.abs(y) < 0.8;
+    if (home && home === g.carryHome && arrowOverMarker(home, !behind)) return off();   // (rule hud-labels-declutter: the bin's own ring + label mark it)
     if (!inside) { const m = Math.max(Math.abs(x) / 0.85, Math.abs(y) / 0.8, 1e-3); x /= m; y /= m; }
     const px = (x * 0.5 + 0.5) * innerWidth, py = (-y * 0.5 + 0.5) * innerHeight;
     const ang = inside ? Math.PI : Math.atan2(x * innerWidth, y * innerHeight);
