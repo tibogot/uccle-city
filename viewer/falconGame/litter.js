@@ -30,6 +30,10 @@ import { InstancePrev } from "../instMotion.js";
 import { ItemField, ITEM, KINDS, ST, GRAB, BIN, ROUND, predictFall, CleanupRound, placeLitter } from "./falconItems.js";
 import { PLACE } from "../falconFlight/church.js";
 import { capOf } from "../game/gameKeys.js";
+import { declutterLabels } from "./hudDeclutter.js";
+
+// ?smallfix2=old (claude/smallfix2): the bin labels as before (no declutter: two near bins' labels drawn over each other)
+const SMALLFIX2_OLD = typeof location !== "undefined" && /[?&]smallfix2=old(&|$)/.test(location.search);
 
 export const FIELD_N = 40;
 export const SCALE = 1.6;                      // (readable from the chase camera; the pigeons fly at 1.4 x in the flight)
@@ -47,6 +51,7 @@ const CSS = `
 .fg .fg-bin.on { display: block; } .fg .fg-bin.hot { border-color: #8ef0a6; box-shadow: 0 0 16px rgba(120,240,150,.7); }
 .fg .fg-bin span { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 3px; font-size: 11px; font-weight: 800; white-space: nowrap; color: #bfe3ff; text-shadow: 0 1px 3px rgba(0,0,0,.85); }
 .fg .fg-bin.hot span { color: #b8f5c8; }
+.fg .fg-bin.up span { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 3px; } .fg .fg-bin.nolab span { display: none; }
 .fg .fg-aim { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; display: none; will-change: transform; }
 .fg .fg-aim.on { display: block; }
 .fg .fg-aim::before, .fg .fg-aim::after { content: ""; position: absolute; background: rgba(255,255,255,.85); box-shadow: 0 0 3px rgba(0,0,0,.8); }
@@ -411,17 +416,27 @@ export class FalconLitter {
       v = P.t < Infinity ? this.proj(P.x, top, P.z) : null;
       this.cls("aim", E.aim, "on", !!v); this.cls("aim", E.aim, "hot", hot >= 0);
       if (v) E.aim.style.transform = `translate(${((v.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(1)}px)`;
+      const LB = (this._lb ??= E.bins.map(() => ({ on: false, x: 0, y: 0, text: "", pri: 0, show: false, up: false })));
       for (let k = 0; k < E.bins.length; k++) {
-        const b = nb[k], B = b >= 0 ? F.bins[b] : null, vb = B ? this.proj(B.x, B.y + BIN.top, B.z) : null;
+        const b = nb[k], B = b >= 0 ? F.bins[b] : null, vb = B ? this.proj(B.x, B.y + BIN.top, B.z) : null, it = LB[k];
         this.cls(`bin${k}`, E.bins[k], "on", !!vb); this.cls(`bin${k}`, E.bins[k], "hot", !!B && b === hot);
+        it.on = !!vb;
         if (vb) {
-          E.bins[k].style.transform = `translate(${((vb.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((-vb.y * 0.5 + 0.5) * H).toFixed(1)}px)`;
-          this.set(`binL${k}`, E.binL[k], b === hot ? `${capOf("KeyG")} DROP!` : `BIN · ${Math.round(Math.hypot(B.x - f.pos.x, B.z - f.pos.z) / 5) * 5} m`);
+          it.x = (vb.x * 0.5 + 0.5) * W; it.y = (-vb.y * 0.5 + 0.5) * H;
+          E.bins[k].style.transform = `translate(${it.x.toFixed(1)}px, ${it.y.toFixed(1)}px)`;
+          it.text = b === hot ? `${capOf("KeyG")} DROP!` : `BIN · ${Math.round(Math.hypot(B.x - f.pos.x, B.z - f.pos.z) / 5) * 5} m`;
+          it.pri = (b === hot ? 0 : 2) + k;          // (the hot bin first, then the nearer: nb is nearest first)
+          this.set(`binL${k}`, E.binL[k], it.text);
         }
+      }
+      // (rule hud-labels-declutter) the two labels never drawn over each other: under / over the ring, else hidden
+      if (!SMALLFIX2_OLD) {
+        declutterLabels(LB);
+        for (let k = 0; k < E.bins.length; k++) { this.cls(`bin${k}`, E.bins[k], "up", LB[k].on && LB[k].up); this.cls(`bin${k}`, E.bins[k], "nolab", LB[k].on && !LB[k].show); }
       }
       // the arrow (hunt.js) to the nearest bin
       const B = nb[0] >= 0 ? F.bins[nb[0]] : null, Hm = this._home;
-      if (B) { Hm.x = B.x; Hm.y = B.y + BIN.top; Hm.z = B.z; Hm.label = "the bin"; g.carryHome = Hm; } else g.carryHome = null;
+      if (B) { Hm.x = B.x; Hm.y = B.y + BIN.top; Hm.z = B.z; Hm.label = "the bin"; Hm.marked = !SMALLFIX2_OLD && LB[0].on; g.carryHome = Hm; } else g.carryHome = null;   // (marked: the arrow hides over the ring, hudDeclutter arrowOverMarker)
       g.holdChip = `${F.kindName(i0).toUpperCase()} · ${capOf("KeyG")} over a bin`;
     } else {
       this.cls("aim", E.aim, "on", false);
