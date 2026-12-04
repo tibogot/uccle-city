@@ -901,6 +901,7 @@ function tileData(entry, lite = false, viaBoot = false, viaHold = false, why = "
     balcony: params.get("balcony") !== "old",                                                       // claude/balcony (rule 27): the blocks' balconies closed at the sides (facadeGeom.js balcony), ?balcony=old = slab + front parapet only (open ends)
     smallfix2: params.get("smallfix2") !== "old",                                                   // claude/smallfix2 (rule coplanar-gap-over-overlap): the roof clean-up measures the gap over the overlap (Av. Maxime Van Praag 1); ?smallfix2=old = at the corners
     leafz: params.get("leafz") !== "old",                                                         // claude/leafz (rules strip-merge-whole-span, one-parapet-per-edge, one-buttress-per-spot): the last facade z-fights (Alsemberg 1033A, Gabrielle 48, Van Hamme 56); ?leafz=old = as before
+    collide3: params.get("collide3") !== "old",                                                     // claude/collide3 (rule stairs-climbable): the door steps reach the pavement (kit: up to 5 more, maison de maître: up to 3 more; no first riser over 0.25 m) and are walker colliders; ?collide3=old = as before
     zfight: params.get("zfight") !== "old",                                                       // claude/zfight (rule 34): overlapping coplanar UrbIS triangles cut, the steps' buried soffits left out (facadeGeom.js, viewer/coplanarClean.js), the ivy off the shopfronts; ?zfight=old = as before (z-fighting roofs / walls)
     garageEv: params.get("garageev") !== "old",                                                     // claude/facades5 (rule garage-needs-drive): a garage door only with a car way in front (data/bldclass drive), ?garageev=old = every bel-etage + 45 % of the villas by a coin
     stripFit: params.get("stripfit") !== "old",                                                     // claude/facades5 (rule strip-square-to-edge): each cornice / band / eaves strip square to its own edge so collinear pieces merge (facadeGeom.js emitStrips), ?stripfit=old = the face's mean normal (overlapping cornice pieces z-fighting)
@@ -1554,7 +1555,7 @@ async function loadTile(entry, { layers, contourOn, verbose, why = "stream" }) {
   // (kit: the façade kit's placements, read-only: the falcon's perches on the sills / railings, viewer/falconFlight/cityGymWorld.js;
   // roofCols: the roof kit's stacks / housings as boxes [x0, z0, x1, z1, top]: its chimneys, and where the drawn roof grid's
   // stamps are a box's, not the roof's)
-  return { name: entry.name, hm, roads, net: ni, bounds, feats, dispose, roofAt, roofs: rf, drive, drawn, lift: fit?.lift, groups: Object.values(own), kit: B.kit ?? null, roofCols };
+  return { name: entry.name, hm, roads, net: ni, bounds, feats, dispose, roofAt, roofs: rf, drive, drawn, lift: fit?.lift, groups: Object.values(own), kit: B.kit ?? null, steps: B.steps ?? null, tunnelLid: ni.tunnels?.lidCells ?? null, roofCols };
 }
 
 // ------------------------------------------------------------------ main

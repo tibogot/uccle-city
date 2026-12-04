@@ -28,11 +28,13 @@ async function ridges({ tiles, place, R, lift = 0.02 }) {
   return new Float32Array(out);
 }
 
-function raster({ pos, step = 1, under = false, flat = false }) {
+function raster({ pos, step = 1, under = false, flat = false, layers = false, extra = null }) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = -Infinity;
   for (let i = 0; i < pos.length; i += 3) {
     x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); top = Math.max(top, pos[i + 1]);
   }
+  // (collide3) a layered proxy's solid-only triangles (a collision mesh) widen the raster too
+  if (layers && extra) for (let i = 0; i < extra.length; i += 3) { x0 = Math.min(x0, extra[i]); x1 = Math.max(x1, extra[i]); z0 = Math.min(z0, extra[i + 2]); z1 = Math.max(z1, extra[i + 2]); }
   x0 = Math.floor(x0 / step) * step - step; z0 = Math.floor(z0 / step) * step - step;
   const nx = Math.ceil((x1 - x0) / step) + 2, nz = Math.ceil((z1 - z0) / step) + 2;
   const data = new Float32Array(nx * nz).fill(-1e9);
@@ -111,7 +113,84 @@ function raster({ pos, step = 1, under = false, flat = false }) {
   }
   // the model's highest cell (the replaced UrbIS envelope's top is read from the roof grid there)
   let hi = 0; for (let k = 1; k < data.length; k++) if (data[k] > data[hi]) hi = k;
-  return { x0, z0, nx, nz, step, data, cover, low, land, top, hx: x0 + ((hi % nx) + 0.5) * step, hz: z0 + (Math.floor(hi / nx) + 0.5) * step };
+  // (claude/collide3, rule falcon-passages-open) `layers`: the SOLID INTERVALS of every cell, so a model with a drawn way
+  // in (Stalle's open west door and its nave, the Calevoet underpass's stair wells and corridor) is open where it is
+  // drawn open: { start, lo, hi, land } (cityStream.js column() reads them instead of the cell's highest point)
+  const lay = layers ? layerCells(pos, extra, x0, z0, nx, nz, step) : null;
+  if (lay && extra) for (let k = 1; k < extra.length; k += 3) if (extra[k] > top) top = extra[k];
+  return { x0, z0, nx, nz, step, data, cover, low, land, top, lay, hx: x0 + ((hi % nx) + 0.5) * step, hz: z0 + (Math.floor(hi / nx) + 0.5) * step };
+}
+
+/** the gap under which two solid pieces of one cell count as one (a slit the bird's 0.35 m radius cannot pass anyway) */
+export const LAYER_GAP = 0.3;
+/**
+ * (claude/collide3) the solid intervals per cell: every triangle is CLIPPED to each cell's column (Sutherland-Hodgman on
+ * the 3D triangle against the cell's four side planes: exact, walls included), its clip's lowest / highest point is one
+ * piece [lo, hi]; a cell's pieces sorted by lo and merged where the next starts within LAYER_GAP of the current's top.
+ * pos: the DRAWN triangles; extra: solid-only triangles (a collision mesh: never a landing). An interval is a landing
+ * (land 1) when its top is a DRAWN level piece (its own height range within 3 cm) and each of the 4 neighbour cells has
+ * an interval topped within 3 cm of it (no edge in the cell: rule falcon-land-drawn).
+ */
+function layerCells(pos, extra, x0, z0, nx, nz, step) {
+  const N = nx * nz, cells = new Array(N);
+  const P = new Float64Array(30), Q = new Float64Array(30);
+  const clip = (src, n, ax, sgn, c, dst) => {        // keep sgn * (p[ax] - c) >= 0
+    let m = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ai = i * 3, aj = j * 3;
+      const di = sgn * (src[ai + ax] - c), dj = sgn * (src[aj + ax] - c);
+      if (di >= 0) { dst[m * 3] = src[ai]; dst[m * 3 + 1] = src[ai + 1]; dst[m * 3 + 2] = src[ai + 2]; m++; }
+      if ((di >= 0) !== (dj >= 0)) { const t = di / (di - dj); for (let a = 0; a < 3; a++) dst[m * 3 + a] = src[ai + a] + (src[aj + a] - src[ai + a]) * t; m++; }
+    }
+    return m;
+  };
+  const add = (arr, drawn) => {
+    for (let t = 0; t + 8 < arr.length; t += 9) {
+      const ax = arr[t], az = arr[t + 2], bx = arr[t + 3], bz = arr[t + 5], cx = arr[t + 6], cz = arr[t + 8];
+      const level = Math.max(arr[t + 1], arr[t + 4], arr[t + 7]) - Math.min(arr[t + 1], arr[t + 4], arr[t + 7]) < 0.03;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / step)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / step));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / step)), j1 = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / step));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        for (let a = 0; a < 9; a++) P[a] = arr[t + a];
+        const xa = x0 + i * step, za = z0 + j * step;
+        let n = clip(P, 3, 0, 1, xa, Q); if (n < 3) continue;
+        n = clip(Q, n, 0, -1, xa + step, P); if (n < 3) continue;
+        n = clip(P, n, 2, 1, za, Q); if (n < 3) continue;
+        n = clip(Q, n, 2, -1, za + step, P); if (n < 3) continue;
+        let lo = Infinity, hi = -Infinity;
+        for (let v = 0; v < n; v++) { const y = P[v * 3 + 1]; if (y < lo) lo = y; if (y > hi) hi = y; }
+        (cells[j * nx + i] ??= []).push(lo, hi, drawn && level ? 1 : 0);
+      }
+    }
+  };
+  add(pos, true);
+  if (extra?.length) add(extra, false);
+  const start = new Uint32Array(N + 1), LO = [], HI = [], FLAT = [];
+  for (let k = 0; k < N; k++) {
+    start[k] = LO.length;
+    const c = cells[k]; if (!c) continue;
+    const ord = []; for (let q = 0; q < c.length; q += 3) ord.push(q);
+    ord.sort((a, b) => c[a] - c[b]);
+    let lo = c[ord[0]], hi = c[ord[0] + 1], flat = c[ord[0] + 2];
+    for (let s = 1; s <= ord.length; s++) {
+      const q = ord[s];
+      if (s < ord.length && c[q] <= hi + LAYER_GAP) {
+        if (c[q + 1] > hi + 0.03) { hi = c[q + 1]; flat = c[q + 2]; }
+        else if (c[q + 1] > hi - 0.03) { if (!c[q + 2]) flat = 0; else if (c[q + 1] > hi) hi = c[q + 1]; }   // a steep / undrawn piece at the top: no landing
+        continue;
+      }
+      LO.push(lo); HI.push(hi); FLAT.push(flat);
+      if (s < ord.length) { lo = c[q]; hi = c[q + 1]; flat = c[q + 2]; }
+    }
+  }
+  start[N] = LO.length;
+  const lo = Float32Array.from(LO), hi = Float32Array.from(HI), land = new Uint8Array(LO.length);
+  const topNear = (k, y) => { for (let q = start[k]; q < start[k + 1]; q++) if (Math.abs(hi[q] - y) < 0.03) return true; return false; };
+  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const k = j * nx + i;
+    for (let q = start[k]; q < start[k + 1]; q++) if (FLAT[q] && topNear(k - 1, hi[q]) && topNear(k + 1, hi[q]) && topNear(k - nx, hi[q]) && topNear(k + nx, hi[q])) land[q] = 1;
+  }
+  return { start, lo, hi, land };
 }
 
 // the vendor's variant per tree index (vendor/stylized-trees: rng(i * 7919 + 13) -> floor(x * variants))
@@ -149,7 +228,7 @@ self.onmessage = async (e) => {
   const { id, kind } = e.data;
   try {
     if (kind === "ridges") { const r = await ridges(e.data); self.postMessage({ id, r }, [r.buffer]); }
-    else if (kind === "raster") { const r = raster(e.data); self.postMessage({ id, r }, [r.data.buffer, r.cover.buffer, ...(r.low ? [r.low.buffer] : []), ...(r.land ? [r.land.buffer] : [])]); }
+    else if (kind === "raster") { const r = raster(e.data); self.postMessage({ id, r }, [r.data.buffer, r.cover.buffer, ...(r.low ? [r.low.buffer] : []), ...(r.land ? [r.land.buffer] : []), ...(r.lay ? [r.lay.start.buffer, r.lay.lo.buffer, r.lay.hi.buffer, r.lay.land.buffer] : [])]); }
     else if (kind === "trees") { const r = trees(e.data); self.postMessage({ id, r }, [r.T.buffer, r.start.buffer, r.idx.buffer]); }
     else throw new Error(`unknown job ${kind}`);
   } catch (err) { self.postMessage({ id, error: err.message }); }
