@@ -62,14 +62,31 @@ export async function meanOf(renderer, node) {   // (exported for debug/A-B chec
   throw new Error("far merge: a slot bake never landed");
 }
 /** a slot material's mean albedo (linear) and roughness */
+// SPAWN3 (rule shared-node-builds; ?spawn3=old = one bake per material): the bake reads only the slot's colour and
+// roughness NODES (and plain numbers), so two materials that share those node objects (the library's copies,
+// materials/shipped.js; the hero bridges' slot copies) have the same means: baked once (each bake = 2 node builds + 2
+// GPU readbacks under the play loader)
+const SHARE_BAKES = typeof location === "undefined" || !/[?&]spawn3=old(&|$)/.test(location.search);
+const nodeBakes = new WeakMap();      // colour node -> Map(roughness node | number -> Promise)
 function slotMeans(renderer, mat) {
-  if (!bakeCache.has(mat)) bakeCache.set(mat, (async () => {
+  const cn = mat.userData?.farBase ?? mat.colorNode;
+  if (SHARE_BAKES && cn?.isNode && !bakeCache.has(mat)) {
+    let m = nodeBakes.get(cn); if (!m) nodeBakes.set(cn, (m = new Map()));
+    const rk = mat.roughnessNode ?? `r${mat.roughness ?? 0.9}`;
+    let p = m.get(rk);
+    if (!p) { m.set(rk, (p = slotMeansOf(renderer, mat))); }
+    bakeCache.set(mat, p.then((r) => ({ ...r, metal: mat.metalness ?? 0 })));
+  }
+  if (!bakeCache.has(mat)) bakeCache.set(mat, slotMeansOf(renderer, mat));
+  return bakeCache.get(mat);
+}
+function slotMeansOf(renderer, mat) {
+  return (async () => {
     const colNode = mat.userData?.farBase ?? mat.colorNode ?? (mat.map ? texture(mat.map, uv()).rgb.mul(vec3(mat.color.r, mat.color.g, mat.color.b)) : vec3(mat.color.r, mat.color.g, mat.color.b));
     const col = await meanOf(renderer, colNode);
     const rough = mat.roughnessNode ? (await meanOf(renderer, vec3(mat.roughnessNode)))[0] : mat.roughness ?? 0.9;
     return { col, rough: Math.min(1, Math.max(0.04, rough)), metal: mat.metalness ?? 0 };
-  })());
-  return bakeCache.get(mat);
+  })();
 }
 
 /** merge `level`'s opaque meshes into one; returns { before, after } draw counts (null: nothing done) */

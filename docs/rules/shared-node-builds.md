@@ -1,0 +1,10 @@
+---
+status: provisional
+added: 2026-12-04
+check: `sharedbuilds` (tools/audit/sharedBuildsCheck.mjs: the real viewer/materials/shipped.js + library.js, viewer/rail/bridgeModel.js and viewer/farMerge.js in node over three r187: two library copies, two hero bridges' slot copies and their fading copies have ONE build key, a call with its own look builds its own, two materials sharing their nodes are baked once by the far-LOD merge; self-test: under ?spawn3=old the same checks find the repeats; the wiring and the AO weight)
+---
+**Rule.** Materials that differ only by per-material values (a texture, a number) share their node OBJECTS: one template per kind, the others copies of it (clone keeps the node references), each with its own values through properties three binds per material (map, aoMap, ...: `materialReference`, the built-in material nodes). Never a fresh TSL graph per copy for the same shader. A bake or cache that reads a material's nodes is keyed by those nodes, not by the material object.
+
+**Why.** three r187 keys a node build (the main-thread TSL -> WGSL build, 5-40 ms each) by the material's node objects, not by the WGSL it produces: graphs made of new nodes build again even when the code is identical (programs and pipelines are then shared by text, the build is paid anyway). Measured 2026-12-04 (police / falcon warm boots, a probe hashing each build's WGSL, tools/perf/spawn3AB.mjs): ~half of all node builds of a game start repeated an earlier build's WGSL (~1000 of ~2100, 6-9 s of main thread); the node builds were the main thread's biggest load under the play loader, which is what the time to play waits on. The top repeats: the far-LOD merge's slot bakes (farMerge.js meanOf: a MeshBasic material per slot of every landmark / bridge, ~190 repeats), the hero bridges' library slots (each bridge its own createMaterial and texture(aoTex) node, x scene pass, fading copy, shadow pass). docs/perf/SPAWN3_2026-12-04.md.
+
+**Switch.** `?spawn3=old` = as before (a new library material per call, a texture node per bridge, one bake per material).

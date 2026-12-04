@@ -283,6 +283,7 @@ export const cityWeather = {
   /** Mark what the bake sees (solid / canopy / road), then bake round the camera (async; the frame goes on). */
   async bake(camPos, cam) {
     this.baking = true; this.wantBake = false;
+    this.bakeStartAt = performance.now();             // (claude/spawn3: what the bake can see was marked from here: leaves/leafHold.js)
     try {
       const t0 = performance.now();
       const n = this.mark();
