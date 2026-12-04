@@ -18,6 +18,39 @@ December sun, on the snow days white roofs and lawns, clearly visible from 55-85
 `observatory_xmas` / `observatory_snow` (`?tile=H5&day=340` / `&day=356`), `townhall_xmas` / `townhall_snow`
 (`?tile=D3&day=340` / `&day=356`), 259-284 KB AVIF, 277-283 KB JPG. `?coverseason=old` = the boot cover July.
 
+## HIP RIBS AND CHALET FEET ON THE SNOW DAYS (claude/xmas3, 2026-12-04; `?xmas3=old` = both as before)
+
+1. **The dark dashed line along the roof hips** (rules rib-shoulders-reach-roof + snow-on-roof-details, gate row
+   `xmas3`). Root cause: the hip / ridge RIB (viewer/facadeGeom.js `beam`, the dark 0.72 x roof cap colour), not the
+   snow: (a) its section was fixed (shoulders' lower edges 4.9 cm under the crease), so over any slope steeper than ~21
+   deg across the crease it floated (a 50 deg roof's hip: 3.5 cm, a 45 deg gable's ridge: 8 cm; 2,355 of the 3,002 ribs
+   of E4 + I6) with the shaded roof visible under it; (b) the detail material was the one building material without the
+   weather, so on the snow days the rib stayed dark on the white roof, half buried in the 6-12 cm snow layer: dashes.
+   Fix: each shoulder reaches 2 cm into its own face (`beamDrops`, from the two faces' normals; a mansard curb's steep
+   face up to 0.8 m); the details weatherized (`wxMat(detailMat)`, snow range 0.12-0.4 up for the skirted shoulders;
+   uniform-gated: a dry day costs nothing): ribs, sills, copings and eaves boards whiten with the roofs. Checked in
+   summer (day 200): the rib sits on the slates, no line under it. Census on the tiles E4 + I6: floating ribs 2,355 -> 0.
+   (Found on the way, not fixed: 1 building in E4, UrbIS 1589384, has 15 m of hip with a T-vertex on one side only: its
+   rib is missing there; the exact-edge pairing, listed.)
+2. **Bare cobbles along the market chalets' fronts and feet** (rule market-stalls-shelter, row `xmas3`). Root cause: the
+   chalets were baked SOLID in the weather's overhead map: their propped shutters (2.2 m up, 1.1 m out) and roof edges
+   read as eaves (ground exposure 0.17) and the snow layer stopped at their outline: a hard-edged strip of bare setts
+   under every shutter and round the feet (day 356). Fix: the chalet's body (wood, trim, shutter, garland, interior) is
+   baked as shelter like the street furniture and bus shelters (viewer/weather/cityWeather.js `STALL_RE`); its roof felt
+   and fake snow stay solid (the layer still lies on its roof). The snow now runs to the chalet walls.
+   Left (listed): under the Saint-Job fir's crown a patch of bare setts remains (a dense fir 2-3 m up shelters the
+   ground: plausible, but its edge is hard).
+
+Shots (`C:/Users/tibog/Downloads/uccle-jobs/xmas3-shots/`): `hip-356-mid-before|after`, `hip-356-close-before|after`
+(Av. near the parvis Saint-Pierre, UrbIS 1714277), `hip-200-close-after` (summer); `chalet-356-front-before|after`,
+`chalet-356-aisle-before|after`, `chalet-356-top-before|after` (Place Saint-Job, `&with=weather&day=356`).
+
+Final Christmas look (2026-12-04, `&with=weather`, both squares, days 340 dry and 356 snow, midday and night): the fir
+(star, LEDs, baubles), the chalets (snowed roofs, warm interiors), the shop garlands and window strands all read; no new
+defect. Shots `look-stjob-340|356-day|night`, `look-stpierre-340|356-day|night` in the same folder.
+Gate `--changed --serial`: 108 rows run, all pass (2840 s, allocbudget incl.). Tours: xmas3_1204 vs
+foundation_98125154_nopeds 0 of 22 flagged; xmas3_1204_xmas vs foundation_98125154_xmas_nopeds 0 of 27 flagged.
+
 ## THREE LEFTOVERS FIXED (claude/xmasfix, 2026-12-03; `?xmasfix=old` = all three as before)
 
 The "Open" items (1), (2) and (4) of the go-live check below.
@@ -60,7 +93,7 @@ bare paver triangle in the white sett street, now the junction is one white sett
 in the setts, now setts throughout. (2) `roof-356-*` (E4 roofs west of the parvis) and `roofsj-356-*` (Saint-Job): the
 teeth along the ridges and hips are gone (crops `roof-356-ridgecrop-*`, `roof-356-hipcrop-*`); a fine feathering of the
 lit hip edge remains, far under the old teeth. The dark dashed line along some hips is NOT the snow (it stays with the
-snow layer hidden: the roof's hip line, listed). (3) `chalet-*`: smooth scallops, sprigs all round, from under the awning
+snow layer hidden: the roof's hip line, listed): FIXED (claude/xmas3, the hip rib, see above). (3) `chalet-*`: smooth scallops, sprigs all round, from under the awning
 too. GPU (`?gputime=1`, Place Saint-Job, day 356, RED machine: GPU at a power cap, 76 C, 3 GB free, another agent on
 the GPU): four alternated loads new / old / new / old, street 7.08 / 5.64 / 5.44 / 4.39 ms and chalets 8.98 / 5.51 / 5.31
 / 4.78 ms p50: a steady drift of the machine, no step between the variants; in one page the chalets' meshes on / off
