@@ -17,10 +17,12 @@ import { loadStreetKit, StreetKitPool, PIECES, PLATE_SIZE, AXIS, streetKitSource
 import { Streamer, MARGIN } from "../instanceStream.js";
 import { cityProps } from "../props/cityProps.js";
 import { lampKeepClear } from "./villoFootprint.js";
+import { plateOld } from "../streetlife/plateFit.js";
 
 const qs = new URLSearchParams(location.search);
 const DATA = new URL("../../data/streetkit/", import.meta.url);
 const PROPS_OLD = qs.get("streetprops") === "old";
+const NODEFIX_OLD = qs.get("nodefix") === "old";         // (claude/nodefix, rule plate-on-mount-along-street) the plate posts before tools/streetlife/plateFit.mjs
 const VILLOROW_OLD = qs.get("villorow") === "old";       // (claude/fixes4, rule villo-row-clear) the lamps 1.2 m off each dock point as before
 
 /** (streetprops, rule 30) ?streetprops=old: the doc as before the class D fixes: the signs of the old rules (signsOld,
@@ -119,7 +121,7 @@ export const cityStreetKit = {
   },
   fetchTile(name) {
     if (!this.on) return Promise.resolve(null);
-    const doc = fetch(new URL(`${name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).then((d) => (PROPS_OLD ? streetKitOld(d) : d)).catch(() => null);
+    const doc = fetch(new URL(`${name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).then((d) => (NODEFIX_OLD && d ? plateOld(null, d).sk : d)).then((d) => (PROPS_OLD ? streetKitOld(d) : d)).catch(() => null);
     return ARTSIGNS ? Promise.all([doc, artIslands()]).then(([d, isl]) => (d && isl.length ? signsOffIslands(d, isl) : d)) : doc;
   },
   /** a cars.js `place` (x, z, yaw) -> { x, z, yaw } | null that leaves the Villo stations' parking-lane space free */
