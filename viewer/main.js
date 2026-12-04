@@ -11,7 +11,6 @@ import { traceReq, traceAnswer, traceLoad, traceMark, traceLite } from "./tileTr
 import { laneHits } from "./traffic/borderPark.js";   // trafpark: parked cars under a neighbour tile's lanes
 import { createCarProbe, CARPROBE_OFF } from "./carProbe.js";   // claude/cars1: the cars' reflection probe
 import * as THREE from "three/webgpu";
-import { installNestedWalk } from "./nestedWalk.js";
 import {
   color, float, uniform, positionWorld, normalWorld, fract, min, fwidth, smoothstep, mix, abs, uv, vec3,
 } from "three/tsl";
@@ -1644,7 +1643,6 @@ async function main() {
   log(`renderer: ${backend}`);
 
   const scene = new THREE.Scene();
-  installNestedWalk(renderer, scene);   // (perf8, rule nested-render-walk: a shadow pass nested in the scene pass reuses its matrix walk; ?perf8=old)
   const bootPipes = params.get("warmup") !== "0" ? openBootPipelines(renderer, scene) : null;   // ?warmup=0: old boot, for A/B
   if (params.get("tileshadowwarm") !== "0") { shadowWarm = (roots) => warmShadows(renderer, scene, roots).catch(() => {}); shadowWarmSlow = (roots) => warmShadows(renderer, scene, roots, { perFrame: 1 }).catch(() => {}); }   // boot3 (preCompile); perf7: the late one, one mesh a batch
   setStagedShadowWarm((roots) => warmShadows(renderer, scene, roots, { perFrame: 1 }).catch(() => {}));   // (falconstutter: a staged landmark's released parts)
