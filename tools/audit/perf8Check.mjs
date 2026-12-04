@@ -77,7 +77,7 @@ cams[1].position.set(450, 600, 450); cams[1].lookAt(500, 0, 520);
 for (const c of cams) { c.updateMatrixWorld(); c.updateProjectionMatrix(); }
 const refreshes = { A: 0, B: 0 };
 for (const [S, key] of [[A, "A"], [B, "B"]]) { const r0 = S.set.refresh.bind(S.set); S.set.refresh = () => { refreshes[key]++; return r0(); }; }
-let unchangedUp = 0, unchangedRec = 0, cullEntriesNew = 0, sameRes = true, mirOK = true, writes = 0, unchangedWrites = 0;
+let kept = 0, unchangedUp = 0, unchangedRec = 0, cullEntriesNew = 0, sameRes = true, mirOK = true, writes = 0, unchangedWrites = 0;
 const FRAMES = 400;
 for (let f = 0; f < FRAMES; f++) {
   // the frame's changes: ~1 part in 4 changes (a car in / out, a fade moving), a part empties now and then, a burst grows
@@ -121,6 +121,7 @@ for (let f = 0; f < FRAMES; f++) {
   same &&= A.set.sphere.center.equals(B.set.sphere.center) && A.set.sphere.radius === B.set.sphere.radius;
   if (!same && sameRes) console.log(`  (first difference at frame ${f})`);
   sameRes &&= same;
+  for (const e of A.set.culls) if (e.all.length > e.nAll) kept++;     // (the cull list kept its room: not cut and re-grown a pass)
   // the uploads replayed; the new path's GPU copy equals its CPU arrays
   mirror(A, mirA, stA); mirror(B, mirB, stB);
   for (const [nm] of ATTRS) mirOK &&= eqU(mirA.get(nm).arr, A.set.buf[nm].array);
@@ -128,6 +129,7 @@ for (let f = 0; f < FRAMES; f++) {
 }
 ok(sameRes, `same result old vs new over ${FRAMES} frames (buffers bit for bit, records, chunks / groups / boxes, sphere, visibility, view + shadow cull lists)`);
 ok(mirOK, "the GPU copy (three r187's range upload replayed) equals the CPU buffers every frame: nothing changed is left out");
+ok(kept > 0, `the cull lists are written by index and keep their room (${kept} pass-frames with spare room; old: cut to 0 and re-grown every pass)`);
 ok(A.set.grows > 0 && A.set.reallocs > 0, `grows in place and with new buffers exercised (${A.set.grows} / ${A.set.reallocs})`);
 // the mechanism (the self-test runs these on the old path: they must fail there)
 const mech = (S, st, ref, uUp, uRec, cNew, label) => {

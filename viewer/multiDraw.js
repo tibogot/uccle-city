@@ -318,19 +318,19 @@ export class MultiDrawSet {
     let e = null;
     const CHMAX = this.chMax;
     for (const c of this.culls) if (c.cam === camera) { e = c; break; }
-    if (!e) { e = { cam: camera, frame: -1, gen: 0, vp: new Float64Array(16), all: [], near: new Int32Array(64), sorted: false, lists: new Map(), listsB: new Map() }; this.culls.push(e); if (this.culls.length > 8) this.culls.shift(); }
+    if (!e) { e = { cam: camera, frame: -1, gen: 0, vp: new Float64Array(16), all: [], nAll: 0, near: new Int32Array(64), sorted: false, lists: new Map(), listsB: new Map() }; this.culls.push(e); if (this.culls.length > 8) this.culls.shift(); }
     // (one camera can render several times a frame with other matrices: a point light's 6 cube faces; a cached cull
     // is reused only for the same view-projection)
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     let same = e.frame === frame;
     if (same) { const M = _m.elements, V = e.vp; for (let i = 0; i < 16; i++) if (M[i] !== V[i]) { same = false; break; } }
     if (!same) {
-      e.frame = frame; e.gen++; e.vp.set(_m.elements); e.all.length = 0; e.sorted = false;
+      e.frame = frame; e.gen++; e.vp.set(_m.elements); if (!MD_DIFF) e.all.length = 0; e.sorted = false;
       _frustum.setFromProjectionMatrix(_m, camera.coordinateSystem, camera.reversedDepth);
       for (let i = 0; i < 6; i++) { const p = _frustum.planes[i]; _pl[i * 4] = p.normal.x; _pl[i * 4 + 1] = p.normal.y; _pl[i * 4 + 2] = p.normal.z; _pl[i * 4 + 3] = p.constant; }
       const pad = this.pad, all = e.all, w = camera.matrixWorld.elements, ex = w[12], ey = w[13], ez = w[14];
       const sort = this.sort && SORT_LIVE && camera === VIEW_CAM;
-      let n = 0;
+      let n = 0, na = 0;                                    // (MD_DIFF: `all` written by index, its length never cut: no regrowth a pass)
       for (let k = 0; k < this.parts.length; k++) {
         const P = this.parts[k], b = P.chBox, G = P.gBox;
         for (let gi = 0, c = 0; gi < P.ng; gi++) {
@@ -341,7 +341,7 @@ export class MultiDrawSet {
             const o = c * 6;
             const x0 = b[o] - pad, y0 = b[o + 1] - pad, z0 = b[o + 2] - pad, x1 = b[o + 3] + pad, y1 = b[o + 4] + pad, z1 = b[o + 5] + pad;
             if (g === 1 && outside(x0, y0, z0, x1, y1, z1)) continue;
-            all.push(k, c);
+            if (MD_DIFF) { all[na++] = k; all[na++] = c; } else all.push(k, c);
             if (sort) {
               if (n >= _bk.length) { const K = new Uint8Array(_bk.length * 2); K.set(_bk); _bk = K; }
               const dx = Math.max(x0 - ex, ex - x1, 0), dy = Math.max(y0 - ey, ey - y1, 0), dz = Math.max(z0 - ez, ez - z1, 0);
@@ -351,6 +351,7 @@ export class MultiDrawSet {
           }
         }
       }
+      e.nAll = MD_DIFF ? na : all.length;
       if (sort) {
         if (n > 1) {
           let near = e.near;
@@ -368,9 +369,15 @@ export class MultiDrawSet {
     if (!L) lists.set(v.ranges, (L = { gen: -1, list: [] }));
     if (L.gen !== e.gen) {
       L.gen = e.gen;
-      const src = e.sorted && !blend ? e.near : e.all, list = L.list, R = v.ranges, nn = e.all.length, base = v.base;
-      list.length = 0;
-      for (let i = 0; i < nn; i += 2) if (R[src[i]]) list.push((base + src[i] * CHMAX + src[i + 1]) * 20);
+      const src = e.sorted && !blend ? e.near : e.all, list = L.list, R = v.ranges, nn = e.nAll, base = v.base;
+      if (MD_DIFF) {                                        // (written by index; cut to its count only when it shrank)
+        let m = 0;
+        for (let i = 0; i < nn; i += 2) if (R[src[i]]) list[m++] = (base + src[i] * CHMAX + src[i + 1]) * 20;
+        if (list.length !== m) list.length = m;
+      } else {
+        list.length = 0;
+        for (let i = 0; i < nn; i += 2) if (R[src[i]]) list.push((base + src[i] * CHMAX + src[i + 1]) * 20);
+      }
     }
     return L.list;
   }
@@ -426,7 +433,7 @@ export class MultiDrawSet {
   stats() {
     let chunks = 0, inst = 0;
     for (const p of this.parts) { inst += p.n; chunks += p.nch; }
-    const last = this.culls.map((c) => c.all.length / 2);
+    const last = this.culls.map((c) => (c.nAll ?? c.all.length) / 2);
     return { views: this.views.filter((v) => v.mesh.visible).length, chunks, drawnChunks: last, inst, total: this.total, bufCap: this.bufCap, grows: this.grows || 0, reallocs: this.reallocs || 0 };
   }
 }

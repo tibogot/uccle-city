@@ -20,7 +20,7 @@
 //                car), height + pitch from the ground under the axles, front-wheel steer from the path ahead
 import { signalClock, signalState, untilGreen, RED, AMBER, CYCLE, CYCLE_T } from "./signals.js";
 import { CTRL } from "./trafficGraph.js";
-import { TWIN_OLD } from "./trafficWorld.js";
+import { TWIN_OLD, PROJ_FLAT } from "./trafficWorld.js";
 import { ROLE, routeProject, routePoint } from "./trafMix.js";   // TRAFMIX (docs/TRAFMIX.md): the service roles
 
 export const STEP = 1 / 20;
@@ -184,6 +184,7 @@ export class TrafficSim {
     this.freeSlots = [];         // parking slots vacated by pull-outs (viewer/carFleet.js car objects)
     this._projCtx = { k: 0 };
     this._proj = (gid, along, lat, tx, tz) => this.addObsEntry(gid, along, lat, tx, tz);
+    this._ph = { n: 0, a: new Float64Array(200) };     // (perf8 PROJ_FLAT: the projection's hits, reused)
     this.typeWeights = types.map((t) => t.weight);
   }
 
@@ -482,18 +483,25 @@ export class TrafficSim {
     E.d[e] = along; E.r[e] = r; E.v[e] = O.vx[k] * tx + O.vz[k] * tz; E.nxt[e] = g.ohead[pi]; g.ohead[pi] = e;
     E.need[e] = O.park[k] ? this._need || 1e-3 : 0; E.k[e] = k;
   }
+  /** obstacle k onto the lanes: addObsEntry per hit, in project()'s order (PROJ_FLAT: through the flat hit buffer) */
+  projectObs(k) {
+    const O = this.obs;
+    if (!PROJ_FLAT) { this.W.project(O.x[k], O.z[k], O.r[k] + 1.15, this._proj); return; }
+    const H = this.W.projectInto(O.x[k], O.z[k], O.r[k] + 1.15, this._ph), A = H.a;
+    for (let h = 0, o = 0; h < H.n; h++, o += 5) this.addObsEntry(A[o], A[o + 1], A[o + 2], A[o + 3], A[o + 4]);
+  }
   projectObstacles() {
     this.oe.n = 0;
     const O = this.obs;
     for (let k = 0; k < O.n; k++) {
       this._projCtx.k = k;
-      if (!O.park[k]) { this.W.project(O.x[k], O.z[k], O.r[k] + 1.15, this._proj); continue; }
+      if (!O.park[k]) { this.projectObs(k); continue; }
       // (trafpark: a parked car stands still: its entries are projected once per pose / set of graphs, then copied)
       const c = this.pk.car[k];
       let C = c._tpE;
       if (!C || C.x !== c.x || C.z !== c.z || C.h !== c.heading || C.ver !== this.W.version) {
         this._rec = [];
-        this.W.project(O.x[k], O.z[k], O.r[k] + 1.15, this._proj);
+        this.projectObs(k);
         C = c._tpE = { x: c.x, z: c.z, h: c.heading, ver: this.W.version, list: this._rec };
         this._rec = null;
       }

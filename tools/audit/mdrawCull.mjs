@@ -260,7 +260,7 @@ const MT = await measure(() => {
 const R = MT.value;
 const best = (a) => Math.min(...a), us = (ms) => (ms * 1000).toFixed(1);
 if (process.env.MDRAW_DEBUG) console.log(`sort: best ${us(best(R.vS))} - ${us(best(R.vU))} us, k ${MT.k.toFixed(2)}`);
-const sortMs = Math.max(0, best(R.vS) - best(R.vU)), visible = city.reduce((s, c) => s + c.neu.set.culls.find((e) => e.cam === viewCam).all.length / 2, 0);
+const sortMs = Math.max(0, best(R.vS) - best(R.vU)), visible = city.reduce((s, c) => s + (c.neu.set.culls.find((e) => e.cam === viewCam).nAll ?? 0) / 2, 0);
 ok(timed(sortMs <= 0.02 * MT.k), `sort CPU ${us(sortMs)} us a frame (${visible} visible chunks in ${city.length} sets; target <= 20 us; ${MT.note})`);
 ok(best(R.neu) <= 2 * best(R.old), `whole cull a frame (view + sun + lamp, ${city.length} sets, ${chunksNew} chunks): new ${us(best(R.neu))} us (unsorted ${us(best(R.neuU))}) <= 2 x the 160 m chunks' ${us(best(R.old))} us (${chunksOld} chunks); browser target < 50 us on the real city`);
 
