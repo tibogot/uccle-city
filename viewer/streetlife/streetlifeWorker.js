@@ -5,6 +5,7 @@
 // Reports its time per step.
 import { layoutTile, BOX_STRIDE, WIN_STRIDE, GLASS_STRIDE, PROP_STRIDE } from "./layout.js";
 import { measureLabel, labelSDF, ShelfPacker } from "./sdfText.js";
+import { plateOld, drawnPlates } from "./plateFit.js";
 
 /** per-instance interleaved layout of the box mesh (streetlife.js boxMaterial): iRect, iBox, iBoard, iInk, iSize, iMisc,
  *  iCen (centre xyz + the distance it shrinks away at) */
@@ -15,12 +16,15 @@ export const rangeOf = (sx, sy, sz) => { const s = [Math.abs(sx), Math.abs(sy), 
 
 let terracesP = null;
 self.onmessage = async (e) => {
-  const { id, url, tile, pageW, pageH, stopsUrl, noBubbles, noFuel, noStreetKit, shops, terracesUrl, dropWallPlates, propsOld } = e.data;
+  const { id, url, tile, pageW, pageH, stopsUrl, noBubbles, noFuel, noStreetKit, shops, terracesUrl, dropWallPlates, propsOld, nodefixOld } = e.data;
   const t0 = performance.now(), times = {};
   try {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
     const doc = await r.json();
+    // (claude/nodefix, rule plate-on-mount-along-street) ?nodefix=old: the plates as the builders left them, before
+    // tools/streetlife/plateFit.mjs turned them along their street / onto the drawn wall / a post; else its dropped ones out
+    if (nodefixOld) plateOld(doc, null); else doc.plates = drawnPlates(doc.plates);
     // (streetprops, rule 30) ?streetprops=old: the post plates and bpost boxes where the street life put them, before
     // tools/streetkit/snapProps.mjs moved them out of the road (with their posts)
     if (propsOld) for (const it of [...(doc.plates || []), ...(doc.postboxes || []), ...(doc.glass || [])]) if (it.was) { [it.x, it.y, it.z] = it.was; if (it.was.length > 3) [it.nx, it.nz] = it.was.slice(3); }
