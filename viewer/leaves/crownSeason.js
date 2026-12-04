@@ -62,11 +62,23 @@ export function crownAlbedo(c) {
   // (a crown seen whole is a little less saturated than one leaf: sky light, the leaves' sheen, twigs between them)
   return v.map((x) => (x + (l - x) * CROWN_LUM.desat) * (L / Math.max(l, 1e-6)));
 }
-/** timing of species code s (OTHER: no turn, the floor's thinning only) */
-export function timing(s) {
+/** timing of species code s (OTHER: no turn, the floor's thinning only). (claude/crownslow, rule pure-tables-memo) built
+ *  once per code and frozen: SPECIES is a constant table, and the per-call hex parse + sRGB pow + albedo of four colours
+ *  was ~60 % of the crowns gate row (cardLook / speciesThin call it per card); same values bit for bit, read-only */
+const TIMING = new Map();
+function timingOf(s) {
   const p = SPECIES[s];
   if (!p) return { turn: [400, 401], drop: [300, 334], patch: 6, miner: 0, own: 0, A: REF, B: REF, D: REF, Gr: REF };
   return { turn: p.turn, drop: p.drop, patch: p.patch, miner: p.miner, own: p.ownGreen ?? 0, A: crownAlbedo(lin(p.turnA)), B: crownAlbedo(lin(p.turnB)), D: crownAlbedo(lin(p.dead)), Gr: crownAlbedo(lin(p.green)) };
+}
+export function timing(s) {
+  let T = TIMING.get(s);
+  if (!T) {
+    T = timingOf(s);
+    for (const k of ["A", "B", "D", "Gr"]) if (T[k] !== REF) Object.freeze(T[k]);   // (turn / drop: SPECIES' own arrays, not ours to freeze)
+    TIMING.set(s, Object.freeze(T));
+  }
+  return T;
 }
 /** the share of species s's leaves that has turned on day d (no tree / card shift): the falling leaves' colour */
 export const speciesTurn = (s, d) => { const T = timing(s); return sm(T.turn[0], T.turn[1], d); };
