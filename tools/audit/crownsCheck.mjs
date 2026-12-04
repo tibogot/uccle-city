@@ -321,5 +321,20 @@ const OLD_THIN = process.argv.includes("--old-thin");
   ok(/sel\("crowns", "world"/.test(src("viewer/features.js")) && /"crowns": "summer"/.test(src("tools/tour/views.json")), "the switch: a features.js row; the tour pins ?crowns=summer (date-free, as ?leaves=0)");
 }
 
+// ------------------------------------------------------------------ pure tables memoized (claude/crownslow, rule pure-tables-memo)
+// timing(s) is built once per species code (it was rebuilt per card: hex parse + sRGB pow + albedo of 4 colours, ~60 % of
+// this row's CPU); the memo must give the fresh values bit for bit and be read-only
+{
+  let same = 0, eq = 0, frozen = 0, n = 0;
+  const fresh = (s) => { const p = SPECIES[s]; return p ? [p.turnA, p.turnB, p.dead, p.green].map((h) => C.crownAlbedo(C.lin(h))) : [C.REF, C.REF, C.REF, C.REF]; };
+  for (let s = 0; s <= C.OTHER; s++) {
+    n++; const T = C.timing(s), F = fresh(s);
+    if (C.timing(s) === T) same++;
+    if ([T.A, T.B, T.D, T.Gr].every((c, k) => c.length === 3 && c.every((v, i) => Object.is(v, F[k][i])))) eq++;
+    if (Object.isFrozen(T) && (!SPECIES[s] || [T.A, T.B, T.D, T.Gr].every(Object.isFrozen))) frozen++;
+  }
+  ok(same === n && eq === n && frozen === n, `crownSeason timing(s) memoized per species (${same}/${n} one object), the fresh colours bit for bit (${eq}/${n}), frozen (${frozen}/${n})`);
+}
+
 console.log(fails ? `crowns: ${fails} FAIL${OLD ? " (--old: expected)" : ""}` : "crowns: all ok");
 process.exit(fails ? 1 : 0);
