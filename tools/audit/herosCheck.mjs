@@ -93,5 +93,22 @@ const r = mergeStops(syn, osmT);
 ok(r.mergedAway === 1 && syn.T1.stops.length === 1 && syn.T1.stops[0].id === "stib:9001F" && syn.T1.stops[0].lines.map((l) => l.n).join(" ") === "1 4", "synthetic: the platform pole is kept with both lines in STIB order");
 ok(stopsAsBuilt(syn.T1).stops.length === 2, "synthetic: stopsAsBuilt restores both");
 
+// ---- the traffic's buses (data/transit/trafmix.json, tools/trafmix/build_trafmix.py --repole): no bus stop at a pole
+//      that is no longer drawn; the old file (?herostops=old) is the self-test; nothing but the stops changed
+const away = new Set(Object.values(files).flatMap((d) => (d.mergedAway || []).map((s) => s.id)));
+const tm = JSON.parse(fs.readFileSync(path.join(ROOT, "data/transit/trafmix.json"), "utf8"));
+const tmOld = JSON.parse(fs.readFileSync(path.join(ROOT, "data/transit/trafmix_old.json"), "utf8"));
+const atAway = (d) => d.routes.flatMap((r) => r.stops.filter((s) => away.has(s.id)).map((s) => `${r.ref}:${s.id}`));
+ok(atAway(tm).length === 0, `trafmix: no bus stop at a merged-away pole (${atAway(tm).join(" ") || "none"})`);
+ok(atAway(tmOld).length >= 15, `self-test: the old trafmix file has its buses at merged-away poles (${atAway(tmOld).length} >= 15)`);
+const drawn = new Set(all.map((s) => s.id));
+const notDrawn = tm.routes.flatMap((r) => r.stops.filter((s) => s.id.startsWith("stib:") && !drawn.has(s.id)).map((s) => `${r.ref}:${s.id}`));
+ok(notDrawn.length === 0, `trafmix: every STIB pole a bus stops at is drawn (${notDrawn.join(" ") || "none"})`);
+ok(tm.routes.some((r) => r.ref === "75" && r.stops.some((s) => s.id === "stib:5058F")), "trafmix: bus 75 stops at the Heros island pole (5058F)");
+const strip = (d) => JSON.stringify({ ...d, stats: null, sources: null, routes: d.routes.map((r) => ({ ...r, stops: null })) });
+ok(strip(tm) === strip(tmOld), "trafmix: only the stops changed against the old file (lines, headways, places as they were)");
+const kept = tm.routes.flatMap((r) => r.stops.filter((s) => !s.id.startsWith("stib:")).map((s) => r.rel + s.id + s.at)).join();
+ok(kept === tmOld.routes.flatMap((r) => r.stops.filter((s) => !s.id.startsWith("stib:")).map((s) => r.rel + s.id + s.at)).join(), "trafmix: the OSM-node stops untouched");
+
 if (fails.length) { console.log(`heros: ${fails.length} FAIL`); process.exit(1); }
 console.log(`heros: PASS (${gOld.length} stops drawn twice as built -> 0)`);
