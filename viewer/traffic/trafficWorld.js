@@ -20,7 +20,17 @@ export const TWIN_OLD = typeof location !== "undefined" && /[?&]twinlink=old(&|$
 const T_STEP = 3, T_MAXS = 32, T_LAT = 4, T_DOT = 0.7, T_COVER = 0.6, T_MEAN = 3, T_MEAN_LANE = 3, T_ENTRY = 4;
 
 const CELL = 8;
-const key = (i, j) => (i + 32768) * 65536 + (j + 32768);
+/** (claude/perf8, rule traffic-project-flat; ?perf8=old = before) the cell hash key as a small integer (< 2^26: a V8 Smi)
+ *  and the projection's hits into a reused flat buffer (projectInto). Before: keys >= 2^31 (a heap number boxed for every
+ *  Map lookup: 9 a projection) and a callback per hit (5 doubles boxed per call when not inlined): trafficWorld.project
+ *  was the largest allocator of ours on the police drive (~40 KB a frame, tools/perf/allocSample.mjs). The same keys one
+ *  to one while |cell| < 4096 (+-32 km: the city spans ~8 km; index() refuses a cell outside) */
+export const PROJ_FLAT = !(typeof location !== "undefined" && /[?&]perf8=old(&|$)/.test(location.search));
+export const KEY_LIM = 4095;
+const key = PROJ_FLAT ? (i, j) => (i + 4096) * 8192 + (j + 4096) : (i, j) => (i + 32768) * 65536 + (j + 32768);
+/** the cell hash key (for checks that read segHash / startHash directly) */
+export const cellKey = (i, j) => key(i, j);
+const inKey = (i, j) => !PROJ_FLAT || (i >= -KEY_LIM && i <= KEY_LIM && j >= -KEY_LIM && j <= KEY_LIM);
 
 export class TrafficWorld {
   constructor() {
@@ -67,6 +77,7 @@ export class TrafficWorld {
         const x0 = g.xy[k * 2], z0 = g.xy[k * 2 + 1], x1 = g.xy[k * 2 + 2], z1 = g.xy[k * 2 + 3];
         for (let ci = Math.floor(Math.min(x0, x1) / CELL); ci <= Math.floor(Math.max(x0, x1) / CELL); ci++)
           for (let cj = Math.floor(Math.min(z0, z1) / CELL); cj <= Math.floor(Math.max(z0, z1) / CELL); cj++) {
+            if (!inKey(ci, cj)) { console.warn(`[traffic] cell ${ci},${cj} outside the hash range`); continue; }
             const kk = key(ci, cj);
             (seg.get(kk) || seg.set(kk, []).get(kk)).push(i, k);
           }
@@ -266,6 +277,42 @@ export class TrafficWorld {
    * Every path segment within `lat` of (x, z): cb(gid, along, lateral, tx, tz). Walks the 3x3 cells round the point
    * (lat <= 8 m). Duplicates (a segment in several cells) are reported once per path: the nearest.
    */
+  /** (PROJ_FLAT) project()'s hits, in the same order, into H.a (gid, along, lateral, tx, tz per hit): H.n hits; no
+   *  callback. H = { n, a: Float64Array } (grown here) */
+  projectInto(x, z, lat, H) {
+    H.n = 0;
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    if (!inKey(ci, cj)) return H;
+    const S = this.slots;
+    for (let s = 0; s < S.length; s++) {
+      const g = S[s];
+      if (!g) continue;
+      const b = g.bounds;
+      if (x < b.x0 - 170 || x > b.x1 + 170 || z < b.z0 - 170 || z > b.z1 + 170) continue;
+      g.stamp++;
+      const xy = g.xy, cum = g.cum, hash = g.segHash, slot = g.slot << 16;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const list = hash.get(key(ci + di, cj + dj));
+        if (list === undefined) continue;
+        for (let n = 0; n < list.length; n += 2) {
+          const i = list[n], k = list[n + 1];
+          const ax = xy[k * 2], az = xy[k * 2 + 1], dx = xy[k * 2 + 2] - ax, dz = xy[k * 2 + 3] - az;
+          const L2 = dx * dx + dz * dz;
+          if (L2 < 1e-9) continue;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+          const px = ax + dx * t - x, pz = az + dz * t - z, lat2 = px * px + pz * pz;
+          if (lat2 > lat * lat) continue;
+          const L = Math.sqrt(L2);
+          let A = H.a;
+          const o = H.n * 5;
+          if (o + 5 > A.length) { const nA = new Float64Array(A.length * 2 + 40); nA.set(A); A = H.a = nA; }
+          A[o] = slot | i; A[o + 1] = cum[k] + t * L; A[o + 2] = Math.sqrt(lat2); A[o + 3] = dx / L; A[o + 4] = dz / L;
+          H.n++;
+        }
+      }
+    }
+    return H;
+  }
   project(x, z, lat, cb) {
     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
     for (const g of this.slots) {
