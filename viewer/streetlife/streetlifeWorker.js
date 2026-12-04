@@ -4,6 +4,7 @@
 // (city hookup 2026-11-13: the per-instance loops and the label packing moved here, main thread < 2 ms per tile).
 // Reports its time per step.
 import { layoutTile, BOX_STRIDE, WIN_STRIDE, GLASS_STRIDE, PROP_STRIDE } from "./layout.js";
+import { stopsAsBuilt } from "../stops/stopMerge.js";
 import { measureLabel, labelSDF, ShelfPacker } from "./sdfText.js";
 
 /** per-instance interleaved layout of the box mesh (streetlife.js boxMaterial): iRect, iBox, iBoard, iInk, iSize, iMisc,
@@ -15,7 +16,7 @@ export const rangeOf = (sx, sy, sz) => { const s = [Math.abs(sx), Math.abs(sy), 
 
 let terracesP = null;
 self.onmessage = async (e) => {
-  const { id, url, tile, pageW, pageH, stopsUrl, noBubbles, noFuel, noStreetKit, shops, terracesUrl, dropWallPlates, propsOld } = e.data;
+  const { id, url, tile, pageW, pageH, stopsUrl, noBubbles, noFuel, noStreetKit, shops, terracesUrl, dropWallPlates, propsOld, herosOld } = e.data;
   const t0 = performance.now(), times = {};
   try {
     const r = await fetch(url);
@@ -35,7 +36,9 @@ self.onmessage = async (e) => {
     times.fetch = performance.now() - t0;
     let t = performance.now();
     // the STIB stops kit's data (viewer/stops/): its text is laid out here; none for the tile = no stop text (and no old poles)
-    const stops = stopsUrl ? (await fetch(stopsUrl).then((q) => (q.ok ? q.json() : null)).catch(() => null)) || { stops: [] } : null;
+    let stops = stopsUrl ? (await fetch(stopsUrl).then((q) => (q.ok ? q.json() : null)).catch(() => null)) || { stops: [] } : null;
+    // (heros, rule one-stop-one-pole) ?herostops=old: every STIB record its own pole again (viewer/stops/stopMerge.js)
+    if (herosOld && stops) stops = stopsAsBuilt(stops);
     // the shopfront kit (viewer/shops/): its curated terraces (data/shops/terraces.json), fetched once
     const terraces = shops && terracesUrl ? await (terracesP ??= fetch(terracesUrl).then((q) => (q.ok ? q.json() : {})).then((j) => j.terraces || {}).catch(() => ({}))) : {};
     const L = layoutTile(doc, measureLabel, stops, { shops, terraces });
