@@ -9864,6 +9864,8 @@ var COVER = OVERLAY.map((o, c) => o || RAISE[c] > 0 ? 1 : 0);
 var CARRIAGE = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0];
 var BASE_SURF = [0, 0, 1, 2, 1, 0, 0, 0, 0, 0];
 var CELL3 = 6;
+var CELL_OLD = 6;
+var CELL_FINE = 3;
 var KERB_FALL_UP = 0.04;
 var KERB_FALL_DOWN = 0.02;
 var KERB_BAND = 4;
@@ -9890,6 +9892,7 @@ var JOINT_MAX = 0.3;
 var JOINT_ITER = 300;
 var JOINT_TOL = 1e-10;
 function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, rails = []) {
+  const s6 = (CELL3 / CELL_OLD) ** 2, LAMBDA2 = JOINT_LAMBDA / s6, MU = JOINT_MU * s6, EMPTY = JOINT_EMPTY * s6;
   const cells = /* @__PURE__ */ new Set();
   for (let x2 = Math.floor(bounds.x0) + 0.5; x2 < bounds.x1; x2 += 1) for (let z2 = Math.floor(bounds.z0) + 0.5; z2 < bounds.z1; z2 += 1)
     if (classAt(x2, z2) >= 0) cells.add(cellKey(Math.floor(x2 / CELL3), Math.floor(z2 / CELL3)));
@@ -9936,12 +9939,12 @@ function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, 
       const qm = id.get(cellKey(i - di, j - dj)), qp = id.get(cellKey(i + di, j + dj));
       if (qm === void 0 || qp === void 0) continue;
       const T3 = [[qm, -1, 1], [q0, 0, -2], [qp, 1, 1]];
-      for (const [qa, sa, wa] of T3) for (const [, sb, wb] of T3) M2[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += JOINT_LAMBDA * wa * wb;
+      for (const [qa, sa, wa] of T3) for (const [, sb, wb] of T3) M2[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += LAMBDA2 * wa * wb;
     }
   }
   for (let q = 0; q < n; q++) {
-    M2[q * 25 + 12] += JOINT_MU;
-    rhs[q] += JOINT_MU * c0[q];
+    M2[q * 25 + 12] += MU;
+    rhs[q] += MU * c0[q];
   }
   const nb = new Int32Array(n * 25).fill(-1);
   keys.forEach((k, q) => {
@@ -9993,7 +9996,7 @@ function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, 
   keys.forEach((k, q) => {
     let v = x[q];
     if (!Number.isFinite(v)) return;
-    const mx = cnt[q] < JOINT_EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
+    const mx = cnt[q] < EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
     v = Math.min(c0[q] + mx, Math.max(c0[q] - mx, v));
     if (clamp2 && lo[q] <= hi[q]) v = Math.min(hi[q] + H_MARGIN, Math.max(lo[q] - H_MARGIN, v));
     corner.set(k, v);
@@ -10588,6 +10591,7 @@ function rampKerbPoints(surf) {
   return surf._rampPts;
 }
 function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
+  CELL3 = opts.cell === CELL_FINE ? CELL_FINE : CELL_OLD;
   const t0 = (globalThis.performance ?? Date).now();
   const tapered = taperSteps(surf);
   const curved = smoothCurves(surf);
@@ -11104,10 +11108,12 @@ function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
     tapered,
     curved,
     streetCorners: street.size,
+    cell: CELL3,
     ms: Math.round((globalThis.performance ?? Date).now() - t0)
   };
 }
 function fitRoadWidths(roads, prep) {
+  if (prep?.cell) CELL3 = prep.cell;
   const N2 = new Map(roads.nodes.map((n) => [n.id, n]));
   const MIN = { driving: 2.6, turn: 2.6, bus: 2.9, bike: 1, parking: 1.8, shoulder: 0.3 };
   const st = { fitted: 0, skipped: 0, lanesDropped: 0, oneSided: 0, meanAbsChange: 0 };
@@ -11268,6 +11274,7 @@ function liftTiers(E, inTile, phaseOf, priority) {
   return tier;
 }
 function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => false, opts = {}) {
+  if (prep?.cell) CELL3 = prep.cell;
   const t0 = (globalThis.performance ?? Date).now();
   const { surf, H, nrmAt, base, halves, coverArea, convexCover, baseAt, bounds, riseAt } = prep;
   const UP2 = [0, 1, 0];
@@ -17092,7 +17099,7 @@ function buildRoadData(o) {
     t0 = t;
   };
   const ground = o.ground ?? hm.ground;
-  const prep = surf ? prepareSurfaces(surf, ground, bounds, o.trees ?? null, { clampH: o.clampH === true, kerbLevel: o.kerbLevel === true, jointFit: o.jointFit === true, tramProfile: o.tramProfile ?? null }) : null;
+  const prep = surf ? prepareSurfaces(surf, ground, bounds, o.trees ?? null, { clampH: o.clampH === true, kerbLevel: o.kerbLevel === true, jointFit: o.jointFit === true, tramProfile: o.tramProfile ?? null, cell: o.streetCell ?? 6 }) : null;
   const recentre = prep && o.recentre === true ? recentreRoads(roads, prep) : null;
   const v2 = o.paint === "v2" && !!prep;
   const ctx = v2 ? preparePaintV2(roads, prep, o.markings ?? null, bounds) : null;
@@ -24663,6 +24670,7 @@ async function buildTileData(entry, base) {
     ground: roadGround,
     noData: pad?.noData,
     roughLanes: entry.roughLanes !== false,
+    streetCell: entry.roadCell === true ? 3 : 6,
     edgeLift: entry.edgeLift !== false,
     recentre: entry.recentre === true,
     roadBend: entry.roadBend !== false,
@@ -25662,4 +25670,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "679743385f4c6742";
+self.__TILE_CODE_HASH = "6f3709b3defd9635";
