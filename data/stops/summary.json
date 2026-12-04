@@ -6,6 +6,7 @@
   "lines_differ": 94,
   "lines_gtfs": 257,
   "lines_wfs": 21,
+  "merged_away": 20,
   "panel_across": 74,
   "panel_along": 70,
   "panel_blocked_crossing": 10,
@@ -25,7 +26,8 @@
   "shelter_try_slope": 10,
   "sheltered": 106,
   "shelters": 85,
-  "stops": 278
+  "stops": 278,
+  "stops_drawn": 258
  },
  "perTile": {
   "D1": {
@@ -84,7 +86,7 @@
    "panels": 2
   },
   "I2": {
-   "stops": 6,
+   "stops": 5,
    "shelters": 2,
    "panels": 2
   },
@@ -104,7 +106,7 @@
    "panels": 0
   },
   "E3": {
-   "stops": 11,
+   "stops": 10,
    "shelters": 1,
    "panels": 3
   },
@@ -134,7 +136,7 @@
    "panels": 3
   },
   "B4": {
-   "stops": 6,
+   "stops": 5,
    "shelters": 1,
    "panels": 4
   },
@@ -149,7 +151,7 @@
    "panels": 0
   },
   "E4": {
-   "stops": 15,
+   "stops": 14,
    "shelters": 1,
    "panels": 4
   },
@@ -189,22 +191,22 @@
    "panels": 1
   },
   "B5": {
-   "stops": 11,
+   "stops": 8,
    "shelters": 1,
    "panels": 3
   },
   "C5": {
-   "stops": 6,
+   "stops": 3,
    "shelters": 0,
    "panels": 1
   },
   "D5": {
-   "stops": 4,
+   "stops": 2,
    "shelters": 0,
    "panels": 4
   },
   "E5": {
-   "stops": 4,
+   "stops": 2,
    "shelters": 0,
    "panels": 2
   },
@@ -264,7 +266,7 @@
    "panels": 0
   },
   "D6": {
-   "stops": 9,
+   "stops": 5,
    "shelters": 0,
    "panels": 2
   },
@@ -289,7 +291,7 @@
    "panels": 2
   },
   "I6": {
-   "stops": 10,
+   "stops": 9,
    "shelters": 2,
    "panels": 1
   },
@@ -329,7 +331,7 @@
    "panels": 2
   },
   "D7": {
-   "stops": 9,
+   "stops": 8,
    "shelters": 1,
    "panels": 3
   },
