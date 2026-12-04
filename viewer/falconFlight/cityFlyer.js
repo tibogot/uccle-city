@@ -20,7 +20,8 @@
 // of the bird for its shadow pass inside a parallel-pipeline window).
 import * as THREE from "three/webgpu";
 import { Panel } from "../panelUI.js";
-import { CityFalconWorld } from "./cityStream.js";
+import { CityFalconWorld, PASS_OLD } from "./cityStream.js";
+import { passageOf, heroGlobal } from "./passages.js";
 import { FalconDebug } from "./falconDebug.js";
 import { PLACE } from "./church.js";
 import { AirField } from "./air.js";
@@ -251,15 +252,31 @@ export class CityFlyer {
     // the near one; round 5 rasterised the FAR LOD: coarser, its roofs up to a metre off the drawn ones); ?falconland=old
     // the far LOD
     const lod = (L) => L[w.landOld ? L.length - 1 : 0];
-    const heroes = ["townhall", "observatory", "stpierre", "stalle", "vanbuuren", "wolvendael", "police", "calevoet", "papenkasteel", "augustin", "russian", "rosaire", "sacrecoeur", "saintmarc", "latourdefrein", "heros"];
+    const heroes = ["townhall", "observatory", "stpierre", "stalle", "vanbuuren", "wolvendael", "police", "calevoet", "papenkasteel", "augustin", "russian", "rosaire", "sacrecoeur", "saintmarc", "latourdefrein", "heros", "villa", "underpass"];
+    // (claude/collide3: the villa and the Calevoet underpass had no proxy: the bird flew through the villa and over the
+    // underpass's kiosks; ?collide3=old: the list before)
+    if (PASS_OLD) heroes.splice(heroes.indexOf("villa"), 2);
     const done = new Set();
+    // (claude/collide3, rule falcon-passages-open) the models with a drawn way in are LAYERED (passages.js): Stalle (its
+    // open west door, its nave with the interior cell's colliders once streamed in), the underpass (its wells and
+    // corridor: its collision mesh, the ground's voids)
+    const addHero = async (h, L) => {
+      const pass = PASS_OLD ? null : passageOf(h);
+      const opts = pass ? { layers: true, step: pass.step, extra: pass.extra?.(L) ?? null } : {};
+      await w.addProxy(h, lod(L.levels), opts).catch((e) => this.log(`falcon flight: ${h} proxy ${e.message}`));
+      if (pass?.voids) w.voids = pass.voids(L);
+      if (pass?.key) keys.set(h, pass.key(L));
+    };
+    // (collide3) a layered proxy is built again when its passage's key changes (Stalle: the interior cell streamed in)
+    const keys = new Map();
+    if (!PASS_OLD) setInterval(() => { for (const h of heroes) { const pass = passageOf(h); if (!pass?.key || !done.has(h) || !keys.has(h)) continue; const L = heroGlobal(h), k = pass.key(L); if (k !== keys.get(h)) { keys.set(h, k); addHero(h, L); } } }, 2000);
     // (claude/smallfix1, rule falcon-proxy-every-hero: until every landmark here and every bridge main.js loads has its
     // proxy; the old `heroes.length + 3` stopped with the Verrewinkel bridge, the Wolvendael and the police still loading)
     for (let round = 0; proxyWatchGoes({ done, heroes, bridges: window.__bridgeNames, round }); round++) {
       for (const h of heroes) {
-        const L = window[h]; if (done.has(h) || !L?.levels?.length) continue;
+        const L = heroGlobal(h); if (done.has(h) || !L?.levels?.length) continue;
         done.add(h);
-        await w.addProxy(h, lod(L.levels)).catch((e) => this.log(`falcon flight: ${h} proxy ${e.message}`));
+        await addHero(h, L);
       }
       for (const [name, b] of Object.entries(window.__bridges || {})) {
         if (done.has(`bridge:${name}`) || !b.pb?.levels?.length) continue;

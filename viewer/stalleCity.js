@@ -17,6 +17,9 @@ import { whenNeeded } from "./bootGate.js";   // boot2: ?bootdefer=1: far models
 import { FAR_MERGE_LM, mergeFarLevel } from "./farMerge.js";
 
 const FETCH_AT = 120, SHOW_AT = 40, HIDE_AT = 60;
+/** (claude/collide3) the falcon opens the west door within this distance (m); ?collide3=old: only the walker / camera */
+const BIRD_DOOR = 16;
+const DOOR_OLD = /[?&]collide3=old(&|$)/.test(location.search);
 
 export async function addStalle({ scene, updaters, hide, world, manifest, log, compiler, getView, getThird }) {
   const t0 = performance.now();
@@ -133,6 +136,11 @@ export async function addStalle({ scene, updaters, hide, world, manifest, log, c
           if (d < SHOW_AT) show(true); else if (d > HIDE_AT) show(false);
         }
         if (!st.cell || !st.shown) return;
+        // (claude/collide3, rule open-doors-pass) the falcon opens the west door too, from further out (it comes at 10 m/s
+        // and more; the door swings in ~1 s): its leaves are no solid in its world (cityStream.js addProxy userData.door)
+        const fl = !DOOR_OLD ? globalThis.__flyer : null;
+        if (fl?.on && fl.pos) { st.cell.forceDoor = fl.pos.distanceTo(st.cell.doorPos) < BIRD_DOOR ? 1 : 0; st.birdDoor = true; }
+        else if (st.birdDoor) { st.cell.forceDoor = null; st.birdDoor = false; }
         st.cell.update(dt, player, camPos);
         st.portal.update();
         if (third?.on) {

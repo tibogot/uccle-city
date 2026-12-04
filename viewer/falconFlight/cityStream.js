@@ -38,6 +38,12 @@ import { driveHeight, gather, pointInBuilding } from "../drive/colliders.js";
 import { PLACE, churchTop } from "./church.js";
 import { SEASON } from "../seasons/seasonMode.js";
 import { CROWNS, CROWNS_POOL, speciesThin, speciesAt } from "../leaves/crownSeason.js";
+import { inVoid } from "../character/world.js";
+
+/** ?collide3=old (claude/collide3, rule falcon-passages-open): the world before: every landmark a solid column (its
+ *  highest point per 1 m cell: Stalle's open door and nave closed), no way under the ground at the Calevoet underpass
+ *  (its wells and corridor under the street's ground), the door leaves in the proxy, no villa / underpass proxy */
+export const PASS_OLD = typeof location !== "undefined" && /[?&]collide3=old(&|$)/.test(location.search);
 
 /** ?falconperch=old: the falcon's world before round 5 (the DTM ground, no furniture, the nearest roof sample; the perch
  *  pool unchecked): the owner's "it's floating" A/B */
@@ -97,6 +103,9 @@ export class CityFalconWorld {
     // (round 6) the world before it (?falconland=old); bare: the crowns drawn as twigs today (BARE_TREES); stjob: Saint-Job's
     // drawn LOD0 as a proxy (addProxy "stjob"), which replaces church.js's analytic one
     this.landOld = LAND_OLD; this.bare = BARE_TREES; this.stjob = null;
+    // (collide3) the drawn ways under the ground ([{ ring, yTop, box }]: viewer/underground/underpass.js underpassVoids),
+    // set with the underpass's layered proxy (never before it: no floor would be left there)
+    this.voids = null;
   }
   get tiles() { return this.city.tiles; }
 
@@ -235,8 +244,12 @@ export class CityFalconWorld {
     const o = this._col;
     o.ceil = Infinity; o.brush = 0; o.tree = null; o.ceilTree = null; o.open = false; o.furn = -1; o.noland = 0;
     const t = this.tileAt(x, z) || this.nearest(x, z);
-    let h = t ? this.drawnGround(x, z) : 0;
-    const r = this.roof(x, z), LO = this.landOld;
+    // (claude/collide3, rule falcon-passages-open) in a drawn way under the ground (the Calevoet underpass's stair wells,
+    // its corridor under its soffit: the walker's own voids, underpassVoids) the city's ground and roof grid are no solid:
+    // the model's layered proxy carries the bird (its stairs, floor, walls, soffit)
+    const under = this.voids !== null && !PASS_OLD && inVoid(this.voids, x, z, y);
+    let h = t && !under ? this.drawnGround(x, z) : -1e9;
+    const r = under ? 0 : this.roof(x, z), LO = this.landOld;
     // (round 6; noland: 0 = a drawn top, 1 = the roof grid off a plane (a touch-down no, a perch checked by perchOK on its
     // own: an edge, a ridge), 2 = no drawn top (a bare crown, a trunk, a prop's box, a landmark raster's sloped cell))
     // a touch-down on a roof only where the drawn roof grid round the point is ONE plane (its 4 x 4 samples
@@ -249,6 +262,19 @@ export class CityFalconWorld {
       const i = Math.floor((x - p.x0) / p.step), j = Math.floor((z - p.z0) / p.step);
       if (i < 0 || j < 0 || i >= p.nx || j >= p.nz) continue;
       const k = j * p.nx + i, v = p.data[k];
+      // (claude/collide3) a layered proxy (a model with a drawn way in): the solid intervals of the cell, the highest one
+      // that starts at or under the bird is the floor (the bird inside a piece: its top), the lowest one over it the ceiling
+      const L = p.lay;
+      if (L) {
+        let fl = -Infinity, fq = -1;
+        for (let q = L.start[k], e = L.start[k + 1]; q < e; q++) {
+          const lo = L.lo[q];
+          if (lo <= y) { if (L.hi[q] > fl) { fl = L.hi[q]; fq = q; } }
+          else if (lo < o.ceil) { o.ceil = lo; o.ceilTree = null; }
+        }
+        if (fl > h) { h = fl; o.noland = !LO && !L.land[fq] ? 2 : 0; }
+        continue;
+      }
       if (v < -1e8) continue;
       // a bridge's arch: its lowest surface well over the ground here, the bird under it
       if (p.low) { const u = p.low[k]; if (u > h + 2.5 && y < u) { if (u < o.ceil) { o.ceil = u; o.ceilTree = null; } o.open = true; continue; } }
@@ -429,7 +455,7 @@ export class CityFalconWorld {
 
   /** a landmark's height proxy from its drawn mesh (root: an Object3D in the scene; mask: its footprint overrides the
    *  roof grid's envelope). Main thread: the world positions of its triangles (timed); the raster in the worker. */
-  async addProxy(name, root, { mask = true, under = false } = {}) {
+  async addProxy(name, root, { mask = true, under = false, layers = false, step = 1, extra = null } = {}) {
     let t1 = performance.now(), mainMs = 0;
     root.updateMatrixWorld(true);
     const parts = [];
@@ -437,8 +463,16 @@ export class CityFalconWorld {
     // (round 6) only what is DRAWN: no hidden mesh under the level (a helper, a collision box, an occluder: visible
     // false, or a material that draws nothing)
     const drawn = (o) => { for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false; const M = Array.isArray(o.material) ? o.material : [o.material]; return M.some((m) => m && m.visible !== false && m.colorWrite !== false); };
+    // (collide3, rule open-doors-pass) a door leaf that opens as the player comes (userData.door: Stalle's west door) is
+    // never a solid: it is open whenever the bird is at it
+    if (PASS_OLD) layers = false;
+    // (collide3) a layered proxy takes the model's collision-only meshes (userData.collider: the underpass's stairs,
+    // corridor floor, walls and soffit) as solid-only triangles: they stop the bird, never land it (rule falcon-land-drawn)
+    const cols = [];
     root.traverse((o) => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
+      if (!PASS_OLD && o.userData?.door) return;
+      if (layers && o.userData?.collider) { cols.push(o); return; }
       if (!this.landOld && !drawn(o)) return;
       const g = o.geometry, P = g.attributes.position, I = g.index;
       const tris = I ? I.count / 3 : P.count / 3;
@@ -463,12 +497,24 @@ export class CityFalconWorld {
       }
     }
     mainMs += performance.now() - t1;
-    const r = await work({ kind: "raster", pos: pos.subarray(0, k), step: 1, under, flat: !this.landOld }, [pos.buffer]);
+    let ex = null;
+    if (layers) {
+      const L = [];
+      if (extra?.length) for (let q = 0; q < extra.length; q++) L.push(extra[q]);
+      for (const o of cols) {
+        const g = o.geometry, P = g.attributes.position, I = g.index, c = I ? I.count : P.count, M = o.matrixWorld.elements;
+        for (let q = 0; q < c; q++) { const v = I ? I.getX(q) : q, x = P.getX(v), y = P.getY(v), z = P.getZ(v); L.push(M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]); }
+      }
+      if (L.length) ex = Float32Array.from(L);
+    }
+    const r = await work({ kind: "raster", pos: pos.subarray(0, k), step: layers ? step : 1, under, flat: !this.landOld, layers, extra: ex }, ex ? [pos.buffer, ex.buffer] : [pos.buffer]);
     Object.assign(r, { name, mask, bx0: r.x0, bz0: r.z0, bx1: r.x0 + r.nx * r.step, bz1: r.z0 + r.nz * r.step, env: mask ? undefined : 0 });
     if (mask) r.env = undefined;
-    this.proxies.push(r);
+    // (collide3) a proxy built again (Stalle once its interior is in) replaces the one of that name
+    const was = this.proxies.findIndex((p) => p.name === name);
+    if (was >= 0) this.proxies.splice(was, 1, r); else this.proxies.push(r);
     if (name === "stjob") this.stjob = r;
-    this.log(`falcon flight: ${name} proxy ${r.nx} x ${r.nz} m, top ${r.top.toFixed(1)} m TAW, ${n | 0} triangles (main thread ${mainMs.toFixed(1)} ms)`);
+    this.log(`falcon flight: ${name} proxy ${(r.nx * r.step).toFixed(0)} x ${(r.nz * r.step).toFixed(0)} m${r.lay ? ` (layered, ${r.step} m cells, ${r.lay.lo.length} solid intervals${ex ? `, ${ex.length / 9} solid-only triangles` : ""})` : ""}, top ${r.top.toFixed(1)} m TAW, ${n | 0} triangles (main thread ${mainMs.toFixed(1)} ms)`);
     return r;
   }
 
