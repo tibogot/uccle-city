@@ -651,6 +651,9 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   // (claude/smallfix2, rule coplanar-gap-over-overlap) the gap measured over the overlap, not at the corners (?smallfix2=old)
   const clean = opts.zfight === false ? null : coplanarCleaner({ sepOverOverlap: opts.smallfix2 !== false });
   const stepPlans = [];                                                          // (rule 34) the door steps placed in the tile (plans)
+  // (claude/collide3, rule stairs-climbable) the maison de maître steps drawn in the details mesh, as walker boxes:
+  // ax, az, bx, bz (the face line), nx, nz, depth, top, foot (viewer/character/stepColliders.js)
+  const stepBoxes = [];
   doc.buildings.forEach((b, bi) => {
     let base = b.base, eaves = (b.eaves ?? b.top) - base;
     const key = String(b.attrs?.BU_ID ?? b.id);
@@ -824,9 +827,27 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         // three 17 cm steps up to the raised door (TYPE_GRID raise 0.51 m): a landing and two treads, each lower one 2 cm
         // wider a side (no coplanar end caps), run 0.3 m into the ground
         const g = opts.ground ? opts.ground(tx * (u0 + du) + f.nx * (dd + 0.6), tz * (u0 + du) + f.nz * (dd + 0.6)) : base;
-        const foot = Math.min(base, Number.isFinite(g) ? g : base) - 0.3;
-        for (const [y, d, hw] of [[0.51, 0.35, 0.75], [0.34, 0.65, 0.77], [0.17, 0.95, 0.79]])
+        let foot = Math.min(base, Number.isFinite(g) ? g : base) - 0.3;
+        const flight = [[0.51, 0.35, 0.75], [0.34, 0.65, 0.77], [0.17, 0.95, 0.79]];
+        // (claude/collide3, rule stairs-climbable; opts.stepsMore, ?collide3=old: the three) up to 3 more steps while the
+        // ground in front of the lowest is more than a riser (0.21 m) under it: the three alone left a first riser up to
+        // 0.4 m where the pavement lies under the ground-floor line (the walker stopped at it)
+        if (opts.stepsMore && opts.ground) {
+          const gA = (dist) => opts.ground(tx * (u0 + du) + f.nx * (dd + dist), tz * (u0 + du) + f.nz * (dd + dist));
+          for (let j = 1; j <= 3; j++) {
+            const [y0, d0] = flight.at(-1);
+            if (!(base + y0 - gA(d0 + 0.15) > 0.21)) break;
+            const y = y0 - 0.17, d = d0 + 0.3;
+            if (!(base + y >= gA(d - 0.15) + 0.04)) break;
+            flight.push([y, d, 0.79 + 0.02 * j]);
+            foot = Math.min(foot, gA(d) - 0.3);
+          }
+        }
+        for (const [y, d, hw] of flight) {
           box(D, at(du - hw), at(du + hw), base + y, base + y - foot, d, f.nx, f.nz, [0.15, 0.155, 0.16], false, opts.zfight === false);   // (rule 34) no soffits: the three are buried 0.3 m in one plane (24,900 coplanar pairs city-wide)
+          const A = at(du - hw), B = at(du + hw);
+          stepBoxes.push(A[0], A[2], B[0], B[2], f.nx, f.nz, d, base + y, foot);     // (claude/collide3) the same box for the walker
+        }
         stats.typeSteps = (stats.typeSteps || 0) + 1;
       }
       if ((btype === TYPE.DECO || btype === TYPE.BELETAGE || btype === TYPE.BLOCK) && doorHere) {
@@ -1340,6 +1361,7 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
     roofs: { position: f32(R.position), normal: f32(R.normal), aRoof: f32(R.aRoof), aRoofCol: f32(R.aRoofCol) },
     stats: { ...stats, triangles: T, vertices: V },
     fit: fitOut,                       // the ground-floor line per building (NaN: kept), opts.ground only
+    steps: f32(stepBoxes),             // (claude/collide3) the maison de maître steps as walker boxes (9 floats each)
   };
 }
 
