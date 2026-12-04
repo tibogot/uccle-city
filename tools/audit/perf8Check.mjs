@@ -157,8 +157,47 @@ if (SELF) {
   const fo = mech(S, null, refreshes.B, oldUp, oldRec, kept ? 0 : 1, "old");
   ok(fo > 0, `self-test: the mechanism checks FAIL on the old path (${fo} failed: uploads ${oldUp}, records ${oldRec}, culls dropped ${!kept})`);
 }
-// wiring
+// ------------------------------------------------------------------ item 2: one scene walk a pass tree (nestedWalk.js)
+// a stand-in renderer with three r187's walk (Renderer.render: `if (scene.matrixWorldAutoUpdate === true)
+// scene.updateMatrixWorld()`) whose scene pass draws two shadow passes of the same scene inside it, as the sun cache does
 const src = (f) => readFileSync(path.join(ROOT, f), "utf8");
+{
+  const three = src("tools/worker/node_modules/three/src/renderers/common/Renderer.js");
+  ok(three.includes("if ( scene.matrixWorldAutoUpdate === true ) scene.updateMatrixWorld();"), "three's render() still walks the scene when matrixWorldAutoUpdate (the premise)");
+  const run = async (q) => {
+    globalThis.location = { search: q };
+    const NW = await import(`../../viewer/nestedWalk.js?${q}`);
+    const scene = new THREE.Scene(), other = new THREE.Scene();
+    const objs = []; for (let i = 0; i < 50; i++) { const o = new THREE.Object3D(); o.position.set(i, i * 0.5, -i); o.rotation.y = i * 0.1; (i % 3 ? scene : objs[i - 1] || scene).add(o); objs.push(o); }
+    let walks = 0; const w0 = scene.updateMatrixWorld.bind(scene); scene.updateMatrixWorld = (f) => { walks++; return w0(f); };
+    const mats = [];
+    const R = { render(s, cam) { if (s.matrixWorldAutoUpdate === true) s.updateMatrixWorld(); mats.push(objs.map((o) => o.matrixWorld.elements.join()).join("|")); if (s === scene && !this.inner) { this.inner = true; this.render(scene, cam); this.render(scene, cam); this.render(other, cam); this.inner = false; } } };
+    NW.installNestedWalk(R, scene);
+    const cam = new THREE.PerspectiveCamera();
+    for (let f = 0; f < 3; f++) { objs[5].position.x += 1; objs[7].rotation.z += 0.2; R.render(scene, cam); }
+    return { walks, mats, auto: scene.matrixWorldAutoUpdate, stats: NW.nestedWalkStats(), on: NW.NESTED_WALK };
+  };
+  const N = await run("perf8=new"), O = await run("perf8=old");
+  ok(N.on && !O.on, "?perf8=old leaves render() as three's");
+  ok(N.mats.join("#") === O.mats.join("#"), `every pass sees the same world matrices with and without the nested walks (${N.mats.length} passes over 3 frames, objects moved between frames)`);
+  ok(N.auto === true, "matrixWorldAutoUpdate restored after the nested passes");
+  const mechOK = N.walks === 3, oldMech = O.walks === 3;
+  ok(mechOK, `one walk of the city scene a frame (new ${N.walks}, old ${O.walks} in 3 frames; skipped ${N.stats.skipped})`);
+  if (SELF) ok(!oldMech, `self-test: the one-walk check FAILS on the old path (${O.walks} walks)`);
+  // no hook of ours moves an object during a render (the premise): the onBeforeRender assignments are the known ones
+  const { readdirSync } = await import("node:fs");
+  const hooks = [];
+  for (const f of readdirSync(path.join(ROOT, "viewer"), { recursive: true })) {
+    if (!String(f).endsWith(".js")) continue;
+    const rel = "viewer/" + String(f).split(path.sep).join("/");
+    for (const _ of src(rel).matchAll(/onBeforeRender *= /g)) hooks.push(rel);
+  }
+  hooks.sort();
+  const known = ["viewer/cellCull.js", "viewer/cellCull.js", "viewer/drive/tyreMarks.js", "viewer/multiDraw.js"];
+  ok(JSON.stringify(hooks) === JSON.stringify(known), `the viewer's onBeforeRender hooks are the reviewed ones (none moves an object: rule nested-render-walk): ${hooks.join(", ")}`);
+  ok(/installNestedWalk\(renderer, scene\);/.test(src("viewer/main.js")), "main.js installs the nested walk on the city scene");
+}
+// wiring
 const fleet = src("viewer/carFleet.js"), md = src("viewer/multiDraw.js"), feat = src("viewer/features.js");
 ok(/if \(MD_DIFF\) for \(let i = 0; i < all\.length; i\+\+\) all\[i\]\.set\?\.begin\(\);/.test(fleet) && /if \(MD_DIFF\) for \(let i = 0; i < all\.length; i\+\+\) all\[i\]\.set\?\.end\(\);/.test(fleet), "carFleet.update brackets its set writes with begin() / end()");
 ok(/if \(MD_DIFF\) for \(const m of this\.meshes\) m\.set\.begin\(\);/.test(md) && /if \(MD_DIFF\) for \(const m of this\.meshes\) m\.set\.end\(\);/.test(md), "MultiStreamPool.commit brackets its writes");
