@@ -45,6 +45,10 @@ Shots (`C:/Users/tibog/Downloads/uccle-jobs/xmas3-shots/`): `hip-356-mid-before|
 (Av. near the parvis Saint-Pierre, UrbIS 1714277), `hip-200-close-after` (summer); `chalet-356-front-before|after`,
 `chalet-356-aisle-before|after`, `chalet-356-top-before|after` (Place Saint-Job, `&with=weather&day=356`).
 
+Final Christmas look (2026-12-04, `&with=weather`, both squares, days 340 dry and 356 snow, midday and night): the fir
+(star, LEDs, baubles), the chalets (snowed roofs, warm interiors), the shop garlands and window strands all read; no new
+defect. Shots `look-stjob-340|356-day|night`, `look-stpierre-340|356-day|night` in the same folder.
+
 ## THREE LEFTOVERS FIXED (claude/xmasfix, 2026-12-03; `?xmasfix=old` = all three as before)
 
 The "Open" items (1), (2) and (4) of the go-live check below.
