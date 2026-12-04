@@ -17,7 +17,7 @@
 //     (setRenderer) before the first car is drawn, so no pipeline is built in a frame either
 import * as THREE from "three/webgpu";
 import { PACK_SOURCES, packMaterial, FLEET_SOURCE, CARS_OLD, GLASS_PASS, glassGeometry } from "./drive/carPacks.js";
-import { MultiDrawSet, multiDrawOK } from "./multiDraw.js";
+import { MultiDrawSet, multiDrawOK, MD_DIFF } from "./multiDraw.js";
 import { dentFrame } from "./drive/carDent.js";
 import { HEAVY_TYPES, HEAVY_URL } from "./traffic/trafMix.js";   // TRAFMIX: the traffic's service vehicles (not parked)
 import { CARLOOK_OLD } from "./carProbe.js";                      // claude/cars1: ?carlook=old = the r0 family (no 4x4)
@@ -384,6 +384,7 @@ class CarFleet {
     st.draws = 0;
     // (merged: every part into its set; the box = the drawn range round the camera, the cars being culled above)
     const B = _carBox; B[0] = camPos.x - FADE_TO; B[1] = -1000; B[2] = camPos.z - FADE_TO; B[3] = camPos.x + FADE_TO; B[4] = 5000; B[5] = camPos.z + FADE_TO;
+    if (MD_DIFF) for (let i = 0; i < all.length; i++) all[i].set?.begin();   // (perf8: each set refreshed once, below)
     for (const b of all) {
       const m = b.mesh;
       if (b.set) {
@@ -402,6 +403,7 @@ class CarFleet {
       const p = b.geo.attributes.paint; p.clearUpdateRanges(); p.addUpdateRange(0, m.count * 3); p.needsUpdate = true;
       if (b.fade) { const a = b.geo.attributes.lodFade; a.clearUpdateRanges(); a.addUpdateRange(0, m.count); a.needsUpdate = true; }
     }
+    if (MD_DIFF) for (let i = 0; i < all.length; i++) all[i].set?.end();
   }
 }
 

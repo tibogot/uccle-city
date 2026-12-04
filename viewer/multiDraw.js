@@ -21,6 +21,24 @@ import { POOL_ON, indirectPool } from "./indirectPool.js";
 const qs = new URLSearchParams(location.search);
 /** ?multidraw=0: every caller keeps its old one-mesh-per-piece pools (A/B) */
 export const MULTI_DRAW_WANTED = qs.get("multidraw") !== "0";
+/** (claude/perf8, rule multidraw-write-diff; ?perf8=old = before) a part's write uploads only the floats that changed
+ *  (compared bit for bit, so the GPU buffer ends identical), writes its indirect records only when its chunks moved,
+ *  invalidates the cached culls in place (no new entries / Maps / arrays) and, inside begin() / end(), refreshes the
+ *  set's sphere and visibility once instead of once per part. Before: every write re-uploaded the part's whole range of
+ *  every column and its records, dropped every camera's cull cache (re-made by the next pass) and ran refresh() with a
+ *  new array + closure: the parked fleet writes ~70 parts EVERY frame the camera moves (carFleet.js update). */
+export const MD_DIFF = qs.get("perf8") !== "old";
+const _rb = new Float64Array(6);
+let _chPrev = new Int32Array(64);
+/** a Uint32 view of a Float32Array, kept on the array (one per array, not per call) */
+const u32 = (f) => (f.__u32 && f.__u32.buffer === f.buffer ? f.__u32 : (f.__u32 = new Uint32Array(f.buffer, f.byteOffset, f.length)));
+/** dst[d0 + i] = src[i] for i < len where the bits differ; -> [lo, hi) of the changed span in _span (lo = -1: none) */
+const _span = new Int32Array(2);
+function copyDiff(D, d0, S, len) {
+  let lo = -1, hi = 0;
+  for (let i = 0; i < len; i++) { const v = S[i]; if (D[d0 + i] !== v) { D[d0 + i] = v; if (lo < 0) lo = i; hi = i + 1; } }
+  _span[0] = lo; _span[1] = hi;
+}
 let featureOK = null, R = null;
 /** the renderer (viewer/treesStylized.js setTreeRenderer passes it on, right after renderer.init()) */
 export function setMultiDrawRenderer(r) { R = r; featureOK = null; }
@@ -168,6 +186,7 @@ export class MultiDrawSet {
   /** a part's instances: n, cols { name: Float32Array (>= n x width) }, box (Float64Array 6), runs: [end, box] per
    *  gathered cell in order (the chunks; none: one chunk) */
   write(k, n, cols, box, runs = null) {
+    if (MD_DIFF) return this.writeDiff(k, n, cols, box, runs);
     const P = this.parts[k];
     if (n > P.cap) this.grow(k, n);
     if (n) for (let t = 0; t < this.attrs.length; t++) {
@@ -182,6 +201,34 @@ export class MultiDrawSet {
     this.records(k);
     this.refresh();
   }
+  /** (MD_DIFF) the same result as the old write: the instance buffers, the indirect records, the chunks / groups, the
+   *  box, the sphere and the views' visibility end identical; only what changed is uploaded */
+  writeDiff(k, n, cols, box, runs) {
+    const P = this.parts[k];
+    if (!n && !P.n) { P.box.set(box); return; }           // nothing drawn before or now: nothing to upload or re-record
+    let grew = false;
+    if (n > P.cap) { this.grow(k, n); grew = true; }
+    if (n) for (let t = 0; t < this.attrs.length; t++) {
+      const name = this.attrs[t][0], w = this.attrs[t][1], a = this.buf[name], col = cols[name];
+      copyDiff(u32(a.array), P.off * w, u32(col), n * w);
+      if (_span[0] >= 0) { a.addUpdateRange(P.off * w + _span[0], _span[1] - _span[0]); a.needsUpdate = true; this.upBytes = (this.upBytes || 0) + (_span[1] - _span[0]) * 4; }
+    }
+    // the chunks before: the records change only when the chunk list (or the region: a grow) does
+    const nch0 = P.nch, m0 = nch0 * 2;
+    if (_chPrev.length < m0) _chPrev = new Int32Array(m0 * 2);
+    for (let i = 0; i < m0; i++) _chPrev[i] = P.ch[i];
+    P.n = n; P.box.set(box);
+    this.chunk(P, n, box, runs);
+    this.group(P);
+    let same = !grew && P.nch === nch0;
+    for (let i = 0; same && i < m0; i++) if (_chPrev[i] !== P.ch[i]) same = false;
+    if (!same) this.records(k);
+    else for (let i = 0; i < this.culls.length; i++) this.culls[i].frame = -1;   // (the chunk boxes moved: cull again)
+    if (this.batching) this.refreshDue = true; else this.refresh();
+  }
+  /** (MD_DIFF) writes between begin() and end() refresh the set once, at end() */
+  begin() { if (MD_DIFF) this.batching = true; }
+  end() { if (!this.batching) return; this.batching = false; if (this.refreshDue) { this.refreshDue = false; this.refresh(); } }
   /** group the runs into chunks of at most `lim` m across (x / z); too many: again with a larger limit */
   chunk(P, n, box, runs, lim = this.chunkM) {
     const CHMAX = this.chMax;
@@ -260,7 +307,8 @@ export class MultiDrawSet {
       // only this part's written records go up (the ones past nch are never drawn: a cull lists c < nch only)
       if (P.nch) { v.indirect.addUpdateRange(b5 + k * CHMAX * 5, P.nch * 5); v.indirect.needsUpdate = true; }
     }
-    this.culls.length = 0;
+    if (MD_DIFF) for (let i = 0; i < this.culls.length; i++) this.culls[i].frame = -1;   // (cull again, the entries kept)
+    else this.culls.length = 0;
   }
   /** the byte offsets of the records drawn for this camera (cached per camera and frame). The test is three's
    *  Frustum.intersectsBox (the box's corner furthest along each plane's normal; outside a plane = culled), inlined over
@@ -354,6 +402,20 @@ export class MultiDrawSet {
   }
 
   refresh() {
+    if (MD_DIFF) {                                          // (the same numbers, no array or closure)
+      const B = _rb; B[0] = B[1] = B[2] = Infinity; B[3] = B[4] = B[5] = -Infinity;
+      let any = false;
+      const ps = this.parts;
+      for (let j = 0; j < ps.length; j++) { const p = ps[j]; if (p.n) { any = true; for (let i = 0; i < 3; i++) { B[i] = Math.min(B[i], p.box[i]); B[i + 3] = Math.max(B[i + 3], p.box[i + 3]); } } }
+      if (any) { this.sphere.center.set((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2); this.sphere.radius = Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2 + this.pad * 1.8; }
+      for (let q = 0; q < this.views.length; q++) {
+        const v = this.views[q], R = v.ranges;
+        let vis = false;
+        for (let j = 0; j < R.length && !vis; j++) if (R[j] && ps[j].n > 0) vis = true;
+        v.mesh.visible = vis;
+      }
+      return;
+    }
     const B = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     let any = false;
     for (const p of this.parts) if (p.n) { any = true; for (let i = 0; i < 3; i++) { B[i] = Math.min(B[i], p.box[i]); B[i + 3] = Math.max(B[i + 3], p.box[i + 3]); } }
@@ -384,7 +446,9 @@ export class MultiStreamPool extends StreamPool {
   boxAdd(m, b) { super.boxAdd(m, b); if (STREAM_COPY) m.runs.push(m.n, b); else m.runs.push([m.n, b]); }
   commit(c) {
     this.at.copy(c); this.commitT = performance.now();
+    if (MD_DIFF) for (const m of this.meshes) m.set.begin();
     for (const m of this.meshes) { m.mesh.count = m.n; m.mesh.visible = m.n > 0; m.set.write(m.part, m.n, m.back, m.box, m.runs); }
+    if (MD_DIFF) for (const m of this.meshes) m.set.end();
   }
 }
 

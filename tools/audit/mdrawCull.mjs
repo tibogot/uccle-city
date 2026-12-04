@@ -224,8 +224,10 @@ const perPart = cfgNew.chmax * 5 * 4;
 ok(perPart <= 2560, `indirect buffer ${perPart} B a part (old ${48 * 20} B); this city ${city.reduce((s, c) => s + c.neu.view.indirect.array.byteLength + c.neu.blended.indirect.array.byteLength, 0)} B over ${city.length} sets x 2 views`);
 {
   const c = city[1], S = c.neu.set, v = c.neu.view, k = 2, P = S.parts[k], g = c.g[k];
-  v.indirect.clearUpdateRanges(); v.indirect.needsUpdate = false;
   const n = g.inst.length, M = new Float32Array(n * 16), X = new Float32Array(n * 3);
+  // (claude/perf8: a write of the same chunks uploads no record (rule multidraw-write-diff): the part emptied first)
+  S.write(k, 0, { instanceMatrix: M, treeXf: X }, g.box, null);
+  v.indirect.clearUpdateRanges(); v.indirect.needsUpdate = false;
   S.write(k, n, { instanceMatrix: M, treeXf: X }, g.box, g.runs);
   const R = v.indirect.updateRanges, sum = R.reduce((s, r) => s + r.count, 0);
   ok(R.length === 1 && R[0].start === k * S.chMax * 5 && sum === P.nch * 5, `a part's write uploads its own ${P.nch} records only (ranges ${JSON.stringify(R)}, buffer ${v.indirect.array.length} words)`);
