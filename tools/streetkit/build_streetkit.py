@@ -531,6 +531,7 @@ def place_tile(name, src, stats, villo_rank):
 
     # ---- street-name plate posts (the street life's post-mounted plates)
     sl = json.loads((ROOT / "data" / "streetlife" / f"{name}.json").read_text(encoding="utf-8")) if (ROOT / "data" / "streetlife" / f"{name}.json").exists() else {}
+    plate_unfit(sl)                                                   # (nodefix) the plates as build_streetlife.py left them
     posts = []
     for p in sl.get("plates", []):
         if p.get("mount") == "wall": continue
@@ -643,6 +644,31 @@ def place_villo(T, S, R, v, rank, stats, reanchor=False):
     return out
 
 
+def plate_unfit(sl):
+    """(claude/nodefix, rule plate-on-mount-along-street) undo tools/streetlife/plateFit.mjs on a street-life doc (as
+    viewer/streetlife/plateFit.js plateOld): every plate back to its `fit0`, none dropped. This builder and snapProps.mjs
+    work from the plates as build_streetlife.py placed them; plateFit.mjs runs again after them (main). True if changed."""
+    ch = False
+    for p in sl.get("plates", []):
+        f = p.pop("fit0", None)
+        if p.pop("drop", None): ch = True
+        if f:
+            x, y, z, nx, nz, mount = f
+            p.update(x=x, y=y, z=z, nx=nx, nz=nz, mount=mount); ch = True
+            if mount == "post": p.update(tx=round(nz, 4), tz=round(-nx, 4))
+            else: p.pop("tx", None); p.pop("tz", None)
+    return ch
+
+
+def plate_fit(tiles):
+    """(claude/nodefix) the plates along the street they name, on the wall the tile worker draws, or on a post:
+    tools/streetlife/plateFit.mjs, on data/streetlife + data/streetkit as written (one tile at a time: it builds the tile)"""
+    r = subprocess.run(["node", "--import", "./tools/road_audit/register.mjs", "tools/streetlife/plateFit.mjs", *sorted(tiles)],
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0: raise SystemExit(f"plateFit.mjs failed: {r.stderr[-2000:]}")
+    print(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "plateFit: no output", file=sys.stderr)
+
+
 def snap_props(docs, stats):
     """(streetprops 2026-11-18, rule 30) the plates + their posts, the bpost boxes and the Villo stations out of the driven
     lanes and off the tram tracks: tools/streetkit/snapProps.mjs decides with the viewer's own test
@@ -651,6 +677,10 @@ def snap_props(docs, stats):
     tiles = sorted(docs)
     for t in tiles:                                  # the node pass reads the files: write the fresh tiles first
         (OUT / f"{t}.json").write_text(json.dumps(docs[t], ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+        slf = ROOT / "data" / "streetlife" / f"{t}.json"   # (nodefix) ... and the plates as build_streetlife.py left them
+        if slf.exists():
+            sl = json.loads(slf.read_text(encoding="utf-8"))
+            if plate_unfit(sl): slf.write_text(json.dumps(sl, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
     r = subprocess.run(["node", "--import", "./tools/road_audit/register.mjs", "tools/streetkit/snapProps.mjs", *tiles],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0: raise SystemExit(f"snapProps.mjs failed: {r.stderr[-2000:]}")
@@ -696,6 +726,7 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--raw", type=Path, required=True)
     ap.add_argument("--no-snap", action="store_true", help="skip tools/streetkit/snapProps.mjs (plates + posts, post boxes, Villo out of the road)")
+    ap.add_argument("--no-platefit", action="store_true", help="skip tools/streetlife/plateFit.mjs (plates along their street, on their drawn wall / a post)")
     a = ap.parse_args()
     t0 = time.time()
     src = osm_sources(a.raw)
@@ -732,6 +763,7 @@ def main():
                         "street": "UrbIS (CC0) via data/tiles"}
         per[t] = d["counts"]
         (OUT / f"{t}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+    if not a.no_snap and not a.no_platefit: plate_fit(docs)
     summary = {"contract": CONTRACT, "tiles": len(docs), "stations": len(order), "stats": dict(sorted(stats.items())), "perTile": per}
     (OUT / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps(summary["stats"], indent=1), f"\n{time.time() - t0:.0f}s", file=sys.stderr)

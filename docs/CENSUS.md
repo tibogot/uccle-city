@@ -192,6 +192,29 @@ post boxes / Villo in a lane or on a track 0. What the census did not see:
 - **Underground glass chutes** (street life, never snapped): 1 in a lane (C7 Rue du Chamois) -> moved at build time
   (tools/streetkit/snapProps.mjs, as the post boxes); the overground banks are data/furniture's, already tested.
 
+### Round 5: claude/nodefix (2026-12-04, rule plate-on-mount-along-street)
+
+The owner's D1 / D2 item ("a street-name plate floating away from its pole; signs in the wrong rotation") re-measured
+against what the city DRAWS (tools/audit/census/plates.mjs, all 120 tiles, gate row `plates`): the post plates sat on
+their posts (0 since round 1), but nothing compared a plate with the wall drawn behind it or with the street it names.
+Before -> after (`--old` = `?nodefix=old`): 2,157 drawn plates; wall plates off their drawn wall **175 -> 0** (no wall
+at all 56: on solids the heroes hide, Rue Papenkasteel E6 by the Papenkasteel house, Parvis Saint-Pierre, Place de
+Saint-Job; buried 99: through a door canopy / band / pilaster 0.68 m out or behind the drawn face; floating 20: 8-81 cm
+in front of it); plates more than 30 deg across the street they name **100 -> 0** (83 wall: on a gable across the named
+street, 2 on the back of their wall; 17 post: E3 Av. Brugmann 81 deg, D7 Rue du Château d'Or 83, E6 Ch. de Saint-Job 69).
+Causes: build_streetlife.py aimed each plate and chose its wall by the junction arm's FIRST centre-line piece;
+snapProps.mjs moved post plates out of the lanes without turning them; the builder put wall plates on UrbIS solids,
+not on the walls the tile worker draws. Fix: tools/streetlife/plateFit.mjs (run by build_streetkit.py after snapProps):
+765 of 788 post plates turned to their street (most by a few degrees), 125 wall plates re-seated on the drawn wall
+(slid / raised up to 1 m), 114 put on their own post at the named street's kerb, 7 dropped (no free kerb spot out of the lanes and
+footprints: Ch. d'Alsemberg C8, Parvis Saint-Pierre E3, Rue Rittweger E5 ...). Signs (D2): unchanged since round 4 (streetprops signFacing / signBack).
+
+Road bumps (claude/nodefix, tools/audit/census/roadBumps.mjs, all 120 tiles, 262 km of driven centre line, 2026-12-04):
+445 places (bumps 1,267, steps 809); by cause engine 283, grid 101, kerb 42, data 19; by size 5-7 cm 191, 7-10 cm 131,
+10-15 cm 75, > 15 cm 48; Rue du Repos 7 places (max 14.2 cm). Opt-in 3 m street cell (?roadcell=1) on F5 F6 G4 E8 G7:
+51 -> 35 places; saw-tooth city-wide 329 -> 228; ground tilt groups 610 -> 1070 (area 3,624 -> 3,494 m2). Rule
+road-profile-follows-ground, gate row roadbumps.
+
 ## Class E: Tram rails into the sidewalk / kerb ([e.md](census/e.md))
 
 ### Worst spots
