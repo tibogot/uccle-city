@@ -245,7 +245,7 @@ export function oneParapetPerEdge(list, stats = {}, tile = null) {
   return out;
 }
 
-export const _dbg = { strips: null };
+export const _dbg = { strips: null, ribs: null };   // (ribs: an array to collect every ridge / hip beam: gate row xmas3)
 export const _test = { emitStrips: (...a) => emitStrips(...a) };   // (tools/audit/leafzCheck.mjs)
 function emitStrips(D, S, stats, fit = true, whole = true) {
   const r = (v, k) => Math.round(v * k);
@@ -456,14 +456,38 @@ function emitStrips(D, S, stats, fit = true, whole = true) {
 }
 
 /** Push a capping beam along a 3D roof edge P0->P1 (ridge tiles, hip ribs): a square-ish section of width w
- *  and height h sitting on the edge, oriented by the edge direction. Top and both sides only. */
-function beam(D, P0, P1, w, h, col, end0 = "cap", end1 = "cap") {
+ *  and height h sitting on the edge, oriented by the edge direction. Top and both sides only.
+ *  faces (claude/xmas3, rule rib-shoulders-reach-roof): the two roof faces' (upward) normals; each shoulder's lower edge
+ *  then goes 2 cm INTO its own face (the face's real drop at the beam's half-width), not a fixed 0.35 h under the edge:
+ *  a slope steeper than ~21 deg across the crease fell away from the fixed edge (a 50 deg roof's hip: 3.5 cm, a 45 deg
+ *  gable's ridge: 8 cm), and under the floating shoulder the shaded roof read as a dark line, in dashes on the snow
+ *  days (the snow layer half filling the gap). null = the fixed section as before (?xmas3=old). Exported for the row. */
+// the deepest shoulder (m): a mansard curb's steep face (75-80 deg) needs 0.5-0.75 m; past it a "face" is a wall
+export const RIB_DROP_MAX = 0.8;
+export function beamDrops(P0, P1, w, h, faces) {
+  let dx = P1[0] - P0[0], dy = P1[1] - P0[1], dz = P1[2] - P0[2];
+  const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+  let sx = -dz, sz = dx; const sl = Math.hypot(sx, sz) || 1; sx /= sl; sz /= sl;
+  const ux = -sz * dy, uy = sz * dx - sx * dz, uz = sx * dy;
+  const hw = w / 2, lo = -h * 0.35;
+  if (!faces) return [lo, lo];
+  // +s side: the face whose normal leans to +s; its height across the crease = -(n.s / n.up') per metre out
+  const drop = (sg) => {
+    let best = null;
+    for (const n of faces) { const ns = n[0] * sx + n[2] * sz, nu = n[0] * ux + n[1] * uy + n[2] * uz; if (ns * sg > 0 && nu > 0.05 && (!best || Math.abs(ns) > Math.abs(best[0]))) best = [ns, nu]; }
+    return best ? Math.min(lo, -Math.min(Math.abs(best[0] / best[1]) * hw + 0.02, RIB_DROP_MAX)) : lo;
+  };
+  return [drop(1), drop(-1)];
+}
+
+function beam(D, P0, P1, w, h, col, end0 = "cap", end1 = "cap", faces = null) {
   let dx = P1[0] - P0[0], dy = P1[1] - P0[1], dz = P1[2] - P0[2];
   const L = Math.hypot(dx, dy, dz); if (L < 0.3) return;
   dx /= L; dy /= L; dz /= L;
   let sx = -dz, sz = dx; const sl = Math.hypot(sx, sz) || 1; sx /= sl; sz /= sl;   // horizontal, across the edge
   const ux = -sz * dy, uy = sz * dx - sx * dz, uz = sx * dy;                        // up' = s x d
-  const hw = w / 2, lo = -h * 0.35, hi = h * 0.65;
+  const hw = w / 2, hi = h * 0.65;
+  const [loP, loN] = beamDrops(P0, P1, w, h, faces);                                 // (+s / -s shoulders' lower edges)
   // ends at a junction of non-collinear beams stop short (the apex block covers the joint): no overlapping tops
   // a free end (a gable) stops 4 mm inside the gable wall's plane: its cap was IN that plane (2.6k z-fight items on I6)
   const inset = (e) => (e === "junction" ? hw * 1.1 : e === "cap" ? 0.004 : 0);
@@ -482,13 +506,13 @@ function beam(D, P0, P1, w, h, col, end0 = "cap", end1 = "cap") {
   // three faces: top, and two sloped shoulders (the bottom sits on the roof)
   const s1 = [ux * 0.6 + sx * 0.8, uy * 0.6, uz * 0.6 + sz * 0.8], s2 = [ux * 0.6 - sx * 0.8, uy * 0.6, uz * 0.6 - sz * 0.8];
   flat(at(Q0, -hw * 0.6, hi), at(Q1, -hw * 0.6, hi), at(Q1, hw * 0.6, hi), at(Q0, hw * 0.6, hi), [ux, uy, uz]);
-  flat(at(Q0, hw * 0.6, hi), at(Q1, hw * 0.6, hi), at(Q1, hw, lo), at(Q0, hw, lo), s1);
-  flat(at(Q0, -hw, lo), at(Q1, -hw, lo), at(Q1, -hw * 0.6, hi), at(Q0, -hw * 0.6, hi), s2);
+  flat(at(Q0, hw * 0.6, hi), at(Q1, hw * 0.6, hi), at(Q1, hw, loP), at(Q0, hw, loP), s1);
+  flat(at(Q0, -hw, loN), at(Q1, -hw, loN), at(Q1, -hw * 0.6, hi), at(Q0, -hw * 0.6, hi), s2);
   // end caps (a free end, a junction): the section's pentagon as two quads, facing out along the axis
   for (const [Q, sg, e] of [[Q0, -1, end0], [Q1, 1, end1]]) {
     if (e === "open") continue;
     const o = [dx * sg, dy * sg, dz * sg];
-    flat(at(Q, -hw, lo), at(Q, hw, lo), at(Q, hw * 0.6, hi), at(Q, -hw * 0.6, hi), o);
+    flat(at(Q, -hw, loN), at(Q, hw, loP), at(Q, hw * 0.6, hi), at(Q, -hw * 0.6, hi), o);
   }
 }
 
@@ -1228,7 +1252,7 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         if (n1[1] < 0.15 || n2[1] < 0.15) continue;                                         // not a roof slope
         const C = e2.C, A = e1.A;                                                           // convex: e2's far corner below e1's plane
         if ((C[0] - A[0]) * n1[0] + (C[1] - A[1]) * n1[1] + (C[2] - A[2]) * n1[2] > -0.02) continue;
-        beams.push([e1.A, e1.B]);
+        beams.push([e1.A, e1.B, [n1, n2]]);                                                // (claude/xmas3: its two faces, rib-shoulders-reach-roof)
         stats.ridges++;
       }
       // (rule strip-square-to-edge, claude/facades5) one ridge line, one beam: overlapping roof fans (UrbIS) give the
@@ -1243,7 +1267,7 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         if (dr > 0.02 || ds > 0.02) continue;                                              // not on P -> Q's line
         if (Math.min(Math.max(tr, ts), L) - Math.max(Math.min(tr, ts), 0) < 0.05) continue; // no common span
         const pts = [[0, P], [L, Q], [tr, R], [ts, S]].sort((a, b) => a[0] - b[0]);
-        beams[i] = [pts[0][1], pts[3][1]]; beams.splice(j, 1); j = i;                   // the union; look again from i
+        beams[i] = [pts[0][1], pts[3][1], beams[i][2]]; beams.splice(j, 1); j = i;                   // the union; look again from i
         stats.ridgeDup = (stats.ridgeDup || 0) + 1;
       }
       // the beams' ends: shared by two collinear beams = open (one continuous ridge), by a junction = stop short + an
@@ -1260,7 +1284,11 @@ export function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         return "junction";
       };
       const w = landmark ? 0.34 : 0.26, h = landmark ? 0.2 : 0.14;
-      for (const [P, Q] of beams) beam(D, P, Q, w, h, capCol, kind(P), kind(Q));
+      for (const [P, Q, F] of beams) {
+        const faces = opts.xmas3 === false ? null : F;                                   // (?xmas3=old: the fixed section)
+        beam(D, P, Q, w, h, capCol, kind(P), kind(Q), faces);
+        if (_dbg.ribs) _dbg.ribs.push({ P, Q, F, w, h, drops: beamDrops(P, Q, w, h, faces) });
+      }
       for (const l of ends.values()) if (l.length >= 2 && kind(l[0][0]) === "junction") {
         const [X, Y] = l[0];
         if (apexAt.some((q) => Math.hypot(q[0] - X[0], q[1] - X[1], q[2] - X[2]) < w)) continue;     // one block per junction

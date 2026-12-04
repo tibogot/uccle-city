@@ -914,6 +914,10 @@ export function wallMaterial(opts = {}) {
 
 /** the roof kit (docs/assets/ROOFS.md): flat roofs drawn as what they are (?roofs=old: the colour with a speckle) */
 const ROOFS_NEW = !/[?&]roofs=old/.test(location.search);
+// (claude/xmas3, rule snow-on-roof-details) the detail mesh (ridge tiles, hip ribs, cornices, sills, copings) takes the
+// weather like the roof it sits on: on the snow days its dark ribs stood bare in the white, half under the snow layer's
+// 6-12 cm, read as a dark DASHED line along every hip (E4 west of the parvis, Saint-Job, day 356). ?xmas3=old: dry always
+const XMAS3_OLD = typeof location !== "undefined" && /[?&]xmas3=old(&|$)/.test(location.search);
 /**
  * A FLAT ROOF's surface from its real (orthophoto) colour `base` and the building's (u, v) along its longest side:
  *  - dark: torched bitumen felt in 1 m rolls (a 9 cm lap at each roll edge, a little glossier, its edge line), rolls of
@@ -1054,6 +1058,10 @@ export function buildingMeshes(doc, buf, roads, feats, pre) {
     // perf pass 3 (?cellcull=old): the details are small casters (cornices, sills, frames: 20-40 cm): their sun shadow
     // dithers out 100-140 m from the eye, so viewer/cellCull.js can skip their cells past 140 m in the sun's pass
     if (CELL_CULL) detailMat.maskShadowNode = ditherNoise().greaterThanEqual(smoothstep(DETAIL_SHADOW[0], DETAIL_SHADOW[1], length(positionWorld.sub(lodEye))));
+    // (claude/xmas3, rule snow-on-roof-details) the weather on the details as on the roofs (uniform-gated: a dry city
+    // skips it); ?xmas3=old = the details dry always (the hip ribs' dark dashes in the snow)
+    // (snowUp: a rib's shoulders face 0.2-0.5 up (their skirt into a steep roof), the snow holds on them as on the roof)
+    if (!XMAS3_OLD) wxMat(detailMat, { porosity: float(0.3), snowUp: [0.12, 0.4] });
     MATS = { wall: wallMaterial(), roof: ROOF_SPLIT ? roofMaterial("pitched") : roofMaterial(), detail: detailMat };
     if (ROOF_SPLIT) MATS.roofFlat = roofMaterial("flat");
     for (const m of Object.values(MATS)) m.userData.shared = true;
