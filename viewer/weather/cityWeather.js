@@ -65,6 +65,13 @@ const CAPS_CUT = new URLSearchParams(location.search).get("snowcaps") !== "0";
 // (?wxprops=old: the joins2 list alone, as before)
 const FURN_RE = qp.get("wxprops") === "old" ? /^(furniture2|streetkit|stops|street-furniture|street-lamps|furniture2-|streetkit-|stops-|tram-poles$|tram-shelter)/
   : /^(furniture2|streetkit|stops|street-furniture|street-lamps|furniture2-|streetkit-|stops-|tram-poles$|tram-shelter|props-(furniture2|streetkit|stops|streetlife|mesh:bollards)|lamp-extras|bollard-set$|bollards$|tram-pole|rail-masts$|embassy-poles|tlights|billboards)/;
+// (claude/xmas3, rule market-stalls-shelter) the Christmas market's chalets (viewer/christmas/xmasCity.js instanced meshes
+// "xmas chalet lod<k> <slot>") were baked as SOLID ground: their 1.1 m front awnings 2.2 m up read "under an eave" (0.17
+// exposure) and the layer stopped at their roof edges, so a hard-edged strip of bare cobbles lay along every chalet's
+// front and round its foot on the snow days (Place Saint-Job, day 356). A stall is furniture: shelter, as the bus
+// shelters; the snow runs on to its walls, thinner under its awning. ?xmas3=old: solid as before
+const XMAS3_OLD = qp.get("xmas3") === "old";
+export const STALL_RE = /^xmas chalet lod\d+ (?!roof_felt|snow_fake)/;
 const SNOW_FURN = new URLSearchParams(location.search).get("snowfurn") !== "old";
 const MOVER_RE = qp.get("wxprops") === "old" ? /^(tram2?-|tram$|trains$|traffic-fleet$|car$|moto|player-falcon$|falcons$|pigeons$|air-streaks$)/
   : /^(tram2?-|tram$|trains$|traffic-fleet$|car$|moto|player-falcon$|falcons$|pigeons$|air-streaks$|falcon-feather-puff$|FirmamentSkyDome$)/;
@@ -304,7 +311,7 @@ export const cityWeather = {
    *  bake's override material), canopy = tree crowns, road = the carriageway material (salted in winter) */
   mark() {
     let n = 0, cars = 0;
-    const furnOf = (o) => { for (let p = o, k = 0; p && k < 4; p = p.parent, k++) if (FURN_RE.test(p.name)) return true; return false; };
+    const furnOf = (o) => { for (let p = o, k = 0; p && k < 4; p = p.parent, k++) if (FURN_RE.test(p.name) || (!XMAS3_OLD && STALL_RE.test(p.name))) return true; return false; };
     const pools = new Set();
     // snowtracks / snow caps: MOVERS are not ground. Baked at the pose they had at the bake, the layer drew a snow slab
     // floating where the player's car, a tram or a traffic car had been (and a hole in the street under it) until the

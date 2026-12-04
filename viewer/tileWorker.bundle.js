@@ -1893,7 +1893,7 @@ function oneParapetPerEdge(list, stats = {}, tile = null) {
   }
   return out;
 }
-var _dbg = { strips: null };
+var _dbg = { strips: null, ribs: null };
 function emitStrips(D, S3, stats, fit = true, whole = true) {
   const r = (v, k) => Math.round(v * k);
   if (fit) for (const s of S3) {
@@ -2132,7 +2132,31 @@ function emitStrips(D, S3, stats, fit = true, whole = true) {
   stats.strips = merged.length;
   _dbg.strips = merged;
 }
-function beam(D, P0, P1, w, h, col2, end0 = "cap", end1 = "cap") {
+var RIB_DROP_MAX = 0.8;
+function beamDrops(P0, P1, w, h, faces) {
+  let dx = P1[0] - P0[0], dy = P1[1] - P0[1], dz = P1[2] - P0[2];
+  const L2 = Math.hypot(dx, dy, dz) || 1;
+  dx /= L2;
+  dy /= L2;
+  dz /= L2;
+  let sx = -dz, sz = dx;
+  const sl = Math.hypot(sx, sz) || 1;
+  sx /= sl;
+  sz /= sl;
+  const ux = -sz * dy, uy = sz * dx - sx * dz, uz = sx * dy;
+  const hw = w / 2, lo = -h * 0.35;
+  if (!faces) return [lo, lo];
+  const drop2 = (sg) => {
+    let best = null;
+    for (const n of faces) {
+      const ns = n[0] * sx + n[2] * sz, nu = n[0] * ux + n[1] * uy + n[2] * uz;
+      if (ns * sg > 0 && nu > 0.05 && (!best || Math.abs(ns) > Math.abs(best[0]))) best = [ns, nu];
+    }
+    return best ? Math.min(lo, -Math.min(Math.abs(best[0] / best[1]) * hw + 0.02, RIB_DROP_MAX)) : lo;
+  };
+  return [drop2(1), drop2(-1)];
+}
+function beam(D, P0, P1, w, h, col2, end0 = "cap", end1 = "cap", faces = null) {
   let dx = P1[0] - P0[0], dy = P1[1] - P0[1], dz = P1[2] - P0[2];
   const L2 = Math.hypot(dx, dy, dz);
   if (L2 < 0.3) return;
@@ -2144,7 +2168,8 @@ function beam(D, P0, P1, w, h, col2, end0 = "cap", end1 = "cap") {
   sx /= sl;
   sz /= sl;
   const ux = -sz * dy, uy = sz * dx - sx * dz, uz = sx * dy;
-  const hw = w / 2, lo = -h * 0.35, hi = h * 0.65;
+  const hw = w / 2, hi = h * 0.65;
+  const [loP, loN] = beamDrops(P0, P1, w, h, faces);
   const inset = (e) => e === "junction" ? hw * 1.1 : e === "cap" ? 4e-3 : 0;
   const i0 = inset(end0), i1 = inset(end1);
   if (L2 - i0 - i1 < 0.1) return;
@@ -2166,12 +2191,12 @@ function beam(D, P0, P1, w, h, col2, end0 = "cap", end1 = "cap") {
   };
   const s1 = [ux * 0.6 + sx * 0.8, uy * 0.6, uz * 0.6 + sz * 0.8], s2 = [ux * 0.6 - sx * 0.8, uy * 0.6, uz * 0.6 - sz * 0.8];
   flat(at2(Q0, -hw * 0.6, hi), at2(Q1, -hw * 0.6, hi), at2(Q1, hw * 0.6, hi), at2(Q0, hw * 0.6, hi), [ux, uy, uz]);
-  flat(at2(Q0, hw * 0.6, hi), at2(Q1, hw * 0.6, hi), at2(Q1, hw, lo), at2(Q0, hw, lo), s1);
-  flat(at2(Q0, -hw, lo), at2(Q1, -hw, lo), at2(Q1, -hw * 0.6, hi), at2(Q0, -hw * 0.6, hi), s2);
+  flat(at2(Q0, hw * 0.6, hi), at2(Q1, hw * 0.6, hi), at2(Q1, hw, loP), at2(Q0, hw, loP), s1);
+  flat(at2(Q0, -hw, loN), at2(Q1, -hw, loN), at2(Q1, -hw * 0.6, hi), at2(Q0, -hw * 0.6, hi), s2);
   for (const [Q, sg, e] of [[Q0, -1, end0], [Q1, 1, end1]]) {
     if (e === "open") continue;
     const o = [dx * sg, dy * sg, dz * sg];
-    flat(at2(Q, -hw, lo), at2(Q, hw, lo), at2(Q, hw * 0.6, hi), at2(Q, -hw * 0.6, hi), o);
+    flat(at2(Q, -hw, loN), at2(Q, hw, loP), at2(Q, hw * 0.6, hi), at2(Q, -hw * 0.6, hi), o);
   }
 }
 function apexBlock(D, P, w, h, dirX, dirZ, col2) {
@@ -3012,7 +3037,7 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         if (n1[1] < 0.15 || n2[1] < 0.15) continue;
         const C2 = e2.C, A = e1.A;
         if ((C2[0] - A[0]) * n1[0] + (C2[1] - A[1]) * n1[1] + (C2[2] - A[2]) * n1[2] > -0.02) continue;
-        beams.push([e1.A, e1.B]);
+        beams.push([e1.A, e1.B, [n1, n2]]);
         stats.ridges++;
       }
       if (opts.stripFit !== false) for (let i = 0; i < beams.length; i++) for (let j = i + 1; j < beams.length; j++) {
@@ -3028,7 +3053,7 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         if (dr > 0.02 || ds > 0.02) continue;
         if (Math.min(Math.max(tr, ts), L2) - Math.max(Math.min(tr, ts), 0) < 0.05) continue;
         const pts = [[0, P2], [L2, Q], [tr, R3], [ts, S3]].sort((a, b2) => a[0] - b2[0]);
-        beams[i] = [pts[0][1], pts[3][1]];
+        beams[i] = [pts[0][1], pts[3][1], beams[i][2]];
         beams.splice(j, 1);
         j = i;
         stats.ridgeDup = (stats.ridgeDup || 0) + 1;
@@ -3052,7 +3077,11 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
         return "junction";
       };
       const w = landmark ? 0.34 : 0.26, h = landmark ? 0.2 : 0.14;
-      for (const [P2, Q] of beams) beam(D, P2, Q, w, h, capCol, kind(P2), kind(Q));
+      for (const [P2, Q, F] of beams) {
+        const faces2 = opts.xmas3 === false ? null : F;
+        beam(D, P2, Q, w, h, capCol, kind(P2), kind(Q), faces2);
+        if (_dbg.ribs) _dbg.ribs.push({ P: P2, Q, F, w, h, drops: beamDrops(P2, Q, w, h, faces2) });
+      }
       for (const l of ends.values()) if (l.length >= 2 && kind(l[0][0]) === "junction") {
         const [X, Y] = l[0];
         if (apexAt.some((q) => Math.hypot(q[0] - X[0], q[1] - X[1], q[2] - X[2]) < w)) continue;
@@ -9864,6 +9893,8 @@ var COVER = OVERLAY.map((o, c) => o || RAISE[c] > 0 ? 1 : 0);
 var CARRIAGE = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0];
 var BASE_SURF = [0, 0, 1, 2, 1, 0, 0, 0, 0, 0];
 var CELL3 = 6;
+var CELL_OLD = 6;
+var CELL_FINE = 3;
 var KERB_FALL_UP = 0.04;
 var KERB_FALL_DOWN = 0.02;
 var KERB_BAND = 4;
@@ -9890,6 +9921,7 @@ var JOINT_MAX = 0.3;
 var JOINT_ITER = 300;
 var JOINT_TOL = 1e-10;
 function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, rails = []) {
+  const s6 = (CELL3 / CELL_OLD) ** 2, LAMBDA2 = JOINT_LAMBDA / s6, MU = JOINT_MU * s6, EMPTY = JOINT_EMPTY * s6;
   const cells = /* @__PURE__ */ new Set();
   for (let x2 = Math.floor(bounds.x0) + 0.5; x2 < bounds.x1; x2 += 1) for (let z2 = Math.floor(bounds.z0) + 0.5; z2 < bounds.z1; z2 += 1)
     if (classAt(x2, z2) >= 0) cells.add(cellKey(Math.floor(x2 / CELL3), Math.floor(z2 / CELL3)));
@@ -9936,12 +9968,12 @@ function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, 
       const qm = id.get(cellKey(i - di, j - dj)), qp = id.get(cellKey(i + di, j + dj));
       if (qm === void 0 || qp === void 0) continue;
       const T3 = [[qm, -1, 1], [q0, 0, -2], [qp, 1, 1]];
-      for (const [qa, sa, wa] of T3) for (const [, sb, wb] of T3) M2[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += JOINT_LAMBDA * wa * wb;
+      for (const [qa, sa, wa] of T3) for (const [, sb, wb] of T3) M2[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += LAMBDA2 * wa * wb;
     }
   }
   for (let q = 0; q < n; q++) {
-    M2[q * 25 + 12] += JOINT_MU;
-    rhs[q] += JOINT_MU * c0[q];
+    M2[q * 25 + 12] += MU;
+    rhs[q] += MU * c0[q];
   }
   const nb = new Int32Array(n * 25).fill(-1);
   keys.forEach((k, q) => {
@@ -9993,7 +10025,7 @@ function jointFit(street, corner, classAt, groundAt, clamp2, bounds, fitCorner, 
   keys.forEach((k, q) => {
     let v = x[q];
     if (!Number.isFinite(v)) return;
-    const mx = cnt[q] < JOINT_EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
+    const mx = cnt[q] < EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
     v = Math.min(c0[q] + mx, Math.max(c0[q] - mx, v));
     if (clamp2 && lo[q] <= hi[q]) v = Math.min(hi[q] + H_MARGIN, Math.max(lo[q] - H_MARGIN, v));
     corner.set(k, v);
@@ -10588,6 +10620,7 @@ function rampKerbPoints(surf) {
   return surf._rampPts;
 }
 function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
+  CELL3 = opts.cell === CELL_FINE ? CELL_FINE : CELL_OLD;
   const t0 = (globalThis.performance ?? Date).now();
   const tapered = taperSteps(surf);
   const curved = smoothCurves(surf);
@@ -11104,10 +11137,12 @@ function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
     tapered,
     curved,
     streetCorners: street.size,
+    cell: CELL3,
     ms: Math.round((globalThis.performance ?? Date).now() - t0)
   };
 }
 function fitRoadWidths(roads, prep) {
+  if (prep?.cell) CELL3 = prep.cell;
   const N2 = new Map(roads.nodes.map((n) => [n.id, n]));
   const MIN = { driving: 2.6, turn: 2.6, bus: 2.9, bike: 1, parking: 1.8, shoulder: 0.3 };
   const st = { fitted: 0, skipped: 0, lanesDropped: 0, oneSided: 0, meanAbsChange: 0 };
@@ -11268,6 +11303,7 @@ function liftTiers(E, inTile, phaseOf, priority) {
   return tier;
 }
 function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => false, opts = {}) {
+  if (prep?.cell) CELL3 = prep.cell;
   const t0 = (globalThis.performance ?? Date).now();
   const { surf, H, nrmAt, base, halves, coverArea, convexCover, baseAt, bounds, riseAt } = prep;
   const UP2 = [0, 1, 0];
@@ -17092,7 +17128,7 @@ function buildRoadData(o) {
     t0 = t;
   };
   const ground = o.ground ?? hm.ground;
-  const prep = surf ? prepareSurfaces(surf, ground, bounds, o.trees ?? null, { clampH: o.clampH === true, kerbLevel: o.kerbLevel === true, jointFit: o.jointFit === true, tramProfile: o.tramProfile ?? null }) : null;
+  const prep = surf ? prepareSurfaces(surf, ground, bounds, o.trees ?? null, { clampH: o.clampH === true, kerbLevel: o.kerbLevel === true, jointFit: o.jointFit === true, tramProfile: o.tramProfile ?? null, cell: o.streetCell ?? 6 }) : null;
   const recentre = prep && o.recentre === true ? recentreRoads(roads, prep) : null;
   const v2 = o.paint === "v2" && !!prep;
   const ctx = v2 ? preparePaintV2(roads, prep, o.markings ?? null, bounds) : null;
@@ -24663,6 +24699,7 @@ async function buildTileData(entry, base) {
     ground: roadGround,
     noData: pad?.noData,
     roughLanes: entry.roughLanes !== false,
+    streetCell: entry.roadCell === true ? 3 : 6,
     edgeLift: entry.edgeLift !== false,
     recentre: entry.recentre === true,
     roadBend: entry.roadBend !== false,
@@ -24857,7 +24894,7 @@ async function buildTileData(entry, base) {
   const fronts = entry.streetlife ? await step("street-life fronts", () => streetlifeFronts(base, entry.name)) : null;
   const roofKit = entry.roofs !== false ? roofCollector() : null;
   const feet = entry.colFeet === false ? await feetLate() : feetEarly;
-  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), stepsMore: entry.collide3 !== false, storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, smallfix2: entry.smallfix2 !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
+  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), stepsMore: entry.collide3 !== false, storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, smallfix2: entry.smallfix2 !== false, xmas3: entry.xmas3 !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
   if (feet) buildings.stats.feet = feet;
   if (entry.surfDrawn !== false && buildings.roofs?.position?.length && roofs.surf) roofs.surf = await step("roof surface (drawn)", () => roofSurfaceDrawn(buildings.roofs.position, bounds));
   if (buildings.roofKit && roofs.surf) buildings.roofKit.stats.stampedCells = stampRoofCols(roofs.surf, buildings.roofKit.cols);
@@ -25662,4 +25699,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "679743385f4c6742";
+self.__TILE_CODE_HASH = "f44781237f9348e3";

@@ -58,7 +58,15 @@ const CARRIAGE = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0];
 /** base surface code (roadData SURFACE): tram sites and squares setts (Place de Saint-Job, owner photos
  *  2026-11-05: the raised square is old setts, the roads round it asphalt), parking pavers */
 const BASE_SURF = [0, 0, 1, 2, 1, 0, 0, 0, 0, 0];
-export const CELL = 6;             // m: height-field grid
+// m: height-field grid. (claude/nodefix, rule road-profile-follows-ground) 6 m; 3 m OPT-IN with ?roadcell=1 (opts.cell,
+// set by each prepareSurfaces and read back from prep by fitRoadWidths / buildSurfaceRoads: one value per page, the
+// entry's switch; not default yet: ground tilt groups 610 -> 1070, +1/3 road triangles). Why: the 6 m field, fitted to both sidewalks of a narrow street on a cross slope, sat up to 0.5 m
+// over the DTM and bent at every half-cell crease where the car drives: 7-14 cm humps / dips with a 6 m period (Rue du
+// Repos F5 / F6, owner 2026-11-18) and the same saw-tooth along kerbs. Heavier road samples / a bend penalty / a looser
+// corner clamp in the 6 m field only moved the ripple from the road to the sidewalks (census 2026-12-04); the 3 m grid
+// clears it (road-bump places 51 -> 35 on F5 F6 G4 E8 G7, saw-tooth 329 -> 228 city-wide).
+export let CELL = 6;
+export const CELL_OLD = 6, CELL_FINE = 3;
 export const KERB_FALL_UP = 0.04, KERB_FALL_DOWN = 0.02, KERB_BAND = 4, LEVEL_MAX = 2.5;   // per m: a levelled sidewalk's cross-fall limits (opts.kerbLevel)
 const H_MARGIN = 0.6;              // m: a fitted corner within this of its street samples' heights (opts.clampH)
 // corner smoothing passes: 0. Tried 1-3 (plane-preserving, 4-neighbour): the street moves away from the DTM
@@ -110,6 +118,10 @@ const JOINT_ITER = 300, JOINT_TOL = 1e-10;
  * down with the corner's support (the crown error stays: it is the 6 m field's, not the penalty's)
  */
 function jointFit(street, corner, classAt, groundAt, clamp, bounds, fitCorner, rails = []) {
+  // (claude/nodefix) the weights were tuned on the 6 m grid; on a finer one a corner holds (CELL / 6)^2 of the samples and
+  // a triple's second difference spans (CELL / 6)^2 of the curvature: the same smoothness per square metre needs LAMBDA /
+  // s, MU * s, an 'empty' corner at EMPTY * s (s = 1 on the 6 m grid: unchanged)
+  const s6 = (CELL / CELL_OLD) ** 2, LAMBDA = JOINT_LAMBDA / s6, MU = JOINT_MU * s6, EMPTY = JOINT_EMPTY * s6;
   // the unknowns: every corner of every cell holding a street sample, not only the cells of the base triangles' centroids
   const cells = new Set();
   for (let x = Math.floor(bounds.x0) + 0.5; x < bounds.x1; x += 1) for (let z = Math.floor(bounds.z0) + 0.5; z < bounds.z1; z += 1)
@@ -159,10 +171,10 @@ function jointFit(street, corner, classAt, groundAt, clamp, bounds, fitCorner, r
       const qm = id.get(cellKey(i - di, j - dj)), qp = id.get(cellKey(i + di, j + dj));
       if (qm === undefined || qp === undefined) continue;
       const T = [[qm, -1, 1], [q0, 0, -2], [qp, 1, 1]];
-      for (const [qa, sa, wa] of T) for (const [, sb, wb] of T) M[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += JOINT_LAMBDA * wa * wb;
+      for (const [qa, sa, wa] of T) for (const [, sb, wb] of T) M[qa * 25 + slot((sb - sa) * di, (sb - sa) * dj)] += LAMBDA * wa * wb;
     }
   }
-  for (let q = 0; q < n; q++) { M[q * 25 + 12] += JOINT_MU; rhs[q] += JOINT_MU * c0[q]; }
+  for (let q = 0; q < n; q++) { M[q * 25 + 12] += MU; rhs[q] += MU * c0[q]; }
   const nb = new Int32Array(n * 25).fill(-1);
   keys.forEach((k, q) => { const [i, j] = ij(k); for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) { const r = id.get(cellKey(i + di, j + dj)); if (r !== undefined) nb[q * 25 + slot(di, dj)] = r; } });
   const mul = (v, out) => { for (let q = 0; q < n; q++) { let s = 0; const o = q * 25; for (let t = 0; t < 25; t++) { const r = nb[o + t]; if (r >= 0) s += M[o + t] * v[r]; } out[q] = s; } };
@@ -181,7 +193,7 @@ function jointFit(street, corner, classAt, groundAt, clamp, bounds, fitCorner, r
   keys.forEach((k, q) => {
     let v = x[q];
     if (!Number.isFinite(v)) return;
-    const mx = cnt[q] < JOINT_EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
+    const mx = cnt[q] < EMPTY ? JOINT_EMPTY_MAX : JOINT_MAX;
     v = Math.min(c0[q] + mx, Math.max(c0[q] - mx, v));
     if (clamp && lo[q] <= hi[q]) v = Math.min(hi[q] + H_MARGIN, Math.max(lo[q] - H_MARGIN, v));
     corner.set(k, v);
@@ -712,6 +724,7 @@ export function rampKerbPoints(surf) {
 }
 
 export function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
+  CELL = opts.cell === CELL_FINE ? CELL_FINE : CELL_OLD;
   const t0 = (globalThis.performance ?? Date).now();
   const tapered = taperSteps(surf);
   const curved = smoothCurves(surf);
@@ -1180,7 +1193,7 @@ export function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
     });
   }
   return { pits, host, rampAt, surf, G, H, nrmAt, rampRise, riseAt, base, halves, coverArea, convexCover, baseAt, classAt, grid: { data: grid, nx, nz, x0: bounds.x0, z0: bounds.z0, step: GRID },
-    nearKerb, nearKerbUV, bounds, inside, fallbacks, tapered, curved, streetCorners: street.size, ms: Math.round((globalThis.performance ?? Date).now() - t0) };
+    nearKerb, nearKerbUV, bounds, inside, fallbacks, tapered, curved, streetCorners: street.size, cell: CELL, ms: Math.round((globalThis.performance ?? Date).now() - t0) };
 }
 
 // ---------------------------------------------------------------- 2. lane stacks fitted to the measured width
@@ -1194,6 +1207,7 @@ export function prepareSurfaces(surf, ground, bounds, trees = null, opts = {}) {
  * Writes road.lanes (CONTRACT 5.1 custom stack); returns stats.
  */
 export function fitRoadWidths(roads, prep) {
+  if (prep?.cell) CELL = prep.cell;
   const N = new Map(roads.nodes.map((n) => [n.id, n]));
   const MIN = { driving: 2.6, turn: 2.6, bus: 2.9, bike: 1.0, parking: 1.8, shoulder: 0.3 };
   const st = { fitted: 0, skipped: 0, lanesDropped: 0, oneSided: 0, meanAbsChange: 0 };
@@ -1343,6 +1357,7 @@ function liftTiers(E, inTile, phaseOf, priority) {
  * @returns {{ parts: {asphalt, concrete, grass}, carve: {position, index}[], grid, kerbs, bollards, stats }}
  */
 export function buildSurfaceRoads(prep, built, engineSurf, roads, onBuilding = () => false, opts = {}) {
+  if (prep?.cell) CELL = prep.cell;
   const t0 = (globalThis.performance ?? Date).now();
   const { surf, H, nrmAt, base, halves, coverArea, convexCover, baseAt, bounds, riseAt } = prep;
   const UP = [0, 1, 0];
