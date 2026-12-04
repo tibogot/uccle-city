@@ -23,6 +23,7 @@ import { heroBVH } from "../heroBVH.js";
 import { parkedCarRing } from "../drive/driveMode.js";
 import { PROPS_ON, cityProps } from "../props/cityProps.js";
 import { traceCol } from "../tileTrace.js";
+import { STEPS_OLD, stepPrisms } from "./stepColliders.js";   // (claude/collide3, rule stairs-climbable) the drawn door steps
 
 const DATA = new URL("../../data/tiles/", import.meta.url);
 // instanced props by mesh name: "mesh" = its real triangles into the BVH (open shapes), "prop" = a box for body +
@@ -179,6 +180,9 @@ async function buildCityCollision({ scene, world, log, lazy = false, manifest: m
     // the lamps where the city DRAWS them (moved onto the measured sidewalk: main.js tile.drawn), not where lampSites
     // first puts them (invisible posts, docs/CITY_TREES.md §3)
     for (const l of t.drawn?.lamps ?? lampSites(t.roads, t.bounds)) { const g = t.hm.surface(l.x, l.z); posts.circles.push({ x: l.x, z: l.z, r: 0.12, base: g - 2, top: g + 6 }); }
+    // (claude/collide3, rule stairs-climbable) the door steps the tile draws (the façade kit's, the maison de maître's):
+    // prisms the body stands on and steps up (?collide3=old: none, the walker went through them at pavement level)
+    if (!STEPS_OLD) stepPrisms(t.kit, t.steps, posts.polys);
     busy += performance.now() - slice;
     return { positions, props, posts, busy, carRefs, propRefs };
   }

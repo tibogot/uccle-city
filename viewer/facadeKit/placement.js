@@ -219,10 +219,19 @@ export function kitCollector(opts = {}) {
         if (opts.ground) {
           const g = opts.ground(x + f.nx * 0.6, z + f.nz * 0.6);
           const n = Math.max(0, Math.min(3 + Math.round(raise / 0.17), Math.round((f.base + raise - g) / 0.17)));
-          for (let k = 1; k <= n; k++) {
+          // (claude/collide3, rule stairs-climbable; opts.stepsMore, ?collide3=old: as before) up to 5 more steps where the
+          // door stands high over the pavement: the flight goes on while the ground IN FRONT of its last step is more than
+          // a riser (0.21 m) under it (the pavement falls away from the door, the kerb), and a tread is dropped only when
+          // its middle is under the ground (a street sloping sideways buries one end: the ground covers it there); before,
+          // the count came from the ground 0.6 m out, 3 at most, and a tread went when either end was under it: a first
+          // riser of 0.3-0.6 m was left (a block, not a step: the walker stopped at it)
+          const more = !!opts.stepsMore, N = more ? 3 + Math.round(raise / 0.17) + 5 : n;
+          const gAt = (k, d, s) => opts.ground(x + f.nx * (0.3 * k + d) - f.nz * s, z + f.nz * (0.3 * k + d) + f.nx * s);
+          for (let k = 1; k <= N; k++) {
             const top = f.base + raise - 0.17 * (k - 1) - 0.06;
-            const gk = Math.max(opts.ground(x + f.nx * (0.3 * k + 0.15) - f.nz * 0.5, z + f.nz * (0.3 * k + 0.15) + f.nx * 0.5), opts.ground(x + f.nx * (0.3 * k + 0.15) + f.nz * 0.5, z + f.nz * (0.3 * k + 0.15) - f.nx * 0.5));
-            if (top < gk + 0.04) { stats.stepsDropped = (stats.stepsDropped || 0) + n - k + 1; break; }
+            if (more && k > 1 && top + 0.17 - gAt(k - 1, 0.45, 0) <= 0.21) break;     // the step before was the last one needed
+            const gk = more ? gAt(k, 0.15, 0) : Math.max(gAt(k, 0.15, -0.5), gAt(k, 0.15, 0.5));
+            if (top < gk + 0.04) { stats.stepsDropped = (stats.stepsDropped || 0) + (more ? 1 : n - k + 1); break; }
             // (a step is packed as a RUN (kit.json kind "run"): kitField reads its end mitres from the spare and F[0], which
             // held the face's u0 (hundreds of m): its end rings sheared into a long band across Place Saint-Job once the
             // raised doors put steps everywhere. Its mitres are 0: square ends)

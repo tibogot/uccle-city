@@ -6,6 +6,11 @@ import { drain } from "./slices.js";
 
 /** Not a collider: cloth, foliage cards, glow / light cones, decals. */
 export const soft = (o) => /flag|fabric|leaves|leaf|foliage|light|glow|beam|decal/i.test(`${o.name} ${[].concat(o.material || [])[0]?.name || ""}`);
+/** (claude/collide3, rule open-doors-pass) a door leaf that opens as the player comes (userData.door: Stalle's west door,
+ *  drawn closed in LOD0 until the interior cell's leaves swing) is no wall: the soup is taken once, in its closed pose, so
+ *  the walker stopped at the open door. ?collide3=old: in the soup. */
+export const DOOR_OLD = typeof location !== "undefined" && /[?&]collide3=old(&|$)/.test(location.search || "");
+export const opens = (o) => !DOOR_OLD && !!o.userData?.door;
 
 /** LOD0 of a root: its "<name>_lod0" / "-lod0" child (else the root). */
 export const lod0 = (root) => root.children.find((c) => /[-_]lod0$/.test(c.name)) || root;
@@ -18,7 +23,7 @@ export function* heroTrianglesGen(root) {
   root.updateMatrixWorld(true);
   let n = 0;
   const meshes = [];
-  l0.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && !soft(o)) { meshes.push(o); n += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; } });
+  l0.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position && !soft(o) && !opens(o)) { meshes.push(o); n += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; } });
   const out = new Float32Array(n * 3), v = new THREE.Vector3();
   let k = 0;
   for (const o of meshes) {

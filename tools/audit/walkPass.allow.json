@@ -1,0 +1,8 @@
+{
+  "about": "walkpass (tools/audit/walkPassCheck.mjs part herostairs, rule stairs-climbable): the drawn stair flights of a hero model the walker cannot climb because of the MODEL itself, each with its reason; the fix is the model's (tools/blender/<hero>.py, Blender) and takes its entry out. at = the top tread's middle (city m), matched within 3 m. Listed by claude/collide3 2026-12-04 (node-only phase, no Blender).",
+  "stairs": [
+    { "hero": "stjob", "at": [1213.7, 534.6], "why": "the front flight's lowest step stands 73.2 m TAW (stjob.py steps(): 'DTM 73.2 m at the foot'), the drawn square in front of it 72.0-72.05 m (tile I6): a 1.15 m block under the 13 steps; the flight needs ~7 more steps (or the model lowered) after a reality check of the parvis" },
+    { "hero": "vanbuuren", "at": [292.1, -1220.6], "why": "the garden flight's 5 steps rise 0.29 m each (93.83 -> 95.00 m): over the walker's 0.25 m step; a real flight has ~0.17 m risers (7 steps)" },
+    { "hero": "rosaire", "at": [1278.6, -1254.4], "why": "the 12.4 m front flight stands on a street falling 0.8 m across it: at its west end the lowest step is 0.39 m over the drawn ground (102.18 m), the middle lanes climb; the lowest step needs to follow the slope (a wedge / one more step at the low end)" }
+  ]
+}
