@@ -30,7 +30,9 @@ export const HEAVY = {
 };
 export const HEAVY_TYPES = TRAFMIX_OLD ? [] : Object.keys(HEAVY);
 export const HEAVY_URL = new URL("../../models/cars/heavy.glb", import.meta.url).href;
-export const DATA_URL = new URL("../../data/transit/trafmix.json", import.meta.url).href;
+// (claude/heros, rule one-stop-one-pole) ?herostops=old: the bus stops at the STIB records' own poles as built (the file
+// before the merge of one stop's tram and bus records into one pole: tools/trafmix/build_trafmix.py --repole)
+export const DATA_URL = new URL(typeof location !== "undefined" && /[?&]herostops=old(&|$)/.test(location.search) ? "../../data/transit/trafmix_old.json" : "../../data/transit/trafmix.json", import.meta.url).href;
 
 // places (city metres; OSM, data/transit/trafmix.json places): the police station (Rue Rouge 17) and the fire station
 export const STATION = { x: -514, z: -340 };
