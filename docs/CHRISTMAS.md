@@ -48,6 +48,8 @@ Shots (`C:/Users/tibog/Downloads/uccle-jobs/xmas3-shots/`): `hip-356-mid-before|
 Final Christmas look (2026-12-04, `&with=weather`, both squares, days 340 dry and 356 snow, midday and night): the fir
 (star, LEDs, baubles), the chalets (snowed roofs, warm interiors), the shop garlands and window strands all read; no new
 defect. Shots `look-stjob-340|356-day|night`, `look-stpierre-340|356-day|night` in the same folder.
+Gate `--changed --serial`: 108 rows run, all pass (2840 s, allocbudget incl.). Tours: xmas3_1204 vs
+foundation_98125154_nopeds 0 of 22 flagged; xmas3_1204_xmas vs foundation_98125154_xmas_nopeds 0 of 27 flagged.
 
 ## THREE LEFTOVERS FIXED (claude/xmasfix, 2026-12-03; `?xmasfix=old` = all three as before)
 
