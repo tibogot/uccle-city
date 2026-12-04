@@ -180,7 +180,27 @@ Code: claude/tour at 76c4b064 + the tour commits (= claude/foundation with sharp
 | page memory | 0.4-1.1 GB JS heap, falls back after each view |
 | noise between two runs (same code) | pixels 0.01-0.14 %, worst cell 0.2-3.6 % (lycee-front 16.2 %), SSIM 0.9956-0.9992 |
 
-**Current baselines (2026-12-04, the merge queue), pinned TAA phase, no crowd** in C:/Users/tibog/Downloads/uccle-jobs/tour
+**Current baselines (2026-12-04 evening, claude/tourbase2), pinned TAA phase, no crowd** in
+C:/Users/tibog/Downloads/uccle-jobs/tour, both claude/foundation at 68fd5f55 (heros, smallfix2, collide3, nodefix, perf8,
+xmas3, crownslow, spawn3 merged since 98125154), served from the main checkout (`node tools/tour/serve.mjs --root
+C:/Users/tibog/Downloads/uccle-city --port 8840 --out C:/Users/tibog/Downloads/uccle-jobs/tour`), each run in its own
+muted Chrome under browser.lock. Why new ones: heros changed the traffic mix (traffic-alsemberg's worst cell went to
+11-20 % against 98125154 from passing cars) and nodefix / collide3 changed the door steps.
+
+| baseline | views | result |
+|---|---|---|
+| `foundation_68fd5f55_nopeds` | tools/tour/views.json | 22/22 ok, 741 s, no 404, none slow |
+| `foundation_68fd5f55_xmas_nopeds` | tools/tour/views_xmas.json | 27/27 ok, 975 s, no 404, none slow |
+
+Against the 98125154 baselines: 0 of 22 / 0 of 27 flagged (traffic-alsemberg worst cell 11.1 % / 7.5 %). Self-check (the
+same build, four views run again, `&only=`): `selfcheck_68fd5f55` (coghen-blocks, orange-villas, stjob-railbridge,
+traffic-alsemberg) 0 of 4 flagged (pixels 0 %, worst cell 0 %); `selfcheck_68fd5f55_xmas` (coghen-blocks, defre-villas,
+stjob-railbridge, traffic-alsemberg) 0 of 4 (pixels <= 0.01 %, worst cell 1.9 % traffic-alsemberg); compare.mjs lists the
+views a partial run did not capture as flagged: ignore those. Compare a branch with
+`node tools/tour/compare.mjs C:/Users/tibog/Downloads/uccle-jobs/tour/foundation_68fd5f55_nopeds C:/Users/tibog/Downloads/uccle-jobs/tour/<run>`
+(the Christmas tour: `... foundation_68fd5f55_xmas_nopeds .../<run> --views tools/tour/views_xmas.json`).
+
+Before: **(2026-12-04, the merge queue), pinned TAA phase, no crowd** in C:/Users/tibog/Downloads/uccle-jobs/tour
 (serve with `--out C:/Users/tibog/Downloads/uccle-jobs/tour`), both claude/foundation at 98125154 (treeround + leafz
 merged), served from the main checkout (`node tools/tour/serve.mjs --root C:/Users/tibog/Downloads/uccle-city --port 8840`):
 
