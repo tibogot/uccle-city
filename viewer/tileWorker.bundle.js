@@ -2293,6 +2293,7 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   const stats = { fit: {}, faces: 0, party: 0, street: 0, cornices: 0, buttresses: 0, ridges: 0, chimneys: 0, shops: 0, strips: 0, stripMerged: 0, stripJoins: 0, chimneysShared: 0 };
   const clean = opts.zfight === false ? null : coplanarCleaner({ sepOverOverlap: opts.smallfix2 !== false });
   const stepPlans = [];
+  const stepBoxes = [];
   doc.buildings.forEach((b, bi) => {
     let base = b.base, eaves = (b.eaves ?? b.top) - base;
     const key = String(b.attrs?.BU_ID ?? b.id);
@@ -2493,9 +2494,24 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
       else if (stepPlan) {
         stepPlans.push(stepPlan);
         const g = opts.ground ? opts.ground(tx * (u0 + du) + f.nx * (dd + 0.6), tz * (u0 + du) + f.nz * (dd + 0.6)) : base2;
-        const foot = Math.min(base2, Number.isFinite(g) ? g : base2) - 0.3;
-        for (const [y, d, hw] of [[0.51, 0.35, 0.75], [0.34, 0.65, 0.77], [0.17, 0.95, 0.79]])
+        let foot = Math.min(base2, Number.isFinite(g) ? g : base2) - 0.3;
+        const flight = [[0.51, 0.35, 0.75], [0.34, 0.65, 0.77], [0.17, 0.95, 0.79]];
+        if (opts.stepsMore && opts.ground) {
+          const gA = (dist3) => opts.ground(tx * (u0 + du) + f.nx * (dd + dist3), tz * (u0 + du) + f.nz * (dd + dist3));
+          for (let j = 1; j <= 3; j++) {
+            const [y0, d0] = flight.at(-1);
+            if (!(base2 + y0 - gA(d0 + 0.15) > 0.21)) break;
+            const y = y0 - 0.17, d = d0 + 0.3;
+            if (!(base2 + y >= gA(d - 0.15) + 0.04)) break;
+            flight.push([y, d, 0.79 + 0.02 * j]);
+            foot = Math.min(foot, gA(d) - 0.3);
+          }
+        }
+        for (const [y, d, hw] of flight) {
           box(D, at2(du - hw), at2(du + hw), base2 + y, base2 + y - foot, d, f.nx, f.nz, [0.15, 0.155, 0.16], false, opts.zfight === false);
+          const A = at2(du - hw), B = at2(du + hw);
+          stepBoxes.push(A[0], A[2], B[0], B[2], f.nx, f.nz, d, base2 + y, foot);
+        }
         stats.typeSteps = (stats.typeSteps || 0) + 1;
       }
       if ((btype2 === TYPE.DECO || btype2 === TYPE.BELETAGE || btype2 === TYPE.BLOCK) && doorHere) {
@@ -3103,8 +3119,10 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
     details: { position: f32(D.position), normal: f32(D.normal), aCol: f32(D.color) },
     roofs: { position: f32(R2.position), normal: f32(R2.normal), aRoof: f32(R2.aRoof), aRoofCol: f32(R2.aRoofCol) },
     stats: { ...stats, triangles: T3, vertices: V2 },
-    fit: fitOut
+    fit: fitOut,
     // the ground-floor line per building (NaN: kept), opts.ground only
+    steps: f32(stepBoxes)
+    // (claude/collide3) the maison de maître steps as walker boxes (9 floats each)
   };
 }
 
@@ -17671,11 +17689,14 @@ function kitCollector(opts = {}) {
         if (opts.ground) {
           const g = opts.ground(x + f.nx * 0.6, z + f.nz * 0.6);
           const n = Math.max(0, Math.min(3 + Math.round(raise / 0.17), Math.round((f.base + raise - g) / 0.17)));
-          for (let k = 1; k <= n; k++) {
+          const more = !!opts.stepsMore, N2 = more ? 3 + Math.round(raise / 0.17) + 5 : n;
+          const gAt = (k, d2, s) => opts.ground(x + f.nx * (0.3 * k + d2) - f.nz * s, z + f.nz * (0.3 * k + d2) + f.nx * s);
+          for (let k = 1; k <= N2; k++) {
             const top = f.base + raise - 0.17 * (k - 1) - 0.06;
-            const gk = Math.max(opts.ground(x + f.nx * (0.3 * k + 0.15) - f.nz * 0.5, z + f.nz * (0.3 * k + 0.15) + f.nx * 0.5), opts.ground(x + f.nx * (0.3 * k + 0.15) + f.nz * 0.5, z + f.nz * (0.3 * k + 0.15) - f.nx * 0.5));
+            if (more && k > 1 && top + 0.17 - gAt(k - 1, 0.45, 0) <= 0.21) break;
+            const gk = more ? gAt(k, 0.15, 0) : Math.max(gAt(k, 0.15, -0.5), gAt(k, 0.15, 0.5));
             if (top < gk + 0.04) {
-              stats.stepsDropped = (stats.stepsDropped || 0) + n - k + 1;
+              stats.stepsDropped = (stats.stepsDropped || 0) + (more ? 1 : n - k + 1);
               break;
             }
             (out.step ??= []).push(x + f.nx * 0.3 * k, top, z + f.nz * 0.3 * k, f.nx, f.nz, 1.5, 0.17, 0, seed, 0, 0, 0, 0, 0);
@@ -22443,7 +22464,11 @@ function tunnelTerrain(cut, terrain, hm, railDoc = null, bounds = null) {
     terrain.nrm = N2;
   }
   terrain.idx = Uint32Array.from(out);
-  return { lid: lid.size, clipped, dropped, added: newPos.length / 3 };
+  const lk = [...lid.keys()], lidCells = { k: Int32Array.from(lk), h: Float32Array.from(lk, (k) => H[k]), base: Float32Array.from(lk, (k) => {
+    const t = tunnels[owner[k]], [X] = t.toLocal(x0 + k % cols * step, z0 + Math.floor(k / cols) * step);
+    return t.road(X) + t.barrel.crown;
+  }), x0, z0, cols, step };
+  return { lid: lid.size, clipped, dropped, added: newPos.length / 3, lidCells };
 }
 function tunnelSurface(cut, surface) {
   if (!cut) return surface;
@@ -24836,11 +24861,11 @@ async function buildTileData(entry, base) {
   if (fences && railOut) railOut.fences = fenceB ? fenceMesh2(fenceB) : fenceMesh(fences.lines, tunnelSurface(tcut, hm.surface));
   drive.counts.hidden = nb - bDoc.buildings.length;
   const fitGround = fitGround0;
-  const kit = entry.kit ? kitCollector({ exclude: new Set(entry.kitExclude || []), ground: fitGround || ((x, z) => hm.ground(x, z)), fit: entry.storeys !== false }) : null;
+  const kit = entry.kit ? kitCollector({ exclude: new Set(entry.kitExclude || []), ground: fitGround || ((x, z) => hm.ground(x, z)), fit: entry.storeys !== false, stepsMore: entry.collide3 !== false }) : null;
   const fronts = entry.streetlife ? await step("street-life fronts", () => streetlifeFronts(base, entry.name)) : null;
   const roofKit = entry.roofs !== false ? roofCollector() : null;
   const feet = entry.colFeet === false ? await feetLate() : feetEarly;
-  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, smallfix2: entry.smallfix2 !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
+  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), stepsMore: entry.collide3 !== false, storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, smallfix2: entry.smallfix2 !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
   if (feet) buildings.stats.feet = feet;
   if (entry.surfDrawn !== false && buildings.roofs?.position?.length && roofs.surf) roofs.surf = await step("roof surface (drawn)", () => roofSurfaceDrawn(buildings.roofs.position, bounds));
   if (buildings.roofKit && roofs.surf) buildings.roofKit.stats.stampedCells = stampRoofCols(roofs.surf, buildings.roofKit.cols);
@@ -25645,4 +25670,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "788d588cc4d0db47";
+self.__TILE_CODE_HASH = "6f3709b3defd9635";

@@ -41,6 +41,10 @@ export class Contacts {
  * so a body walking on the ground over it is still carried), and a ray's samples there are not solid. The model's own
  * triangles (a TriBVH) carry the body inside. null (default): as before.
  */
+/** (claude/collide3, rule field-hole-no-rim) a height at or under HOLE is no ground (the layers that cut the field out
+ *  under a room / a deck return -1e4); FIELD.holes false = ?collide3=old (the rim's gradient taken across the hole) */
+export const HOLE = -1e3;
+export const FIELD = { holes: !(typeof location !== "undefined" && /[?&]collide3=old(&|$)/.test(location.search || "")) };
 export function inVoid(voids, x, z, y) {
   for (let i = 0; i < voids.length; i++) {
     const v = voids[i];
@@ -63,7 +67,18 @@ export class Heightfield {
     if (this.voids !== null && inVoid(this.voids, ax, az, ay - r)) return;
     const h = H(ax, az);
     if (ay - r > h + 0.5) return;
-    const e = this.eps, gx = (H(ax + e, az) - H(ax - e, az)) / (2 * e), gz = (H(ax, az + e) - H(ax, az - e)) / (2 * e);
+    const e = this.eps;
+    let gx, gz;
+    if (FIELD.holes) {
+      // (claude/collide3, rule field-hole-no-rim) a sample in a HOLE (height <= HOLE: a room, a drive deck, a cell the
+      // layer above cut out with -1e4) is no ground: it takes the centre's height, so the slope is the ground's own on
+      // the other side. Before, the central difference across the rim was ~-2e4 / 0.5 m: a vertical "wall" 0.25 m
+      // outside every hole, its normal into the hole, so a body could walk INTO a hole region but never out of it
+      // (Stalle's nave through its west door, the villa's drive onto its forecourt)
+      let xp = H(ax + e, az), xm = H(ax - e, az), zp = H(ax, az + e), zm = H(ax, az - e);
+      if (xp <= HOLE) xp = h; if (xm <= HOLE) xm = h; if (zp <= HOLE) zp = h; if (zm <= HOLE) zm = h;
+      gx = (xp - xm) / (2 * e); gz = (zp - zm) / (2 * e);
+    } else { gx = (H(ax + e, az) - H(ax - e, az)) / (2 * e); gz = (H(ax, az + e) - H(ax, az - e)) / (2 * e); }
     const L = Math.sqrt(gx * gx + 1 + gz * gz), nx = -gx / L, ny = 1 / L, nz = -gz / L;
     const d = (ay - h) * ny;                      // distance of the sphere centre to the local tangent plane
     if (d >= r) return;

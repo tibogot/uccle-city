@@ -352,7 +352,10 @@ export function tunnelTerrain(cut, terrain, hm, railDoc = null, bounds = null) {
     terrain.pos = P; terrain.nrm = N;
   }
   terrain.idx = Uint32Array.from(out);
-  return { lid: lid.size, clipped, dropped, added: newPos.length / 3 };
+  // (claude/collide3, rule falcon-passages-open) the drawn lid's cells for the falcon (cityStream.js column): the earth over
+  // a bore is solid over its vault's crown (the walk ground there is the road's: the bird dived into the embankment)
+  const lk = [...lid.keys()], lidCells = { k: Int32Array.from(lk), h: Float32Array.from(lk, (k) => H[k]), base: Float32Array.from(lk, (k) => { const t = tunnels[owner[k]], [X] = t.toLocal(x0 + (k % cols) * step, z0 + Math.floor(k / cols) * step); return t.road(X) + t.barrel.crown; }), x0, z0, cols, step };
+  return { lid: lid.size, clipped, dropped, added: newPos.length / 3, lidCells };
 }
 
 /** The ground the line's fences stand on (railData.js fenceMesh): over a bore, the drawn earth (the lid), not the
