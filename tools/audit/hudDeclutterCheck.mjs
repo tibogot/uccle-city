@@ -5,12 +5,15 @@
 //   - the hot bin's label is always shown; a label is hidden only when both of its slots are blocked by a label;
 //   - the old layout (every label under its ring, ?smallfix2=old) overlaps in the close cases (self-test: the sweep
 //     would see the bug);
-//   - litter.js wires it (the markers call declutterLabels unless ?smallfix2=old; the .up / .nolab classes exist).
+//   - litter.js wires it (the markers call declutterLabels unless ?smallfix2=old; the .up / .nolab classes exist);
+//   - the guide arrow (hunt.js) to the carried-to bin is hidden while that bin's marker is on screen (its label sat on
+//     the bin's own: "the bin · 90 m" over "BIN · 95 m", seen live 2026-12-04); off screen it stays; the overlap it
+//     removes is measured (self-test) and hunt.js / litter.js wire it.
 //   node tools/audit/hudDeclutterCheck.mjs [--quiet]
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { declutterLabels, labelBox, LABEL } from "../../viewer/falconGame/hudDeclutter.js";
+import { declutterLabels, labelBox, LABEL, arrowOverMarker } from "../../viewer/falconGame/hudDeclutter.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const QUIET = process.argv.includes("--quiet");
@@ -44,10 +47,19 @@ if (!oldOverlaps) fails.push("self-test: the old layout (under the ring) never o
 { const it = [{ on: true, x: 100, y: 100, text: "BIN · 5 m", pri: 0 }, { on: false, x: 100, y: 100, text: "BIN · 5 m", pri: 1 }];
   if (declutterLabels(it) || !it[0].show || it[0].up || it[1].show) fails.push("a lone bin's label is not shown under its ring"); }
 
+// the guide arrow over the marked bin (rule hud-labels-declutter)
+{ const bin = { x: 640, y: 330, text: "BIN · 95 m" }, arrowLab = { x: 640, y: 330, text: "the bin · 90 m" };
+  if (!overlap(labelBox(bin, false), labelBox(arrowLab, false))) fails.push("self-test: the arrow's label at the bin's ring does not overlap the bin's label: the check cannot see the bug");
+  if (!arrowOverMarker({ marked: true }, true)) fails.push("arrowOverMarker: the arrow is not hidden over its marked bin on screen");
+  if (arrowOverMarker({ marked: true }, false)) fails.push("arrowOverMarker: the arrow is hidden with its target behind the camera (it must point to the edge)");
+  if (arrowOverMarker({ marked: false }, true) || arrowOverMarker(null, true)) fails.push("arrowOverMarker: the arrow is hidden with no marker on screen"); }
+{ const h = readFileSync(path.join(ROOT, "viewer/falconGame/hunt.js"), "utf8");
+  if (!/arrowOverMarker\(home, !behind\)\) return off\(\)/.test(h)) fails.push("hunt.js arrow() does not hide the arrow over a marked bin (arrowOverMarker)"); }
 const src = readFileSync(path.join(ROOT, "viewer/falconGame/litter.js"), "utf8").replace(/\r\n/g, "\n");
 if (!/if \(!SMALLFIX2_OLD\) \{\s*\n\s*declutterLabels\(LB\)/.test(src)) fails.push("litter.js markers() does not call declutterLabels (unless ?smallfix2=old)");
 if (!/\.fg \.fg-bin\.up span \{[^}]*bottom: 100%/.test(src) || !/\.fg \.fg-bin\.nolab span \{ display: none; \}/.test(src)) fails.push("litter.js CSS lacks the .up / .nolab label classes");
 if (!/smallfix2=old/.test(src)) fails.push("litter.js does not read ?smallfix2=old");
+if (!/Hm\.marked = !SMALLFIX2_OLD && LB\[0\]\.on/.test(src)) fails.push("litter.js does not mark the carried-to bin as on screen (Hm.marked)");
 
 const line = `${cases} layouts: old layout overlapping in ${oldOverlaps}; declutter: 0 overlaps expected (${shownOverlaps}), labels moved over the ring ${upN}, hidden ${hiddenN}`;
 console.log(`${fails.length ? "FAIL" : "PASS"} huddeclutter: ${line}${fails.length ? ": " + fails.join("; ") : ""}`);

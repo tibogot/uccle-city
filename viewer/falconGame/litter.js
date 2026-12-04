@@ -436,7 +436,7 @@ export class FalconLitter {
       }
       // the arrow (hunt.js) to the nearest bin
       const B = nb[0] >= 0 ? F.bins[nb[0]] : null, Hm = this._home;
-      if (B) { Hm.x = B.x; Hm.y = B.y + BIN.top; Hm.z = B.z; Hm.label = "the bin"; g.carryHome = Hm; } else g.carryHome = null;
+      if (B) { Hm.x = B.x; Hm.y = B.y + BIN.top; Hm.z = B.z; Hm.label = "the bin"; Hm.marked = !SMALLFIX2_OLD && LB[0].on; g.carryHome = Hm; } else g.carryHome = null;   // (marked: the arrow hides over the ring, hudDeclutter arrowOverMarker)
       g.holdChip = `${F.kindName(i0).toUpperCase()} · ${capOf("KeyG")} over a bin`;
     } else {
       this.cls("aim", E.aim, "on", false);

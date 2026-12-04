@@ -43,3 +43,11 @@ export function declutterLabels(items, K = LABEL) {
   }
   return hidden;
 }
+
+/** (rule hud-labels-declutter, the guide arrow) the arrow (hunt.js) to the bin the falcon carries litter to sits ON that
+ *  bin's ring when the bin is on screen, and its label ("the bin · 90 m") was drawn over the bin's own ("BIN · 95 m").
+ *  The bin's ring + label already mark it: the arrow is hidden while its target is marked on screen (litter.js sets
+ *  home.marked when the nearest bin's marker is on, its ring projected on screen; the arrow's own "inside" margin is
+ *  narrower, so at the screen's side the clamped arrow landed on the ring too: ahead = in front of the camera). Off
+ *  screen the arrow stays (it points to the edge). */
+export function arrowOverMarker(home, ahead) { return !!(ahead && home && home.marked); }
