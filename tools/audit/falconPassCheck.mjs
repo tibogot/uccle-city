@@ -24,6 +24,26 @@ import os from "node:os";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const args = process.argv.slice(2), QUIET = args.includes("--quiet"), OLD = args.includes("--old");
+// each part builds its own tile, in a CHILD process (one tile at a time, its memory back between parts); --part X runs one
+const PARTS = ["stalle", "underpass", "heroes", "tunnel:kleindal", "tunnel:brasserie", "bridge:calevoet"];
+const PART = args.includes("--part") ? args[args.indexOf("--part") + 1] : null;
+if (!PART) {
+  const fails = [], NL = String.fromCharCode(10);
+  for (const q of PARTS) {
+    const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--part", q, ...args.filter((a) => a === "--quiet" || a === "--old")], { cwd: ROOT, encoding: "utf8", timeout: 280e3, stdio: ["ignore", "pipe", "inherit"] });
+    process.stdout.write(r.stdout || "");
+    if (r.status !== 0) fails.push(...((r.stdout || "").split(NL).filter((l) => l.startsWith("FAIL  ")).map((l) => l.slice(6).split(":")[0])), ...(r.status !== 1 ? [`part ${q} exit ${r.status}`] : []));
+  }
+  if (!OLD && !args.includes("--noself")) {
+    const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--old", "--noself"], { cwd: ROOT, encoding: "utf8", timeout: 900e3 });
+    const out = r.stdout || "", failed = (k) => new RegExp(`FAIL  ${k}`).test(out);
+    const ok = r.status !== 0 && failed("Stalle: the falcon flies in") && failed("underpass: the falcon flies down") && failed("every hero") && failed("tunnel kleindal: the falcon flies through") && failed("tunnel brasserie: the falcon flies through");
+    if (!ok) fails.push("self-test");
+    if (!QUIET || !ok) console.log(`${ok ? "PASS" : "FAIL"}  self-test: ?collide3=old fails A, B, C and the tunnels: exit ${r.status}; ${out.split(NL).filter((l) => l.startsWith("FAIL  ")).map((l) => l.slice(6, 70)).join(" | ")}`);
+  }
+  console.log(`${fails.length ? "FAIL" : "PASS"} falconpass${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
+  process.exit(fails.length ? 1 : 0);
+}
 globalThis.location = { search: OLD ? "?collide3=old" : "" };
 globalThis.self ??= globalThis;
 const el = () => ({ style: { setProperty() {} }, append() {}, classList: { add() {}, remove() {}, toggle() {} } });
@@ -38,7 +58,7 @@ const W_ = await imp("viewer/falconFlight/falconWorker.js");
 globalThis.Worker = class { constructor() {} postMessage(m) { setTimeout(() => { try { const r = m.kind === "raster" ? W_.raster(m) : W_.trees(m); this.onmessage({ data: { id: m.id, r } }); } catch (e) { this.onmessage({ data: { id: m.id, error: e.message } }); } }, 0); } };
 const { CityFalconWorld, PASS_OLD } = await imp("viewer/falconFlight/cityStream.js");
 const { CityGymWorld } = await imp("viewer/falconFlight/cityGymWorld.js");
-const { passageOf } = await imp("viewer/falconFlight/passages.js");
+const { passageOf, bridgeProxyOpts } = await imp("viewer/falconFlight/passages.js");
 const { readGlb } = await imp("tools/mesh_audit/glb.mjs");
 const { tileData } = await imp("tools/gate/tileBuild.mjs");
 const { Heightmap } = await imp("viewer/heightmap.js");
@@ -59,7 +79,7 @@ async function tileOf(T) {
   const entry = { ...e0, ...m, hide: [...new Set([...(e0.hide || []), ...HIDES])], underpass: true, cache: false };
   const log0 = console.log; console.log = () => {};
   const d = await tileData(entry, base).finally(() => { console.log = log0; });
-  return { name: T, bounds: d.bounds, hm: Heightmap.from(d.hdr, d.y, d.orig), roofs: d.roofs, kit: d.buildings.kit, roofCols: d.buildings.roofKit?.cols ?? null, drive: d.drive, feats: d.feats, drawn: { lamps: [] }, groups: [new THREE.Group()] };
+  return { name: T, bounds: d.bounds, hm: Heightmap.from(d.hdr, d.y, d.orig), roofs: d.roofs, kit: d.buildings.kit, roofCols: d.buildings.roofKit?.cols ?? null, drive: d.drive, feats: d.feats, drawn: { lamps: [] }, groups: [new THREE.Group()], tunnelLid: d.netInfo?.tunnels?.lidCells ?? null };
 }
 const DIMS = { V: new Float32Array([0, 0, 8.2, 4.5, 3.0, 0.4]), nVar: 1, H: 12 };
 async function world(tile) {
@@ -102,7 +122,7 @@ function fly(gw, pts) {
 const sayHits = (r) => `${r.n} samples, ${r.hits.length} in contact${r.hits.length ? ` (first ${JSON.stringify(r.hits[0])}, last ${JSON.stringify(r.hits.at(-1))})` : ""}`;
 
 // ------------------------------------------------------------------------------------------------ A. Stalle
-{
+if (PART === "stalle") {
   const notes = J("models/stalle/stalle.json"), info = J("models/stalle/interior.json");
   const pl = notes.placement, P = pl.city_local_position, th = pl.rotation_y_rad;
   const ext = await readGlb(join(ROOT, "models/stalle/stalle.glb")), ins = await readGlb(join(ROOT, "models/stalle/interior.glb"));
@@ -129,7 +149,7 @@ const sayHits = (r) => `${r.n} samples, ${r.hits.length} in contact${r.hits.leng
 }
 
 // ------------------------------------------------------------------------------------------------ B. the Calevoet underpass
-{
+if (PART === "underpass") {
   const notes = J("models/underpass/calevoet.json"), F = notes.frame, pl = notes.placement;
   const surf = await readGlb(join(ROOT, "models/underpass/calevoet.glb"));
   const P = pl.city_local_position, th = pl.rotation_y_rad;
@@ -186,7 +206,7 @@ const sayHits = (r) => `${r.n} samples, ${r.hits.length} in contact${r.hits.leng
 }
 
 // ------------------------------------------------------------------------------------------------ C. every hero has a proxy
-{
+if (PART === "heroes") {
   const hc = src("viewer/heroColliders.js"), fl = src("viewer/falconFlight/cityFlyer.js");
   const list = JSON.parse((/export const HERO_ROOTS = (\[[^\]]*?)\.\.\./.exec(hc)?.[1] || "[").replace(/,\s*$/, "") + "]");
   const heroes = JSON.parse((/const heroes = (\[[^\]]*\]);/.exec(fl) || [, "[]"])[1]);
@@ -204,12 +224,47 @@ const sayHits = (r) => `${r.n} samples, ${r.hits.length} in contact${r.hits.leng
   check("every hero the walker collides with has a falcon proxy", missing.length === 0 && list.length >= 20, `${list.length} hero roots (+ the underpass): ${missing.length ? "missing " + missing.join(", ") : "all in cityFlyer.js's list / Saint-Job / main.js's bridges and tunnels"}`);
 }
 
-// ------------------------------------------------------------------------------------------------ self-test
-if (!OLD && !args.includes("--noself")) {
-  const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--old"], { cwd: ROOT, encoding: "utf8", timeout: 280e3 });
-  const out = r.stdout || "";
-  const failed = (k) => new RegExp(`FAIL  ${k}`).test(out);
-  check("self-test: ?collide3=old fails A, B and C", r.status !== 0 && failed("Stalle: the falcon flies in") && failed("underpass: the falcon flies down") && failed("every hero"), `exit ${r.status}; ${out.split("\n").filter((l) => l.startsWith("FAIL")).map((l) => l.slice(6, 80)).join(" | ")}`);
+// ------------------------------------------------------------------------------------------------ D. the road tunnels, E. the Calevoet rail bridge
+// (the falcon's proxy as cityFlyer.js adds it from window.__bridges: tunnelOpts / bridge { mask: false, under: true })
+if (PART?.startsWith("tunnel:") || PART?.startsWith("bridge:")) {
+  const [kind, nm] = PART.split(":"), file = kind === "tunnel" ? `tunnel_${nm}` : nm;
+  const info = J(`models/rail/${file}.json`), pl = info.placement, P = pl.city_local_position, th = pl.rotation_y_rad;
+  const glb = await readGlb(join(ROOT, `models/rail/${file}.glb`));
+  const { lod0 } = placed(glb.parts.filter((p) => !/_(far|xfar|lod\d)$/i.test(p.node)), P, th);
+  const T = manifest.tiles.find((t) => P[0] >= t.bounds.x[0] && P[0] < t.bounds.x[1] && P[2] >= t.bounds.z[0] && P[2] < t.bounds.z[1]).name;
+  const tile = await tileOf(T), w = await world(tile);
+  await w.addProxy(`bridge ${file}`, lod0, bridgeProxyOpts(file));
+  const gw = new CityGymWorld(w);
+  const c = Math.cos(th), s = Math.sin(th);
+  const at = (x, y, z) => [x * c + z * s + P[0], y + P[1], -x * s + z * c + P[2]];       // model frame -> city (three.js rotation.y)
+  if (kind === "tunnel") {
+    // along the road through the bore, 2 m over the road (the barrel's crown at 4.2 / 7.5 m), from 14 m before a portal
+    // to 14 m past the other; the road's grade on the way
+    const L = info.barrel.length / 2 + 14, g = info.grade || 0, pts = [];
+    for (let x = -L; x <= L + 1e-6; x += 1) pts.push(at(x, 2 + g * x, 0));
+    const r = fly(gw, pts);
+    check(`tunnel ${nm}: the falcon flies through the bore`, r.hits.length === 0, `${info.road}, barrel ${info.barrel.length} m, r ${info.barrel.r} m, crown ${info.barrel.crown} m: ${sayHits(r)}`);
+    // the earth the bore runs under is solid for the bird (the drawn terrain over the barrel: no slot in the embankment)
+    // (the drawn lid: the tile's lid cells; at the bore's middle it is the embankment, metres over the crown)
+    const L0 = tile.tunnelLid, [ex, , ez] = at(0, 0, 0), ci = L0 ? Math.round((ex - L0.x0) / L0.step) : -1, ri = L0 ? Math.round((ez - L0.z0) / L0.step) : -1;
+    const qi = L0 ? Array.from(L0.k).indexOf(ri * L0.cols + ci) : -1, lid = qi >= 0 ? L0.h[qi] : NaN, ey = P[1] + info.barrel.crown + 1.5, col = w.column(ex, ez, ey);
+    check(`tunnel ${nm}: the embankment over the bore is solid`, qi >= 0 && lid > ey + 0.5 && col.floor >= lid - 0.05, `the drawn lid over the bore's middle ${Number.isFinite(lid) ? lid.toFixed(2) : "none"}, a bird 1.5 m over the crown (${ey.toFixed(2)}): floor ${col.floor.toFixed(2)}`);
+  } else {
+    // through every opening, across the track, 3 m over the ground under it
+    const bad = [];
+    let n = 0, nt = 0;
+    for (const o of info.openings) {
+      const x = (o.x0 + o.x1) / 2, pts = [];
+      for (let z = -info.deck.width / 2 - 8; z <= info.deck.width / 2 + 8 + 1e-6; z += 0.5) { const [cx, , cz] = at(x, 0, z); pts.push([cx, w.drawnGround(cx, cz) + 3, cz]); }
+      // (a LiDAR tree's crown in an arch is a drawn tree, not the bridge: counted apart)
+      const r = fly(gw, pts), trees = r.hits.filter((h) => /crown|trunk|tree/.test(h.kind)); n += r.n; nt += trees.length;
+      r.hits = r.hits.filter((h) => !trees.includes(h));
+      if (r.hits.length) bad.push(`opening x ${x.toFixed(1)}: ${sayHits(r)}`);
+    }
+    check(`bridge ${nm}: the falcon flies through every opening`, bad.length === 0, `${info.openings.length} openings (${info.road}), ${n} samples${bad.length ? ": " + bad.join("; ") : ", 0 in contact with the bridge"}${nt ? ` (${nt} in a drawn tree's crown)` : ""}`);
+  }
+  if (!QUIET) console.log(`      (free ${freeMB()} MB)`);
 }
-console.log(`${fails.length ? "FAIL" : "PASS"} falconpass${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
+
+console.log(`${fails.length ? "FAIL" : "PASS"} falconpass part ${PART}${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
 process.exit(fails.length ? 1 : 0);

@@ -21,7 +21,7 @@
 import * as THREE from "three/webgpu";
 import { Panel } from "../panelUI.js";
 import { CityFalconWorld, PASS_OLD } from "./cityStream.js";
-import { passageOf, heroGlobal } from "./passages.js";
+import { passageOf, heroGlobal, bridgeProxyOpts } from "./passages.js";
 import { FalconDebug } from "./falconDebug.js";
 import { PLACE } from "./church.js";
 import { AirField } from "./air.js";
@@ -281,7 +281,7 @@ export class CityFlyer {
       for (const [name, b] of Object.entries(window.__bridges || {})) {
         if (done.has(`bridge:${name}`) || !b.pb?.levels?.length) continue;
         done.add(`bridge:${name}`);
-        await w.addProxy(`bridge ${name}`, lod(b.pb.levels), { mask: false, under: true }).catch((e) => this.log(`falcon flight: bridge ${name} proxy ${e.message}`));
+        await w.addProxy(`bridge ${name}`, lod(b.pb.levels), bridgeProxyOpts(name)).catch((e) => this.log(`falcon flight: bridge ${name} proxy ${e.message}`));
       }
       await new Promise((r) => setTimeout(r, proxyWatchWait(round)));
     }

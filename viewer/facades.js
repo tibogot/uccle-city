@@ -1084,7 +1084,7 @@ export function buildingMeshes(doc, buf, roads, feats, pre) {
   // pass drew every tile its box touched WHOLE: viewer/cellCull.js, sorted in a worker); WebGPU only
   for (const m of meshes) cellCull(m, { sunReach: m.name === "buildings-details" ? DETAIL_SHADOW[1] + 2 : Infinity });
   return {
-    meshes, kitWalls, kit: a.kit, roofKit: a.roofKit,
+    meshes, kitWalls, kit: a.kit, roofKit: a.roofKit, steps: a.steps ?? null,   // (claude/collide3: the maison de maître steps, walker boxes)
     stats: a.stats, triangles: a.stats.triangles, vertices: a.stats.vertices,
   };
 }

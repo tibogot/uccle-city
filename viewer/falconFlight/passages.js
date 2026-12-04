@@ -15,5 +15,9 @@ export const PASSAGES = {
   underpass: { step: 0.25, voids: (L) => underpassVoids(L?.notes) },
 };
 export const passageOf = (h) => PASSAGES[h] ?? null;
+/** (collide3) the proxy options of a bridge / tunnel of main.js's window.__bridges (cityFlyer.js): a road tunnel is LAYERED
+ *  (its bore under the vault: a 1 m raster's `low` was the bore's floor slab, so the bore was a solid column), a bridge
+ *  keeps its raster with the arch's underside (`under`) */
+export const bridgeProxyOpts = (name) => (/^tunnel_/.test(name) ? { mask: false, under: true, layers: true, step: 0.25 } : { mask: false, under: true });
 /** a landmark's page object by the falcon's name for it (main.js / the model's city module sets it once placed) */
 export const heroGlobal = (h) => (typeof window === "undefined" ? undefined : h === "underpass" ? window.__underpass : window[h]);

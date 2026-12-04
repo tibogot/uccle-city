@@ -250,6 +250,14 @@ export class CityFalconWorld {
     const under = this.voids !== null && !PASS_OLD && inVoid(this.voids, x, z, y);
     let h = t && !under ? this.drawnGround(x, z) : -1e9;
     const r = under ? 0 : this.roof(x, z), LO = this.landOld;
+    // (collide3) over a road tunnel's bore the walk ground is the road's: the drawn earth over the vault's crown (the
+    // tile's lid cells, viewer/rail/tunnels.js tunnelTerrain) is the floor there for a bird over the crown
+    const tl = t && !PASS_OLD ? t.tunnelLid : null;
+    if (tl) {
+      const c = Math.round((x - tl.x0) / tl.step), rw = Math.round((z - tl.z0) / tl.step);
+      const q = c < 0 || c >= tl.cols || rw < 0 ? undefined : (tl.map ??= new Map(Array.from(tl.k, (k, i) => [k, i]))).get(rw * tl.cols + c);
+      if (q !== undefined && y >= tl.base[q] && tl.h[q] > h) h = tl.h[q];
+    }
     // (round 6; noland: 0 = a drawn top, 1 = the roof grid off a plane (a touch-down no, a perch checked by perchOK on its
     // own: an edge, a ridge), 2 = no drawn top (a bare crown, a trunk, a prop's box, a landmark raster's sloped cell))
     // a touch-down on a roof only where the drawn roof grid round the point is ONE plane (its 4 x 4 samples

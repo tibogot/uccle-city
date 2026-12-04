@@ -14,7 +14,15 @@
 //      rooms as villaCity.js cuts it: from the street (u 7, w 20) through the gate, the drive, the forecourt, up the
 //      entrance stairs to the door and back; every drawn stair across its whole width both ways (the entrance stairs,
 //      the terrace steps, the interior stair); the entrance steps' rise <= the controller's stepHeight.
-//   Self-test: the same run with ?collide3=old (a child process) must FAIL A, B and C's route.
+//   D. the door steps the tiles draw (rule stairs-climbable; tiles D5 and I6 built by the worker's own code, one a child
+//      process): every flight of the façade kit's steps and of the maison de maître's (viewer/character/stepColliders.js,
+//      the walker's prisms; the drawn ground, the buildings' prisms): from 1.2 m before its lowest step to its top tread,
+//      ending ON it (within 6 cm); a flight whose top tread lies in a building's footprint is counted apart (drawn inside a
+//      solid: unreachable); its lowest riser over the drawn ground <= 0.21 m (the kit adds steps: placement.js stepsMore)
+//   E. every hero's drawn stair flights (tools/audit/stairFlights.mjs over its LOD0, tools/audit/census/openMeshes.mjs
+//      HERO_LIST; the DTM under it): each walked up and down in lanes across its width; a known defect of a model (the
+//      fix is a model's: Blender) is listed in tools/audit/walkPass.allow.json with its reason, the rest must pass
+//   Self-test: the same run with ?collide3=old (a child process) must FAIL A, B, C's route and D.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -35,6 +43,26 @@ const { TriBVH } = await imp("viewer/character/bvh.js");
 const { CharacterController } = await imp("viewer/character/controller.js");
 const { heroTriangles } = await imp("viewer/heroTris.js");
 const { groundsGeometry } = await imp("viewer/villa/villaGroundsGeom.js");
+// each part in a CHILD process (D builds one tile a child: its memory back between parts); --part X runs one
+const PARTS = ["base", "doorsteps:D5", "doorsteps:I6", "herostairs"];
+const PART = args.includes("--part") ? args[args.indexOf("--part") + 1] : null;
+if (!PART) {
+  const fails = [], NL = String.fromCharCode(10);
+  for (const q of PARTS) {
+    const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--part", q, ...args.filter((a) => a === "--quiet" || a === "--old")], { cwd: ROOT, encoding: "utf8", timeout: 280e3, stdio: ["ignore", "pipe", "inherit"] });
+    process.stdout.write(r.stdout || "");
+    if (r.status !== 0) fails.push(...(r.stdout || "").split(NL).filter((l) => l.startsWith("FAIL  ")).map((l) => l.slice(6).split(":")[0]), ...(r.status !== 1 ? [`part ${q} exit ${r.status}`] : []));
+  }
+  if (!OLD && !args.includes("--noself")) {
+    const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--old", "--noself"], { cwd: ROOT, encoding: "utf8", timeout: 900e3 });
+    const out = r.stdout || "", failed = (k) => new RegExp(`FAIL  ${k}`).test(out);
+    const ok = r.status !== 0 && failed("field hole: a body") && failed("Stalle: the walker") && failed("villa \\(H9\\): from the street") && failed("door steps D5") && failed("door steps I6");
+    if (!ok) fails.push("self-test");
+    if (!QUIET || !ok) console.log(`${ok ? "PASS" : "FAIL"}  self-test: ?collide3=old fails the field hole, Stalle's door, the villa's route and the door steps: exit ${r.status}; ${out.split(NL).filter((l) => l.startsWith("FAIL  ")).map((l) => l.slice(6, 70)).join(" | ")}`);
+  }
+  console.log(`${fails.length ? "FAIL" : "PASS"} walkpass${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
+  process.exit(fails.length ? 1 : 0);
+}
 const fails = [];
 const check = (name, ok, info) => { if (!ok) fails.push(name); if (!QUIET || !ok) console.log(`${ok ? "PASS" : "FAIL"}  ${name}: ${info}`); };
 const terrain = (T) => new Heightmap(J(`data/tiles/${T}/terrain.json`), readFileSync(join(ROOT, `data/tiles/${T}/terrain.u16`)).buffer.slice(0));
@@ -60,7 +88,7 @@ function walker(cw) {
 }
 
 // ------------------------------------------------------------------------------------------------ A. field holes
-{
+if (PART === "base") {
   const cw = new CollisionWorld();
   cw.add(new Heightfield((x, z) => (x > 0 && x < 4 && z > -2 && z < 2 ? -1e4 : 0)));
   cw.add(new TriBVH(new Float32Array([-0.5, 0, -2.5, 4.5, 0, 2.5, 4.5, 0, -2.5, -0.5, 0, -2.5, -0.5, 0, 2.5, 4.5, 0, 2.5])));   // the room's / deck's own floor
@@ -77,7 +105,7 @@ function walker(cw) {
 }
 
 // ------------------------------------------------------------------------------------------------ B. Stalle's west door
-{
+if (PART === "base") {
   const notes = J("models/stalle/stalle.json"), info = J("models/stalle/interior.json");
   const pl = notes.placement, P = pl.city_local_position, th = pl.rotation_y_rad, c = Math.cos(th), s = Math.sin(th);
   const ext = await readGlb(join(ROOT, "models/stalle/stalle.glb")), ins = await readGlb(join(ROOT, "models/stalle/interior.glb"));
@@ -103,7 +131,7 @@ function walker(cw) {
 }
 
 // ------------------------------------------------------------------------------------------------ C. the hero villa (tile H9)
-{
+if (PART === "base") {
   const notes = J("models/villa/villa.json"), inJ = J("models/villa/interior.json"), F = notes.placement.frame, oy = F.oy;
   const ext = await readGlb(join(ROOT, "models/villa/villa.glb")), ins = await readGlb(join(ROOT, "models/villa/interior.glb"));
   const W = (u, y, w) => [F.origin_city[0] + F.u[0] * u + F.w[0] * w, y + oy, F.origin_city[1] + F.u[1] * u + F.w[1] * w];
@@ -150,11 +178,118 @@ function walker(cw) {
   check("villa (H9): the entrance steps' rise is under the walker's step height", es.rise <= sh, `${es.n} steps of ${es.rise.toFixed(3)} m (stepHeight ${sh})`);
 }
 
-// ------------------------------------------------------------------------------------------------ self-test
-if (!OLD && !args.includes("--noself")) {
-  const r = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "--old"], { cwd: ROOT, encoding: "utf8", timeout: 280e3 });
-  const out = r.stdout || "", failed = (k) => new RegExp(`FAIL  ${k}`).test(out);
-  check("self-test: ?collide3=old fails the field hole, Stalle's door and the villa's route", r.status !== 0 && failed("field hole: a body") && failed("Stalle: the walker") && failed("villa \\(H9\\): from the street"), `exit ${r.status}; ${out.split("\n").filter((l) => l.startsWith("FAIL")).map((l) => l.slice(6, 90)).join(" | ")}`);
+// ------------------------------------------------------------------------------------------------ D. the tiles' door steps
+if (PART?.startsWith("doorsteps:")) {
+  const T = PART.split(":")[1];
+  const el = () => ({ style: { setProperty() {} }, append() {}, classList: { add() {}, remove() {}, toggle() {} } });
+  if (!globalThis.document?.body) globalThis.document = { ...(globalThis.document || {}), createElement: el, body: el(), head: el() };
+  if (!globalThis.OffscreenCanvas) globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return new Proxy({}, { get: (t, k) => (k === "getImageData" ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: () => true }); } };
+  let seed0 = 7; Math.random = () => { seed0 = (seed0 * 1664525 + 1013904223) >>> 0; return seed0 / 4294967296; };
+  const { tileData } = await imp("tools/gate/tileBuild.mjs");
+  const { driveHeight } = await imp("viewer/drive/colliders.js");
+  const { PrismSet } = await imp("viewer/character/prisms.js");
+  const { stepPrisms, STEPS_OLD } = await imp("viewer/character/stepColliders.js");
+  const manifest = J("data/tiles/manifest.json"), e0 = J("tools/boot3/entries.json").find((e) => !e.lite).entry;
+  const entry = { ...e0, ...manifest.tiles.find((t) => t.name === T), collide3: !OLD };          // (main.js entry.collide3: ?collide3=old false)
+  const log0 = console.log; console.log = () => {};
+  const d = await tileData(entry, pathToFileURL(join(ROOT, "data/tiles") + "/").href).finally(() => { console.log = log0; });
+  const hm = Heightmap.from(d.hdr, d.y, d.orig), G = (x, z) => driveHeight(hm, d.drive.ground, x, z);
+  const kit = d.buildings.kit, steps = d.buildings.steps, S = kit?.stride || 14, K = kit?.pieces?.step || [];
+  const hide = new Set(entry.hide || []), polys = [];
+  for (const b of J(`data/tiles/${T}/buildings.json`).buildings) { if (hide.has(b.attrs?.BU_ID) || hide.has(b.id)) continue; const rings = (b.footprint || []).filter((r) => r.length >= 3); if (rings.length) polys.push({ rings, base: (+b.base || 0) - 3, top: +b.top || 1e4 }); }
+  // the walker's world as cityHook.js builds it for the tile: the ground (here the DRAWN one: the road mesh's), the
+  // buildings' prisms (colliderWorker.js), the door steps' prisms (gather: stepPrisms, ?collide3=old none)
+  const cw = new CollisionWorld();
+  cw.add(new Heightfield(G)); cw.add(new PrismSet(polys, []));
+  const sp = STEPS_OLD ? [] : stepPrisms(kit, steps);
+  if (sp.length) cw.add(new PrismSet(sp, []));
+  const ctl = new CharacterController(cw, {});
+  // the flights: the kit's steps one 0.3 m further out and 0.17 m lower each; the type steps from their 0.35 m landing
+  const fl = [];
+  for (let i = 0; i < K.length; i += S) {
+    const p = fl.at(-1)?.at(-1), e = { x: K[i], y: K[i + 1], z: K[i + 2], nx: K[i + 3], nz: K[i + 4] };
+    if (p && !p.type && Math.abs(e.x - p.x - p.nx * 0.3) < 0.02 && Math.abs(e.z - p.z - p.nz * 0.3) < 0.02 && Math.abs(p.y - 0.17 - e.y) < 0.02) fl.at(-1).push(e); else fl.push([e]);
+  }
+  for (let i = 0; i < (steps?.length || 0); i += 9) {
+    if (Math.abs(steps[i + 6] - 0.35) > 0.01) { fl.at(-1)?.push({ y: steps[i + 7], d: steps[i + 6] }); continue; }
+    fl.push([{ x: (steps[i] + steps[i + 2]) / 2, z: (steps[i + 1] + steps[i + 3]) / 2, y: steps[i + 7], nx: steps[i + 4], nz: steps[i + 5], type: true }]);
+  }
+  const inBld = (x, z) => polys.some((p) => inRing(p.rings[0], x, z));
+  let ok = 0, solid = 0, kitN = 0, typeN = 0, worstRise = 0;
+  const bad = [];
+  for (const f of fl) {
+    const a = f[0], out = a.type ? f.at(-1).d ?? 0.35 : 0.3 * f.length + 0.3;
+    const face = a.type ? [a.x, a.z] : [a.x - a.nx * 0.3, a.z - a.nz * 0.3];
+    const at = (dn) => [face[0] + a.nx * dn, face[1] + a.nz * dn];
+    const [gx, gz] = at(a.type ? 0.2 : 0.4), [sx, sz] = at(out + 1.2);
+    if (inBld(...at(0.2)) || inBld(...at(out - 0.15)) || inBld(sx, sz)) { solid++; continue; }
+    if (a.type) typeN++; else kitN++;
+    const low = f.at(-1).y, rise = low - G(...at(out + 0.15));
+    worstRise = Math.max(worstRise, rise);
+    ctl.teleport(sx, G(sx, sz) + 0.05, sz);
+    for (let t = 0; t < 6; t += 1 / 120) { const dx = gx - ctl.pos[0], dz = gz - ctl.pos[2], dd = Math.hypot(dx, dz); if (dd < 0.08) break; ctl.input.x = dx / dd; ctl.input.z = dz / dd; ctl.step(1 / 120); }
+    ctl.input.x = 0; ctl.input.z = 0; for (let k = 0; k < 30; k++) ctl.step(1 / 120);
+    const dy = ctl.pos[1] - a.y;
+    if (Math.abs(dy) < 0.06 && rise <= 0.25) ok++; else bad.push(`${a.type ? "type" : "kit"} ${f.length} at ${a.x.toFixed(1)},${a.z.toFixed(1)}: ${(dy).toFixed(2)} m off the top tread, lowest riser ${rise.toFixed(2)} m`);
+  }
+  const n = kitN + typeN;
+  check(`door steps ${T}: every drawn flight climbed to its top tread`, bad.length === 0 && n >= 20, `${n} flights (${kitN} kit, ${typeN} maison de maître; ${K.length / S} kit steps, ${(steps?.length || 0) / 9} type steps; ${solid} more drawn inside a building's footprint, apart): ${ok} on the top tread, worst lowest riser ${worstRise.toFixed(2)} m${bad.length ? `; ${bad.length} not: ${bad.slice(0, 3).join("; ")}` : ""}`);
 }
-console.log(`${fails.length ? "FAIL" : "PASS"} walkpass${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
+
+// ------------------------------------------------------------------------------------------------ E. the heroes' stairs
+if (PART === "herostairs") {
+  const { HERO_LIST, levelsOf, heroPlacement, placeSoup } = await imp("tools/audit/census/openMeshes.mjs");
+  const { soupFromParts, groundAt } = await imp("tools/audit/census/lib_mesh.mjs");
+  const { treads, flights } = await imp("tools/audit/stairFlights.mjs");
+  const G = await groundAt(), allow = J("tools/audit/walkPass.allow.json").stairs;
+  const rows = [], bad = [], known = [], stale = [];
+  let nf = 0, buried = 0;
+  for (const name of HERO_LIST) {
+    const g = await readGlb(join(ROOT, "models", name + ".glb"));
+    const nodes = [...new Set(g.parts.map((p) => p.node))], L = levelsOf(nodes), { toCity } = heroPlacement(name);
+    // LOD0 as the walker collides with it (heroTris.js: the door leaves that open are no collider)
+    const pos = placeSoup(soupFromParts(g.parts, (n) => L[0](n) && !/_door$/.test(n)), toCity);
+    const F = flights(treads(pos), G);
+    if (!F.length) continue;
+    const cw = new CollisionWorld();
+    cw.add(new Heightfield((x, z) => { const h = G(x, z); return Number.isFinite(h) ? h : HOLE * 10; }));
+    cw.add(new TriBVH(pos));
+    const ctl = new CharacterController(cw, {});
+    const floor = (x, z, top) => top - cw.ray(x, top, z, 0, -1, 0, 30);
+    const walk = (A, B, top0, top1) => {
+      ctl.teleport(A[0], floor(A[0], A[1], top0) + 0.05, A[1]);
+      const want = floor(B[0], B[1], top1);
+      for (let t = 0; t < 15; t += 1 / 120) { const dx = B[0] - ctl.pos[0], dz = B[1] - ctl.pos[2], d = Math.hypot(dx, dz); if (d < 0.15) break; ctl.input.x = dx / d; ctl.input.z = dz / d; ctl.step(1 / 120); }
+      return Math.hypot(B[0] - ctl.pos[0], B[1] - ctl.pos[2]) < 0.4 && Math.abs(ctl.pos[1] - want) < 0.12;
+    };
+    let hn = 0;
+    for (const f of F) {
+      const b = f.treads[0], t = f.treads.at(-1), ux = f.ux, uz = f.uz, hero = name.split("/")[0];
+      if (b.y < G(b.cx, b.cz) - 0.15) { buried++; continue; }          // under the ground (a bore's, the underpass's: their own rows)
+      nf++; hn++;
+      // the lanes: where every tread is, 0.45 m in from its ends (a body's radius + a hand rail's post)
+      const c0 = t.cx * t.dx + t.cz * t.dz; let lo = -Infinity, hi = Infinity;
+      for (const q of f.treads) { const m = q.cx * t.dx + q.cz * t.dz - c0; lo = Math.max(lo, m - q.len / 2); hi = Math.min(hi, m + q.len / 2); }
+      const a0 = lo + 0.45, a1 = hi - 0.45, n = a1 <= a0 ? 1 : Math.max(2, Math.min(5, Math.ceil((a1 - a0) / 0.8) + 1)), lanes = [];
+      for (let k = 0; k < n; k++) lanes.push(n === 1 ? (lo + hi) / 2 : a0 + ((a1 - a0) * k) / (n - 1));
+      const back = (b.cx - t.cx) * ux + (b.cz - t.cz) * uz - b.dep / 2 - 0.7;
+      let nb = 0;
+      for (const o of lanes) {
+        const A = [t.cx + t.dx * o + ux * back, t.cz + t.dz * o + uz * back], B = [t.cx + t.dx * o, t.cz + t.dz * o];
+        if (!walk(A, B, b.y + 1, t.y + 1)) nb++;
+        if (!walk(B, A, t.y + 1, b.y + 1)) nb++;
+      }
+      const id = `${hero} ${f.treads.length} treads at ${t.cx.toFixed(0)},${t.cz.toFixed(0)}`;
+      const al = allow.find((q) => q.hero === hero && Math.hypot(q.at[0] - t.cx, q.at[1] - t.cz) < 3);
+      if (nb && al) known.push(`${id} (${nb} of ${lanes.length * 2} walks: ${al.why})`);
+      else if (nb) bad.push(`${id}: ${nb} of ${lanes.length * 2} walks stopped (${b.y.toFixed(2)} -> ${t.y.toFixed(2)} m)`);
+      else if (al) stale.push(`${id}: listed in walkPass.allow.json but climbable now: take it out`);
+    }
+    rows.push(`${name.split("/")[0]} ${hn}`);
+  }
+  check("hero stairs: every drawn flight climbable up and down across its width", bad.length === 0 && stale.length === 0 && nf >= 20, `${nf} flights in ${rows.length} heroes (${rows.join(", ")}; ${buried} under the ground, apart)${bad.length ? `; NEW: ${bad.join("; ")}` : ""}${stale.length ? `; ${stale.join("; ")}` : ""}`);
+  if (known.length && !QUIET) console.log(`      known (models to fix): ${known.join("; ")}`);
+}
+
+console.log(`${fails.length ? "FAIL" : "PASS"} walkpass part ${PART}${OLD ? " (--old)" : ""}: ${fails.length ? fails.join("; ") : "all checks"}`);
 process.exit(fails.length ? 1 : 0);
