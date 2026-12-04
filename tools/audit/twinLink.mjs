@@ -33,7 +33,7 @@ const { streetFit } = await imp("viewer/streets/fitCore.js");
 const { widthParking } = await imp("viewer/streets/parkPlace.js");
 const { buildTrafficGraph } = await imp("viewer/traffic/trafficGraph.js");
 const { tileTrafficGraph } = await imp("viewer/traffic/tileTraffic.js");   // (one builder with the worker, rule 38)
-const { TrafficWorld } = await imp("viewer/traffic/trafficWorld.js");
+const { TrafficWorld, cellKey } = await imp("viewer/traffic/trafficWorld.js");
 const { TrafficSim, STEP } = await imp("viewer/traffic/trafficSim.js");
 
 const TILES = ALL ? allTiles() : argv.length ? argv.map((t) => t.toUpperCase()) : ["H5", "H6", "H7", "I5", "I6", "I7", "J5", "J6", "J7", "D3", "D4", "E3", "E4"];
@@ -88,7 +88,7 @@ function near(o, x, z, hx, hz, kd) {
   let best = null, bd = 16;
   const ci = Math.floor(x / 8), cj = Math.floor(z / 8);
   for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-    const l = o.segHash.get((ci + di + 32768) * 65536 + (cj + dj + 32768));
+    const l = o.segHash.get(cellKey(ci + di, cj + dj));
     if (!l) continue;
     for (let n = 0; n < l.length; n += 2) {
       const j = l[n], k = l[n + 1];
