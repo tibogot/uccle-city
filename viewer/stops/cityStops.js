@@ -19,9 +19,13 @@
 import * as THREE from "three/webgpu";
 import { loadStopKit, StopPool, stopSource, stopFades } from "./stopKit.js";
 import { Streamer, MARGIN } from "../instanceStream.js";
+import { stopsAsBuilt } from "./stopMerge.js";
 
 const qs = new URLSearchParams(location.search);
 const DATA = new URL("../../data/stops/", import.meta.url);
+// (claude/heros, rule one-stop-one-pole) ?herostops=old: every STIB record its own pole as the builder placed it (a tram and a
+// bus record of one stop drawn as two poles, Square des Heros); default: one pole a physical stop (data/stops merged)
+const HEROS_OLD = qs.get("herostops") === "old";
 const PIECES = ["shelter", "pole", "adpanel"];
 const STANDIN_NAME = { shelter: "furniture-shelter", pole: "furniture-stopPole", adpanel: "furniture-adpanel" };
 
@@ -79,7 +83,7 @@ export const cityStops = {
   /** the tile's data/stops doc (null: none / off) */
   fetchTile(name) {
     if (!this.on) return Promise.resolve(null);
-    return fetch(new URL(`${name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    return fetch(new URL(`${name}.json`, DATA)).then((r) => (r.ok ? r.json() : null)).then((d) => (HEROS_OLD ? stopsAsBuilt(d) : d)).catch(() => null);
   },
   /** a lamps.js `place` that keeps the lamps off the stop furniture: a lamp in the way slides 3 / 5 m along the kerb,
    *  else it is dropped (the stop's pole and shelter are real; the lamps are procedural) */

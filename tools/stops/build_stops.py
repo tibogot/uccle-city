@@ -30,6 +30,9 @@ Rules
               first; ranked (more main roads, an UrbIS square within 40 m first), greedy with >= 150 m between
               panels, >= 25 m from any stop, >= 4 m from crossings; across the sidewalk (faces along the street) when
               it is >= 3.5 m deep, along it (faces the road) when >= 2.3 m, else none. 1.5 m always left to walk.
+  one stop    records that are one physical stop (one OSM platform lists both codes, or one STIB code family: 5722 /
+              5722F) with the same name, poles <= 25 m apart facing the same way: ONE pole with every code and line
+              (tools/stops/mergeStops.mjs, run at the end; rule one-stop-one-pole)
   height      the walking surface (DTM + the measured kerb lift) at the footprint's corners: the piece stands at the
               uphill corner (legs run 0.5 m into the ground: no floating foot on a slope); the drop is reported
 Frame (viewer/stops): yaw = atan2(nx, nz) of the unit normal TOWARD the road: local +z = the road side.
@@ -328,6 +331,7 @@ def main():
     ap.add_argument("tiles", nargs="*")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--raw", type=Path, required=True, help="the data/raw holding streetlife/stib_stops.json and osm/area.json")
+    ap.add_argument("--out", type=Path, default=None, help="write here instead of data/stops (a dry run to compare)")
     a = ap.parse_args()
     t0 = time.time()
     stib = json.loads((a.raw / "streetlife" / "stib_stops.json").read_text(encoding="utf-8"))
@@ -355,17 +359,22 @@ def main():
         docs[t]["panels"].append({k: c[k] for k in ("x", "y", "z", "yaw", "kind", "drop")} | {"posters": [pa_, pb_]})
         stats["panels"] += 1; stats["panel_" + c["kind"]] += 1
         stats["drop_max"] = max(stats["drop_max"], c["drop"])
-    OUT.mkdir(parents=True, exist_ok=True)
+    out_dir = a.out or OUT
+    out_dir.mkdir(parents=True, exist_ok=True)
     per_tile = {}
     for t, d in docs.items():
         d["counts"] = {"stops": len(d["stops"]), "shelters": sum(1 for s in d["stops"] if s["shelter"]), "panels": len(d["panels"])}
         d["sources"] = {"stib": "Brussels Mobility WFS bm_public_transport:stib_stops", "lines": gsrc or "WFS",
                         "shelters": "OpenStreetMap (c) OpenStreetMap contributors, ODbL", "street": "UrbIS (CC0) via data/tiles"}
         per_tile[t] = d["counts"]
-        (OUT / f"{t}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+        (out_dir / f"{t}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
     summary = {"contract": CONTRACT, "tiles": len(docs), "stats": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in sorted(stats.items())}, "perTile": per_tile}
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps(summary["stats"], indent=1), f"\n{time.time() - t0:.0f}s", file=sys.stderr)
+    # one physical stop, one pole (rule one-stop-one-pole): the tram and bus records of one stop merged into one pole
+    # (viewer/stops/stopMerge.js; the merged-away records kept in `mergedAway` for ?herostops=old)
+    import subprocess
+    subprocess.run(["node", str(ROOT / "tools" / "stops" / "mergeStops.mjs"), "--dir", str(out_dir), "--raw", str(a.raw)], check=True)
 
 
 if __name__ == "__main__":
