@@ -16,6 +16,14 @@
 import * as THREE from "three/webgpu";
 import { attribute, vec3, uniform } from "three/tsl";
 
+/** ?perf9=old (claude/perf9, rule falcon-lookups-once): the boom cast as before (the centre column asked twice a step, a
+ *  closure a cast) */
+export const CAST_P9 = !(typeof location !== "undefined" && /[?&]perf9=old(&|$)/.test(location.search));
+/** the boom cast's ring: the 4 columns r round (x, z) at height y, in castOld's order; true at the first solid */
+function ringBlocked(col, x, y, z, r) {
+  for (let k = 0; k < 4; k++) { const q = col(x + (k === 0 ? r : k === 1 ? -r : 0), z + (k === 2 ? r : k === 3 ? -r : 0), y); if (q.floor > y || q.ceil < y) return true; }
+  return false;
+}
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3();
@@ -137,6 +145,32 @@ export class FalconCamera {
    *  length for the HARD sphere, for the SOFT one]; a start inside a solid (the bird in a crown's leaves) is skipped until
    *  the boom is out of it */
   cast(o, px, py, pz, dx, dy, dz, L, out) {
+    if (!CAST_P9) return this.castOld(o, px, py, pz, dx, dy, dz, L, out);
+    // (claude/perf9, rule falcon-lookups-once) the step's centre column asked ONCE for both spheres (it was asked again
+    // for the soft one: the same point), the ring test a module function (it was a closure per cast); same verdicts
+    const B = BOOM, col = o.colY, rh = B.hard, rs = B.soft;
+    let hard = -1, soft = -1, s = B.start;
+    const c0 = col(px, pz, py);
+    let inside = c0.floor > py || c0.ceil < py;
+    let last = 0;
+    for (; s <= L + 1e-6; s = Math.min(s + B.step, s >= L ? L + 1 : L)) {
+      const x = px + dx * s, y = py + dy * s, z = pz + dz * s;
+      const c = col(x, z, y), cf = c.floor, cc = c.ceil;
+      const h = cf > y - rh * 0.7 || cc < y + rh * 0.7 || ringBlocked(col, x, y, z, rh);
+      if (inside) { if (h) { last = s; if (s >= L) break; continue; } inside = false; }
+      if (soft < 0 && (cf > y - rs * 0.7 || cc < y + rs * 0.7 || ringBlocked(col, x, y, z, rs))) soft = last;
+      if (h) { hard = last; break; }
+      last = s;
+      if (s >= L) break;
+    }
+    if (hard < 0) hard = L;
+    if (soft < 0 || soft > hard) soft = hard;
+    soft = Math.max(soft, hard - (B.soft - B.hard));
+    out[0] = hard; out[1] = soft;
+    return out;
+  }
+  /** cast() as before claude/perf9 (?perf9=old) */
+  castOld(o, px, py, pz, dx, dy, dz, L, out) {
     const B = BOOM, col = o.colY;
     let hard = -1, soft = -1, s = B.start;
     const c0 = col(px, pz, py);
