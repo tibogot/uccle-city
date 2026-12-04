@@ -94,8 +94,12 @@ export async function lookMeasures(file) {
   const r = mean([c1, c2].map((L, k) => Math.max(...L.map((e) => Math.abs(dot(sub(e, k ? e2 : e1), U))))));
   const near = (n) => /^(head|spine_[23]|mouth|b_Jaw)/.test(n);
   const crown = [], side = [], throat = [], jcrown = [], jside = [], sides = [[], []];
+  // (one sample per POSITION: a vertex split for its normals or UVs (claude/falconnormals: the back's and the cheeks'
+  // recomputed normals split ~700 more) counted twice and tipped one cheek's shares)
+  const seen = new Set();
   for (let v = 0; v < B.NV; v++) {
     if (isEye(v) || isCard(v) || !near(B.main[v])) continue;
+    const pk = `${B.PRIM[v]}:${B.UV[v * 2].toFixed(4)},${B.UV[v * 2 + 1].toFixed(4)}:${P(v).map((x) => x.toFixed(5))}`; if (seen.has(pk)) continue; seen.add(pk);
     const d = sub(P(v), mid), A = dot(d, F) / r, V = dot(d, U) / r, S = Math.abs(dot(d, Lx)) / r, c = C(v);
     if (V > 1.2 && A < 1.5 && A > -2.5) { crown.push(c); jcrown.push(CJ(v)); }
     if (V < -1.3 && V > -3.2 && S > 0.6 * half / r && A > -2.5 && A < 1.5) { side.push(c); jside.push(CJ(v)); sides[dot(d, Lx) > 0 ? 0 : 1].push(c); }
