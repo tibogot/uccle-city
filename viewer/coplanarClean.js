@@ -10,15 +10,16 @@
 //   const clean = coplanarCleaner();  ...  tris = clean(tris)   tris: [{ p: [[x, y, z] x 3], n: [unit], area }]
 
 const COS = Math.cos((2 * Math.PI) / 180);   // same facing: normals within 2 deg
-const SEP = 0.006;                             // in one plane: the other triangle's corners within 6 mm of the plane
+const SEP = 0.006;                             // in one plane: within 6 mm of each other over their overlap (?smallfix2=old: the other triangle's corners)
 const MIN_OV = 0.002;                          // an overlap under 20 cm2 is a touching edge / a rounding sliver: kept
 const MIN_PIECE = 2e-4;                        // remainder pieces under 2 cm2 are dropped
 const CELL = 4;
+const FAR_PRE = 4 * SEP + 0.02;                // (claude/smallfix2) the corners' quick reject (the census's own: eps x 4 + 2 cm)
 
 /** a tile-wide cleaner: call it per building with that building's triangles (walls, roofs); returns the cleaned list
  *  (a triangle untouched keeps its object; a cut one becomes its pieces, same normal); each kept triangle is kept for
  *  the next ones (the same building's and the next buildings') */
-export function coplanarCleaner() {
+export function coplanarCleaner({ sepOverOverlap = true } = {}) {
   const grid = new Map();
   const key = (i, j) => i * 100003 + j;
   const stats = { cut: 0, dropped: 0, pieces: 0, m2: 0 };
@@ -46,7 +47,11 @@ export function coplanarCleaner() {
         if (ob[0] > b[3] + 0.01 || ob[3] < b[0] - 0.01 || ob[1] > b[4] + 0.01 || ob[4] < b[1] - 0.01 || ob[2] > b[5] + 0.01 || ob[5] < b[2] - 0.01) continue;
         let far = 0;
         for (const q of o.p) far = Math.max(far, Math.abs(n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - d));
-        if (far > SEP) continue;
+        // (claude/smallfix2, rule coplanar-gap-over-overlap) the corners only reject what cannot be within SEP over any
+        // overlap: a large triangle tilted a fraction of a degree has its corners centimetres off the other's plane
+        // while the two lie within 2 mm where they overlap (Av. Maxime Van Praag 1: 18.6 mm at the corners, 1.4 mm over
+        // 9.16 m2). The gap is measured over the overlap itself below; sepOverOverlap false = ?smallfix2=old
+        if (far > (sepOverOverlap ? FAR_PRE : SEP)) continue;
         hits.push(o);
       }
       if (!hits.length) { out.push(t); add(t); continue; }
@@ -61,6 +66,8 @@ export function coplanarCleaner() {
         for (const P of pieces) {
           const inter = clipConvex(P, C);
           if (area(inter) < MIN_OV) { next.push(P); continue; }
+          // (rule coplanar-gap-over-overlap) the two planes' gap over the overlap (linear: its largest at a corner of it)
+          if (sepOverOverlap && gapOver(inter, o, u, v, n, d) > SEP) { next.push(P); continue; }
           cut = true;
           // P minus C: for each edge of C, the part of what is left outside that edge is a piece; go on with the inside
           let cur = P;
@@ -91,6 +98,17 @@ export function coplanarCleaner() {
   }
   clean.stats = stats;
   return clean;
+}
+
+/** the largest distance between t's plane (frame u, v, n, d) and o's plane over the polygon Q (2D, in t's frame) */
+function gapOver(Q, o, u, v, n, d) {
+  const m = o.n, q0 = o.p[0], od = m[0] * q0[0] + m[1] * q0[1] + m[2] * q0[2];
+  let g = 0;
+  for (const q of Q) {
+    const x = u[0] * q[0] + v[0] * q[1] + n[0] * d, y = u[1] * q[0] + v[1] * q[1] + n[1] * d, z = u[2] * q[0] + v[2] * q[1] + n[2] * d;
+    g = Math.max(g, Math.abs(m[0] * x + m[1] * y + m[2] * z - od));
+  }
+  return g;
 }
 
 function bbox(p) {

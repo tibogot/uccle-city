@@ -21,6 +21,8 @@
 //
 //   node --import ./tools/road_audit/register.mjs tools/audit/census/zfight.mjs [--heroes] [--ivy] [T... | --all] [--jobs 4] [--out FILE]
 //        [--old] [--quiet] [--max pairs=N,m2=M,heroNew=K,ivyShop=J,details=D]
+//   worstRoofs (claude/smallfix2, rule coplanar-gap-over-overlap) the worst building's roofs+roofs m2 on the tiles
+//            (BUILD_OVER='{"smallfix2":false}' = ?smallfix2=old must fail it: 9.16 m2 at Av. Maxime Van Praag 1, F2)
 //   worstDetails (claude/leafz) the worst building's details+details m2 on the tiles (BUILD_OVER='{"leafz":false}' = ?leafz=old
 //            must fail it: 16-22 m2 at Alsemberg 1033A, Gabrielle 48, Van Hamme 56)
 //   details  (claude/facades5, rule strip-square-to-edge) the pairs inside the detail mesh (cornices, bands, parapets,
@@ -90,6 +92,12 @@ async function tileChild(T) {
   let worstDetails = { m2: 0 };
   for (const [bi, e] of byB) { const m = e.srcM2["details+details"] || 0; if (bi >= 0 && m > worstDetails.m2) worstDetails = { m2: +m.toFixed(2), bu: (bDoc.buildings[bi].attrs?.BU_ID || bDoc.buildings[bi].id).split("/").pop(), x: +e.x.toFixed(1), z: +e.z.toFixed(1) }; }
   if (worstDetails.bu) worstDetails.street = streetAt(T, worstDetails.x, worstDetails.z);
+  // (claude/smallfix2, rule coplanar-gap-over-overlap) the worst BUILDING by its roofs' own pairs (roofs+roofs): Av. Maxime
+  // Van Praag 1's 9.16 m2 (two fan triangles 0.1-0.3 deg apart: 18.6 mm at the corners, 1.4 mm over the overlap) sat under
+  // the tile-wide ceiling
+  let worstRoofs = { m2: 0 };
+  for (const [bi, e] of byB) { const m = e.srcM2["roofs+roofs"] || 0; if (bi >= 0 && m > worstRoofs.m2) worstRoofs = { m2: +m.toFixed(2), bu: (bDoc.buildings[bi].attrs?.BU_ID || bDoc.buildings[bi].id).split("/").pop(), x: +e.x.toFixed(1), z: +e.z.toFixed(1) }; }
+  if (worstRoofs.bu) worstRoofs.street = streetAt(T, worstRoofs.x, worstRoofs.z);
   // kit opening pieces overlapping each other on one wall plane (two faces' openings drawn twice: the same frame / glass
   // twice in one place): same normal (3 deg), planes within 1 cm, opening rectangles overlapping > 0.05 m2
   const ops = [];
@@ -133,7 +141,7 @@ async function tileChild(T) {
   const near = process.env.CENSUS_NEAR ? (() => { const [nx, nz, nr] = process.env.CENSUS_NEAR.split(",").map(Number);
     return { pairs: pairs.filter((p) => Math.hypot(p.x - nx, p.z - nz) < nr).map((p) => ({ src: soup.names[soup.src[p.a]] + "+" + soup.names[soup.src[p.b]], m2: +p.area.toFixed(3), sep: +(p.sep * 1000).toFixed(2), x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) })),
       kit: kitBad.filter((k) => Math.hypot(k.x - nx, k.z - nz) < nr), shops: shopBad.filter((k) => Math.hypot(k.x - nx, k.z - nz) < nr) }; })() : undefined;
-  return { tile: T, buildings: bDoc.buildings.length, tris: soup.pos.length / 9, pairs: pairs.length, m2: +m2.toFixed(1), affected: list.filter((l) => l.bu !== "(none)").length, affected1: list.filter((l) => l.bu !== "(none)" && l.m2 >= 1).length, bySrc, kitPieces: kitN, kitOnPainted: kitBad.length, kitBuildings: kitBld, worst: list.slice(0, 12), worstDetails, kitWorst: kitBad.slice(0, 12), kitDup: kitDup.length, kitDupList: kitDup.slice(0, 12), shops: shopN, shopCoplanar: shopBad.filter((q) => q.coplanar >= 2).length, shopBuried: shopBad.filter((q) => q.buried >= 2).length, shopBad, near, ms: Date.now() - t0 };
+  return { tile: T, buildings: bDoc.buildings.length, tris: soup.pos.length / 9, pairs: pairs.length, m2: +m2.toFixed(1), affected: list.filter((l) => l.bu !== "(none)").length, affected1: list.filter((l) => l.bu !== "(none)" && l.m2 >= 1).length, bySrc, kitPieces: kitN, kitOnPainted: kitBad.length, kitBuildings: kitBld, worst: list.slice(0, 12), worstDetails, worstRoofs, kitWorst: kitBad.slice(0, 12), kitDup: kitDup.length, kitDupList: kitDup.slice(0, 12), shops: shopN, shopCoplanar: shopBad.filter((q) => q.coplanar >= 2).length, shopBuried: shopBad.filter((q) => q.buried >= 2).length, shopBad, near, ms: Date.now() - t0 };
 }
 
 async function heroes() {
@@ -185,9 +193,11 @@ if (TILES.length) {
   const worst = ok.flatMap((r) => r.worst.filter((w) => w.bu !== "(none)").map((w) => ({ tile: r.tile, ...w }))).sort((a, b) => b.m2 - a.m2);
   const kitWorst = ok.flatMap((r) => r.kitWorst.map((w) => ({ tile: r.tile, ...w })));
   const wd = ok.map((r) => ({ tile: r.tile, ...(r.worstDetails || { m2: 0 }) })).sort((a, b) => b.m2 - a.m2)[0] || { m2: 0 };
-  out.tiles = { n: ok.length, worstDetails: wd, errors: results.length - ok.length, pairs: sum("pairs"), m2: +sum("m2").toFixed(0), affected: sum("affected"), affected1: sum("affected1"), bySrc, kitPieces: sum("kitPieces"), kitOnPainted: sum("kitOnPainted"), kitBuildings: sum("kitBuildings"), worst: worst.slice(0, 30), kitWorst: kitWorst.slice(0, 30), perTile: results };
+  const wr = ok.map((r) => ({ tile: r.tile, ...(r.worstRoofs || { m2: 0 }) })).sort((a, b) => b.m2 - a.m2)[0] || { m2: 0 };
+  out.tiles = { n: ok.length, worstDetails: wd, worstRoofs: wr,errors: results.length - ok.length, pairs: sum("pairs"), m2: +sum("m2").toFixed(0), affected: sum("affected"), affected1: sum("affected1"), bySrc, kitPieces: sum("kitPieces"), kitOnPainted: sum("kitOnPainted"), kitBuildings: sum("kitBuildings"), worst: worst.slice(0, 30), kitWorst: kitWorst.slice(0, 30), perTile: results };
   console.log(`tiles ${ok.length}: ${out.tiles.pairs} coplanar pairs, ${out.tiles.m2} m2, ${out.tiles.affected} buildings (${out.tiles.affected1} >= 1 m2); by meshes ${JSON.stringify(bySrc)}; kit openings on a painted wall ${out.tiles.kitOnPainted}/${out.tiles.kitPieces} in ${out.tiles.kitBuildings} buildings`);
   if (wd.bu) console.log(`  worst building by its detail pairs: ${wd.tile} ${wd.m2} m2 ?at=${wd.x},${wd.z} bu ${wd.bu} ${wd.street || ""}`);
+  if (wr.bu) console.log(`  worst building by its roof pairs: ${wr.tile} ${wr.m2} m2 ?at=${wr.x},${wr.z} bu ${wr.bu} ${wr.street || ""}`);
   for (const w of worst.slice(0, 10)) console.log(`  ${w.tile} ${String(w.m2).padStart(7)} m2 ${String(w.pairs).padStart(5)} pairs  ?at=${w.x},${w.z}  bu ${w.bu}  ${JSON.stringify(w.src)}  ${w.street || ""}`);
 }
 if (IVY) {
@@ -230,7 +240,7 @@ const srcBad = [];
 }
 if (srcBad.length) console.log(`packed codes: ${srcBad.join("; ")}`);
 if (Object.keys(MAX).length) {
-  const got = { pairs: out.tiles?.pairs, m2: out.tiles?.m2, details: out.tiles ? out.tiles.bySrc["details+details"] || 0 : undefined, worstDetails: out.tiles?.worstDetails?.m2, heroNew: out.heroes ? +out.heroes.reduce((a, h) => a + (h.newM2 || 0), 0).toFixed(1) : undefined, ivyShop: out.ivyShop?.leaves, errors: out.tiles?.errors };
+  const got = { pairs: out.tiles?.pairs, m2: out.tiles?.m2, details: out.tiles ? out.tiles.bySrc["details+details"] || 0 : undefined, worstDetails: out.tiles?.worstDetails?.m2, worstRoofs: out.tiles?.worstRoofs?.m2, heroNew: out.heroes ? +out.heroes.reduce((a, h) => a + (h.newM2 || 0), 0).toFixed(1) : undefined, ivyShop: out.ivyShop?.leaves, errors: out.tiles?.errors };
   const bad = Object.entries(MAX).filter(([k, v]) => got[k] === undefined || got[k] > v).map(([k, v]) => `${k} ${got[k]} > ${v}`);
   if (out.tiles?.errors) bad.push(`${out.tiles.errors} tile errors`);
   bad.push(...srcBad);

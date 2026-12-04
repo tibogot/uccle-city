@@ -1080,7 +1080,8 @@ var SEP = 6e-3;
 var MIN_OV = 2e-3;
 var MIN_PIECE = 2e-4;
 var CELL = 4;
-function coplanarCleaner() {
+var FAR_PRE = 4 * SEP + 0.02;
+function coplanarCleaner({ sepOverOverlap = true } = {}) {
   const grid = /* @__PURE__ */ new Map();
   const key = (i, j) => i * 100003 + j;
   const stats = { cut: 0, dropped: 0, pieces: 0, m2: 0 };
@@ -1111,7 +1112,7 @@ function coplanarCleaner() {
         if (ob[0] > b[3] + 0.01 || ob[3] < b[0] - 0.01 || ob[1] > b[4] + 0.01 || ob[4] < b[1] - 0.01 || ob[2] > b[5] + 0.01 || ob[5] < b[2] - 0.01) continue;
         let far = 0;
         for (const q of o.p) far = Math.max(far, Math.abs(n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - d));
-        if (far > SEP) continue;
+        if (far > (sepOverOverlap ? FAR_PRE : SEP)) continue;
         hits.push(o);
       }
       if (!hits.length) {
@@ -1129,6 +1130,10 @@ function coplanarCleaner() {
         for (const P of pieces) {
           const inter = clipConvex(P, C2);
           if (area(inter) < MIN_OV) {
+            next.push(P);
+            continue;
+          }
+          if (sepOverOverlap && gapOver(inter, o, u, v, n, d) > SEP) {
             next.push(P);
             continue;
           }
@@ -1169,6 +1174,15 @@ function coplanarCleaner() {
   }
   clean.stats = stats;
   return clean;
+}
+function gapOver(Q, o, u, v, n, d) {
+  const m = o.n, q0 = o.p[0], od = m[0] * q0[0] + m[1] * q0[1] + m[2] * q0[2];
+  let g = 0;
+  for (const q of Q) {
+    const x = u[0] * q[0] + v[0] * q[1] + n[0] * d, y = u[1] * q[0] + v[1] * q[1] + n[1] * d, z = u[2] * q[0] + v[2] * q[1] + n[2] * d;
+    g = Math.max(g, Math.abs(m[0] * x + m[1] * y + m[2] * z - od));
+  }
+  return g;
 }
 function bbox(p) {
   return [
@@ -2277,7 +2291,7 @@ function analyseBuildings(doc, buf, roads, feats, opts = {}) {
   const fitOut = opts.ground ? new Float32Array(doc.buildings.length).fill(NaN) : null;
   const cls = opts.styles === false ? null : classify(doc, P, I2, (b, key) => wallStyle(hash01(key + "s"), b.height));
   const stats = { fit: {}, faces: 0, party: 0, street: 0, cornices: 0, buttresses: 0, ridges: 0, chimneys: 0, shops: 0, strips: 0, stripMerged: 0, stripJoins: 0, chimneysShared: 0 };
-  const clean = opts.zfight === false ? null : coplanarCleaner();
+  const clean = opts.zfight === false ? null : coplanarCleaner({ sepOverOverlap: opts.smallfix2 !== false });
   const stepPlans = [];
   const stepBoxes = [];
   doc.buildings.forEach((b, bi) => {
@@ -24843,7 +24857,7 @@ async function buildTileData(entry, base) {
   const fronts = entry.streetlife ? await step("street-life fronts", () => streetlifeFronts(base, entry.name)) : null;
   const roofKit = entry.roofs !== false ? roofCollector() : null;
   const feet = entry.colFeet === false ? await feetLate() : feetEarly;
-  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), stepsMore: entry.collide3 !== false, storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
+  const buildings = await step("fa\xE7ade analysis", () => analyseBuildings(bDoc, bBuf, roads, feats, { kit, fronts, roofs: roofKit, ground: fitGround, fitExclude: new Set(entry.kitExclude || []), stepsMore: entry.collide3 !== false, storeys: entry.storeys !== false, styles: entry.styles !== false, balcony: entry.balcony !== false, zfight: entry.zfight !== false, stripFit: entry.stripFit !== false, leafz: entry.leafz !== false, smallfix2: entry.smallfix2 !== false, cellar: entry.cellar !== false, wallFix: entry.wallFix !== false, wallEmpty: entry.wallEmpty !== false, roofFlat: entry.roofFlat !== false, looks: entry.looks === false ? null : lookSet(ov.buildingLooks, entry) }));
   if (feet) buildings.stats.feet = feet;
   if (entry.surfDrawn !== false && buildings.roofs?.position?.length && roofs.surf) roofs.surf = await step("roof surface (drawn)", () => roofSurfaceDrawn(buildings.roofs.position, bounds));
   if (buildings.roofKit && roofs.surf) buildings.roofKit.stats.stampedCells = stampRoofCols(roofs.surf, buildings.roofKit.cols);
@@ -25648,4 +25662,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "be35992cc792cce9";
+self.__TILE_CODE_HASH = "679743385f4c6742";
