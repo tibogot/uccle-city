@@ -29,6 +29,30 @@ import * as tramV1 from "./tramModel.js";
 import * as tramV2 from "./tram2Model.js";
 // (claude/allocrate2, rule alloc-rate) the snap, yAlong and update without per-point arrays; ?tramalloc=old = as before
 export const TRAM_ALLOC = new URLSearchParams(globalThis.location?.search || "").get("tramalloc") !== "old";
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) a drawn tram's pose without per-tram garbage: the track
+ *  and profile readers are two closures made once (were two new closures a tram a frame, and an array per track read),
+ *  the pose's pieces written in place (tramPoseReuse), the fleet's options one reused object */
+export const P11 = !/[?&]perf11=old(&|$)/.test(globalThis.location?.search || "");
+
+/** the rail-top height along a shape at q, averaged over +-3 m (1-2-3-2-1); railY(x, z, heading) the drawn rail top */
+export function makeYAlong(railY) {
+  const at = shapeAt, atInto = shapeAtInto;
+  const TAPS = [[-3, 1], [-1.5, 2], [0, 3], [1.5, 2], [3, 1]];
+  // (claude/allocrate2, ?tramalloc=old: for-of over TAPS + an array from at() per tap, every frame per drawn tram)
+  const TAP_O = [-3, -1.5, 0, 1.5, 3], TAP_W = [1, 2, 3, 2, 1], yA = [0, 0, 0];
+  const yAlong = TRAM_ALLOC
+    ? (shape, q) => { let s = 0; for (let k = 0; k < 5; k++) { atInto(shape, q + TAP_O[k], yA); s += TAP_W[k] * railY(yA[0], yA[1], yA[2]); } return s / 9; }
+    : (shape, q) => { let s = 0; for (const [o, w] of TAPS) { const [x, z, h] = at(shape, q + o); s += w * railY(x, z, h); } return s / 9; };
+  return yAlong;
+}
+/** one drawn tram's pose: poseTrip(shape, d, out) fills `out` as tramPose(layout, at along shape, d, out, false, the
+ *  profile along shape or null) did (the old call, ?perf11=old, made both readers a tram) */
+export function makeTramPoser({ layout, tramPose, tramPoseReuse, yAlong = null, p11 = P11 }) {
+  if (!p11) return (shape, d, out) => tramPose(layout, (q) => shapeAt(shape, q), d, out, false, yAlong ? (q) => yAlong(shape, q) : null);
+  let sh = null;
+  const a = [0, 0, 0], atS = (q) => shapeAtInto(sh, q, a), yS = yAlong ? (q) => yAlong(sh, q) : null;
+  return (shape, d, out) => { sh = shape; tramPoseReuse(layout, atS, d, out, false, yS); sh = null; return out; };
+}
 
 const MOD_L = 6.4, GAP = 0.25, MODS = 5, WIDTH = 2.3, FLOOR = 0.35, H = 3.25, MAX_TRAMS = 40;
 
@@ -130,7 +154,7 @@ export async function createTramLine(url, scene, ground, prof = null, roadOff = 
     .add(color(0xffe2b0).mul(isGlass).mul(env.uNight).mul(0.18));                   // lit saloon at night
   const params = new URLSearchParams(location.search);
   const TM = params.get("tram") === "v1" ? tramV1 : tramV2;
-  const { createTramFleet, tramPose } = TM;
+  const { createTramFleet, tramPose, tramPoseReuse } = TM;
   const model = params.get("tram") !== "box" ? await TM.loadTramModel().catch((e) => { console.warn("tram model:", e.message); return null; }) : null;
   let fleet = null, cabs = null, mids = null;
   if (model) {
@@ -149,12 +173,8 @@ export async function createTramLine(url, scene, ground, prof = null, roadOff = 
   // ... along a shape, averaged over +-3 m (1-2-3-2-1): the profile is already smooth (this moves it by < 5 mm), but where
   // the line leaves the OSM tracks (321 m along the commune's north edge, outside the study area: no rails drawn there)
   // the fallback is the raw road surface, and this softens it and the hand-over to the profile
-  const TAPS = [[-3, 1], [-1.5, 2], [0, 3], [1.5, 2], [3, 1]];
-  // (claude/allocrate2, ?tramalloc=old: for-of over TAPS + an array from at() per tap, every frame per drawn tram)
-  const TAP_O = [-3, -1.5, 0, 1.5, 3], TAP_W = [1, 2, 3, 2, 1], yA = [0, 0, 0];
-  const yAlong = TRAM_ALLOC
-    ? (shape, q) => { let s = 0; for (let k = 0; k < 5; k++) { atInto(shape, q + TAP_O[k], yA); s += TAP_W[k] * railY(yA[0], yA[1], yA[2]); } return s / 9; }
-    : (shape, q) => { let s = 0; for (const [o, w] of TAPS) { const [x, z, h] = at(shape, q + o); s += w * railY(x, z, h); } return s / 9; };
+  // (the taps and the ?tramalloc=old variant: makeYAlong above)
+  const yAlong = makeYAlong(railY);
   let scale = +(params.get("timescale") || 1);
   const clockP = params.get("clock");
   let t0 = performance.now();
@@ -236,6 +256,8 @@ export async function createTramLine(url, scene, ground, prof = null, roadOff = 
     }
   };
   const uA = [0, 0, 0];                                              // (TRAM_ALLOC: update's at() scratch)
+  const poseTrip = fleet ? makeTramPoser({ layout: model.layout, tramPose, tramPoseReuse, yAlong: prof ? yAlong : null }) : null;
+  const addOpts = { sign: 0, doors: doorsLR, brake: 0, key: null };   // (P11: fleet.add's options, reused)
   const update = (camPos, camera = null) => {
     const T = clock() % 86400;                                         // (trips past midnight: tramSched.js tripTime)
     holdTrips(T);                                                      // (police game: a blocked track)
@@ -259,11 +281,11 @@ export async function createTramLine(url, scene, ground, prof = null, roadOff = 
       drawn.n++;
       if (nearN < 64) { nearT[nearN] = t; nearDoors[nearN] = dOpen; nearD[nearN++] = d; }
       if (fleet) {
-        const shape = shapes[t.shape];
-        tramPose(model.layout, (q) => at(shape, q), d, pose, false, prof ? (q) => yAlong(shape, q) : null);
+        poseTrip(shapes[t.shape], d, pose);
         doorsLR[0] = doorsLR[1] = 0;
         if (dOpen > 0) doorsLR[platformSide(t, stop) > 0 ? 0 : 1] = dOpen;
-        fleet.add(pose, railTop, { sign: model.sign.index[t.head] ?? 0, doors: doorsLR, brake, key: t });   // (key: --- instmotion)
+        if (P11) { addOpts.sign = model.sign.index[t.head] ?? 0; addOpts.brake = brake; addOpts.key = t; fleet.add(pose, railTop, addOpts); addOpts.key = null; }
+        else fleet.add(pose, railTop, { sign: model.sign.index[t.head] ?? 0, doors: doorsLR, brake, key: t });   // (key: --- instmotion)
         s.cab += 2;
       } else placeTrip(t, s, d);
     }

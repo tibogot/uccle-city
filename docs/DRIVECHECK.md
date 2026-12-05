@@ -188,3 +188,67 @@ along every traffic path also OFF the carriageway, counting tree trunks there (`
 the gate's `tree=0` fails on `--set pathTrees=false` (G6 + I6: 3 places). The Av. De Fré trunk and the Montagne de
 Saint-Job trees / lamp the feel test met stand on the measured sidewalk (class 5), 5.7 / 1.4-1.5 m from the lane centre:
 not lane defects (the test line). Tour impact: ~108 street trees moved by 1-4 m.
+
+## Round 4 (claude/drive4, 2026-12-05): the bollards in the lanes (rule bollards-bound-lanes, `?drive4=old`)
+
+Node-only turn (the owner at the laptop). Census at 24956a69 (`node --import ./tools/road_audit/register.mjs --import
+./tools/heap/register.mjs tools/audit/driveCheck.mjs --all --jobs 1`, 493 s):
+
+| cause | 24956a69 | after |
+|---|---|---|
+| a. lane / band data through something real (drawn buildings 54, garden pieces 10) | 64 | 64 |
+| c. UrbIS bollards on the roadway | **25** | **8** |
+| d. drive surface (E10 Kasteelstraat service deck wall) | 1 | 1 |
+| ? a tall hedge (I6 Montagne de Saint-Job 1094.7, 881.2) | 1 | 1 |
+| **total** (hero 0, tree 0) | **91** | **74** |
+
+Per tile at 24956a69: B7 a4; C5 a2; C6 a1; C7 c3; D1 c1; D5 a3; D6 a2; D7 c3; D9 a1; E1 c2; E10 d1; E3 a2; E5 c1; E6 a6;
+E7 a1; E8 a3; F1 a15 / c10; F4 a7; F6 a3; G1 c5; G6 a5; H6 a2; I6 a3 / ?1; J4 a4. After: C7 c2, D1 c1, D7 c2, E1 c1,
+F1 c2, the rest the same (no place added anywhere; reports in the job folder, not committed).
+
+**Why (c was ours).** UrbIS draws the parking strips, the build-outs and the driveway mouths of Avenue Molière as
+ROADWAY; the bollards that fence a build-out or ring a parking strip's tree pit stand on it (F1 -270, -1925: a U of
+bollards 2.5-4.5 m from the axis of a 16 m roadway; G1 52, -1886: tree-pit rings on the lane; E1 -534, -1802: two rows
+flanking a driveway, 3.7 m into the road). The lanes are placed by the driving width (the strips inside it) and the lane
+builder knew the kerb lines, the buildings, the trunks and the parked cars, never the bollards: the traffic lanes and
+the census path went through them. The census said "c real obstacle, the path should not use it": the obstacle is real,
+the lane that ignored it is the generator's.
+
+**Fix.** viewer/roadBuild.js hands the surveyed bollards to the traffic builder (`net.streetBollards`; every audit that
+builds through viewer/traffic/tileTraffic.js gets the same). viewer/street/lanes.js: `bollardRuns` (bollards < 2.2 m
+apart = one barrier), the street-model lane profile holds each run 1.25 m off on ONE side (the side inside the measured
+room, the nearer where both are; no side when neither or when the station is unmeasured: a closure is left alone),
+uncapped; `blockedTest` (the G2 turns, the turn repair) counts every bollard. viewer/traffic/trafficGraph.js: the old
+fit (lanes next to a roundabout, Av. Molière F1) takes the nearest offset clear of the bollards, the side with more
+carriageway room where a run starts, kept along it; the kink rounding does not move a point nearer a run it was clear
+of. Three cuts before this one (rule doc "Why"): the runs as kerb rays (no effect: a lane ON a run sees it both
+sides), point by point sides (flipped, averaged back in), any room at an unmeasured mouth (Rue du Mystère's lane onto
+the pavement). Only the bollards standing ON the carriageway (class raster roadway / tram road / parking) count: with the
+pavement's too the turn repair pulled corners onto the pavement (streetlanes turn 160 -> 242 m, trafmix a stuck bus at
+D6); and in a turn's choice (g2Turn, repairTurns) a bollard only breaks ties: a turn through a closure is never traded
+for one over the pavement (C7 Keyenbempt: turn 160 -> 167 m before). Side effect: the streetlanes register's
+`streetlanes.kerb:r307372340_0:16-18` (E4 Av. Wolvendael -566.8, -128, a lane end 2 m by the kerb) is no longer found:
+removed from data/gaps.json. A/B switches for the censuses: `roads.mjs --drive4old`, `DRIVE4_OLD=1 trafmixGate.mjs`,
+`driveCheck.mjs --set drive4=false`.
+
+**Left (8).** Closures where a centre line / turn crosses a bollard run across the street, the routing's: C7 Rue
+Keyenbempt's arm mouth (-1595.8, 1139.7 turn; -1601.8, 1138.3 centre), D1 Rue du Mystère at Av. Victor Rousseau
+(-1443.9, -1552.7), D7 Rue Zandbeek (-1463, 1355.4; -1446.2, 1403.8). Connectors grazing one bollard: F1 the Molière
+roundabout ring (-344.2, -1882.3; -369.2, -1901.3: engine ring connectors), E1 a continuation connector at a driveway
+(-538.8, -1800.2).
+
+**a, not changed, measured:** 33 of the 54 building places are an OSM centre line alone (no traffic lane) over
+UNMEASURED ground (F4 Avenue du Manoir x 7: the OSM line runs ~20 m west of the measured street, through the houses,
+its traffic lane far-snapped onto the street; F1 Avenue Albert x 6 / the unnamed way x 4: the block interior; E6
+Chaussée de Saint-Job, D5 Rue Rittweger, E8 Rue de la Cueillette, J4 Av. du Vert Chasseur): source data, the census's
+centre-line proxy for a street the city does not draw there; a next job decides whether such a proxy follows the
+traffic's snapped lane. 15 are lanes / turns (Carré Cassimans F1 x 4, Kauwberg G6 x 4, Square Coghen E3 x 2, ...).
+
+**Checks.** Gate row `drive4` (tools/audit/drive4Check.mjs: the helpers, the wiring, driveCheck over F1 G1 E1 C7 D7 E5
+D1 <= 8 bollard places; `--self-test`: `--set drive4=false` finds 25). Row `drivecheck`: `--max 74`, `post=8`.
+tools/audit/driveProbe.mjs `T x z [half]`: an ASCII map of a spot (class raster, buildings, bollards, lanes, turns,
+centre lines) — the evidence per place. WORKER BUNDLE REBUILT (tileData.js, roadBuild.js, lanes.js, trafficGraph.js).
+
+Browser turn (pending): drive Av. Molière F1 (-270, -1921) and G1 (52, -1886) east-west with the collider view (G):
+the traffic keeps off the bollards, the lane reads natural; `?drive4=old` A/B; E1 (-534, -1800), E5 Ch. d'Alsemberg
+(-996.5, 323); city tour (traffic views).

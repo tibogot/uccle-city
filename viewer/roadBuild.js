@@ -161,6 +161,9 @@ export function buildRoadData(o) {
     // stays in the worker, so the model does too)
     net.streetModel = streetModel;
     net.streetKerbs = [...(surf?.kerbs || []), ...(surf?.edges || []).map((e) => e.line).filter(Boolean)];   // (the measured kerb / street-edge lines the lanes keep clear of)
+    // (claude/drive4, rule bollards-bound-lanes: and the surveyed bollards, a run of them an edge as a kerb is, each a post
+    // the turns keep off; o.drive4 false = ?drive4=old: none)
+    net.streetBollards = o.drive4 !== false ? (surf?.bollards || []) : null;
     lap("street model");
   }
   // paint v2: engine pieces that overlap get lift tiers (junction pads on top, then the higher road rank)

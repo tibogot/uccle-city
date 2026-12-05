@@ -34,6 +34,44 @@ export const IVY_END = 75, STEM_END = 12, THIN0 = 14, THIN1 = 45, KEEP_FAR = 0.3
 // 512, up to 10 px a metre); the cards dither out over 17.6-22 m and the quad in. A tile that finds no free region
 // keeps its cards to 75 m.
 const FAR = qs.get("ivyfar") !== "0";
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) a tile's ivy sources fill their columns by index (were a
+ *  4-float array per instance and column, a subarray + 5 arrays per far quad): the same floats */
+export const P11 = qs.get("perf11") !== "old";
+/** a tile's leaf / stem pool columns: the instance centres (C), the band (IB) and the matrices / tints as given */
+export function ivyCols(M, K, n, end, slot) {
+  const C = new Float32Array(n * 4), IB = new Float32Array(n * 4);
+  if (P11) for (let i = 0, o = 0; i < n; i++, o += 4) { const m = i * 16; C[o] = M[m + 12]; C[o + 1] = M[m + 13]; C[o + 2] = M[m + 14]; C[o + 3] = 0.6; IB[o] = end; IB[o + 1] = end; IB[o + 2] = end; IB[o + 3] = slot; }
+  else for (let i = 0; i < n; i++) { C.set([M[i * 16 + 12], M[i * 16 + 13], M[i * 16 + 14], 0.6], i * 4); IB.set([end, end, end, slot], i * 4); }
+  const cols = { instanceMatrix: [M, 16], iBand: [IB, 4] };
+  if (K) cols.iIvy = [K, 4];
+  return { cols, C };
+}
+/** a tile's far quads' columns (its mask in the atlas region at texel (rx, ry)) */
+export function ivyFarCols(F, rx, ry, slot) {
+  const n = F.n, W = F.W;
+  const M = new Float32Array(n * 16), FR = new Float32Array(n * 4), FN = new Float32Array(n * 4), IB = new Float32Array(n * 4), C = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    if (P11) {
+      const o = i * 15, ox = W[o], oy = W[o + 1], oz = W[o + 2], tx = W[o + 3], tz = W[o + 4], nx = W[o + 5], nz = W[o + 6], u0 = W[o + 7], v0 = W[o + 8], w = W[o + 9], h = W[o + 10], x0 = W[o + 11], y0 = W[o + 12], x1 = W[o + 13], y1 = W[o + 14];
+      const m = i * 16, q = i * 4;
+      M[m] = tx * w; M[m + 1] = 0; M[m + 2] = tz * w; M[m + 3] = 0; M[m + 4] = 0; M[m + 5] = h; M[m + 6] = 0; M[m + 7] = 0;
+      M[m + 8] = nx; M[m + 9] = 0; M[m + 10] = nz; M[m + 11] = 0; M[m + 12] = ox + tx * u0; M[m + 13] = oy + v0; M[m + 14] = oz + tz * u0; M[m + 15] = 1;
+      FR[q] = (rx + x0) / ATLAS; FR[q + 1] = (ry + y0) / ATLAS; FR[q + 2] = (rx + x1) / ATLAS; FR[q + 3] = (ry + y1) / ATLAS;
+      FN[q] = nx; FN[q + 1] = nz; FN[q + 2] = w; FN[q + 3] = h;
+      IB[q] = FAR0; IB[q + 1] = IVY_END; IB[q + 2] = IVY_END; IB[q + 3] = slot;
+      C[q] = ox + tx * (u0 + w / 2); C[q + 1] = oy + v0 + h / 2; C[q + 2] = oz + tz * (u0 + w / 2); C[q + 3] = Math.hypot(w, h) / 2;
+      continue;
+    }
+    const o = i * 15, [ox, oy, oz, tx, tz, nx, nz, u0, v0, w, h, x0, y0, x1, y1] = W.subarray(o, o + 15);
+    // x = along the wall (w m), y = up (h m), z = the wall's normal; origin = the mask's lower corner
+    M.set([tx * w, 0, tz * w, 0, 0, h, 0, 0, nx, 0, nz, 0, ox + tx * u0, oy + v0, oz + tz * u0, 1], i * 16);
+    FR.set([(rx + x0) / ATLAS, (ry + y0) / ATLAS, (rx + x1) / ATLAS, (ry + y1) / ATLAS], i * 4);
+    FN.set([nx, nz, w, h], i * 4);
+    IB.set([FAR0, IVY_END, IVY_END, slot], i * 4);
+    C.set([ox + tx * (u0 + w / 2), oy + v0 + h / 2, oz + tz * (u0 + w / 2), Math.hypot(w, h) / 2], i * 4);
+  }
+  return { cols: { instanceMatrix: [M, 16], iFar: [FR, 4], iFarN: [FN, 4], iBand: [IB, 4] }, C };
+}
 export const FAR0 = 22;
 const ATLAS = 2048, REG = 512, NREG = (ATLAS / REG) ** 2;
 /** live A/B and tuning: cardEnd x the cards' end (75 / 22 = as before, with far hidden), the mask's gain / grain */
@@ -251,13 +289,7 @@ export const cityIvy = {
     }
     t.region = region; t.farPpm = res.far ? +res.far.ppm.toFixed(2) : 0; t.farWalls = res.far?.n || 0;
     const cardEnd = region >= 0 ? FAR0 : IVY_END;
-    const src = (M, K, n, end, slot) => {
-      const C = new Float32Array(n * 4), IB = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) { C.set([M[i * 16 + 12], M[i * 16 + 13], M[i * 16 + 14], 0.6], i * 4); IB.set([end, end, end, slot], i * 4); }
-      const cols = { instanceMatrix: [M, 16], iBand: [IB, 4] };
-      if (K) cols.iIvy = [K, 4];
-      return buildSource(n, cols, C);
-    };
+    const src = (M, K, n, end, slot) => { const r = ivyCols(M, K, n, end, slot); return buildSource(n, r.cols, r.C); };
     this.streamer.addTile(name, grp, (slot) => ({ ivy: nl ? src(L.M, L.K, nl, cardEnd, slot) : null, ivystem: ns ? src(S.M, null, ns, STEM_END, slot) : null, ivyfar: far ? far(slot) : null }));
     Object.assign(t, { pending: false, n: res.n, ms: Math.round(res.ms) });
     return { ...res.n, workerMs: Math.round(res.ms) };
@@ -267,20 +299,7 @@ export const cityIvy = {
     const tex = farAtlas(), A = tex.image.data, rx = (r % (ATLAS / REG)) * REG, ry = Math.floor(r / (ATLAS / REG)) * REG;
     for (let y = 0; y < REG; y++) A.set(F.atlas.subarray(y * REG, (y + 1) * REG), (ry + y) * ATLAS + rx);
     tex.needsUpdate = true;
-    const n = F.n, W = F.W;
-    return (slot) => {
-      const M = new Float32Array(n * 16), FR = new Float32Array(n * 4), FN = new Float32Array(n * 4), IB = new Float32Array(n * 4), C = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) {
-        const o = i * 15, [ox, oy, oz, tx, tz, nx, nz, u0, v0, w, h, x0, y0, x1, y1] = W.subarray(o, o + 15);
-        // x = along the wall (w m), y = up (h m), z = the wall's normal; origin = the mask's lower corner
-        M.set([tx * w, 0, tz * w, 0, 0, h, 0, 0, nx, 0, nz, 0, ox + tx * u0, oy + v0, oz + tz * u0, 1], i * 16);
-        FR.set([(rx + x0) / ATLAS, (ry + y0) / ATLAS, (rx + x1) / ATLAS, (ry + y1) / ATLAS], i * 4);
-        FN.set([nx, nz, w, h], i * 4);
-        IB.set([FAR0, IVY_END, IVY_END, slot], i * 4);
-        C.set([ox + tx * (u0 + w / 2), oy + v0 + h / 2, oz + tz * (u0 + w / 2), Math.hypot(w, h) / 2], i * 4);
-      }
-      return buildSource(n, { instanceMatrix: [M, 16], iFar: [FR, 4], iFarN: [FN, 4], iBand: [IB, 4] }, C);
-    };
+    return (slot) => { const r = ivyFarCols(F, rx, ry, slot); return buildSource(F.n, r.cols, r.C); };
   },
   removeTile(name) {
     const t = this.tiles.get(name); if (!t) return;
