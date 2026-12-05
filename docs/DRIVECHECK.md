@@ -252,3 +252,84 @@ centre lines) — the evidence per place. WORKER BUNDLE REBUILT (tileData.js, ro
 Browser turn (pending): drive Av. Molière F1 (-270, -1921) and G1 (52, -1886) east-west with the collider view (G):
 the traffic keeps off the bollards, the lane reads natural; `?drive4=old` A/B; E1 (-534, -1800), E5 Ch. d'Alsemberg
 (-996.5, 323); city tour (traffic views).
+
+## Round 5 (claude/drive5, 2026-12-05): the car meets a building, at the root (rules centre-line-drawn, centre-line-corridor, car-ways-open, `?drive5=old`)
+
+Node-only turn (the owner at the laptop). Census on claude/drive4 32188da7 (round 4's "after", 74 places, 54 of them a
+drawn building) against this branch (`driveCheck.mjs --all --jobs 1`, 480 s):
+
+| class of the 54 building places | before | after | fix |
+|---|---|---|---|
+| (i-a) the PI POLYGON in a house, the drawn road clear: C5 Rue de la Magnanerie 2, D5 Rue Rittweger 3, E8 Rue de la Cueillette 3, D9 Rue de la Cueillette 1, J4 Av. du Vert Chasseur 2 | 11 | 0 | rule centre-line-drawn |
+| (i-b) a STALE OSM line (2026-11-04 extract or a dual-collapse node; today's OSM runs clear): F1 Avenue Albert / Rue Vanderkindere / the unnamed way 11, F4 Avenue du Manoir 7, E6 Ch. de Saint-Job 5, F6 Rue Geleytsbeek 3 (a continuation node in a house), D6 Ancien Dieweg 1 | 27 | 1 | rule centre-line-corridor |
+| (ii) a building passage the city does not build: E3 Square Coghen (tunnel=building_passage, covered) | 2 | 1 | rule car-ways-open |
+| (iii) a dead-end alley no car fits (1.5-2 m between the houses): F1 Carré Cassimans | 4 | 0 | rule car-ways-open |
+| (iv) lane / turn data, not changed: G6 Kauwberg 4, B7 Brouwerijstraat 1 / Rue des Trois Rois 1, I6 Venelle de Saint-Job, C6 Clos des Myosotis, D6 Rue du Coq, J4 Cité du Vert Chasseur | 10 | 10 | - |
+| **building places** | **54** | **12** | |
+
+All places: 74 -> 35 (building 54 -> 12, garden 10 -> 13, posts 8, wall 1, hedge 1; hero 0, tree 0). The 12 left:
+the 10 of (iv), D6 Ancien Dieweg (-1179.8, 817; 1 m, its corridor 1 m off the snapped line) and E3 Square Coghen
+(-739.8, -849.5; 1 m of a lane on the measured roadway by the passage's mouth).
+
+**Why (i-a).** roads.json holds a road as PIs (pipeline/build_roads.py pis_from_polyline); the engine draws tangents
+and arcs that cut each corner by R (sec(D/2) - 1). The OSM band (carriageway.js: gardens, trees, props) and the census
+walked the PI polygon, outside every bend, through the houses there. Now roadArc (viewer/streets/corridorSnap.js: the
+engine's fitAlignment / sampleAlignment) is the line; a straight road is sampled along its length too (a two-point
+road was tested at its two ends: J6 Chaussée de Waterloo). The driven band (lanesOnly: the furniture move, the
+census's depth) reads that line alone; the full band keeps the PI polygon as well (the street-model lanes of an
+unmeasured street follow its OSM polyline: with the arc alone, streetlanes carriage 105 -> 138 m).
+
+**Why (i-b).** The tile roads come from the 2026-11-04 extract; OSM has since moved F4 Avenue du Manoir ~20 m east onto
+the street and F1 Rue Vanderkindere's line (and pipeline/dual.py moved node n30151299 26 m onto Avenue Albert's dual
+centre, dragging the side streets across the block). The traffic lanes were far-snapped onto the measured street, the
+centre line stayed in the houses. Fix in the tile worker, before the road stage (viewer/tileData.js `centre lines`, the
+Road Checker loader tools/road_audit/tile.mjs the same): fixCentreLines on residential / living_street / unclassified
+roads (not bridges / tunnels; the avenues belong to the measured street model): stations every 0.5 m of the drawn line,
+the car body (+-1.1 m) in a footprint on >= 8 stations (4 m; a graze is left); a Viterbi over lateral offsets (+-25 m, 0.25 m steps, slope 0.5)
+with the cost: the body in a footprint (soft-hard 500), the road's half width and the outer lanes' cars (half + 0.9 m)
+in a footprint 12 a sample, unmeasured 3, other surface 6, offset 0.1 / m, step 0.3, the ends held where they are joined
+(junction nodes never move), 50 m blend; the offsets smoothed by the widest running mean (30 m twice, 15 m twice, 5 m)
+that keeps the line and its lanes as clear as a 2 m one; new PIs only on the stretch (simplify 0.3 m, radius clamped
+6 m .. the type's), the road's own PIs outside it kept; kept only if the re-fit has fewer bad stations. (First cut:
+the whole road re-simplified with a 2 m mean: jagged lines, roadsim perKm 10.0 -> 13.7 on D6 Rue Francois Vervloet,
+a 3 m graze moved 5 m; now 9.8, and a graze under 4 m is left.) A continuation node (degree 2, one OSM way) standing in a footprint
+moves to the nearest clear spot first (F6). Snapped city-wide: 8 roads (F1 Vanderkindere 230 -> 15 half-metres in a
+house, H1 x 2, F4 Manoir 56 -> 0, F5 Rue du Repos, D6 Ancien Dieweg 70 -> 0, E6 Saint-Job 31 -> 0, C9 Rue de Linkebeek); the
+snapped lines lie within ~1-3 m of TODAY's OSM (Vanderkindere, Manoir: tools/audit/drive5Check.mjs info). Left alone:
+"measured" (half the bad stations on the measured carriageway: the house is the survey's, not the line's: J4 Cité, D6
+Rue du Coq, E3), "edge" (the stretch reaches the tile edge), "noCorridor" (B5, B7 Rue des Trois Rois: a junction node
+7 m off).
+
+**Why (ii) / (iii).** An OSM `tunnel=building_passage` is a way under a building the city draws whole (no passage
+model): the car drove into the facade. A dead-end alley whose bad stations are on the measured roadway with no
+corridor a car body fits is a lane between houses (Carré Cassimans). Both get meta.carOff ("passage" / "narrow"):
+carriageway.js / trafficGraph.js `notDriven` (no band, no traffic lane, no turn into it), driveCheck no centre line; a
+piece of the network only they joined (E3: the middle way 306358823) goes too ("island", the longest piece stays). The
+road itself stays drawn. trafmix / roads: no stranded car (rows below).
+
+**Census changes of its own.** Garden 10 -> 13: B6 Rue Professeur Hustin (-2060.1, 964.5, lane), D9 Rue de la
+Cueillette (-1031.7, 2002.6, centre), J4 Av. du Vert Chasseur (1603.1, -309.6, centre; its 1616.4, -314.8 place gone): the same garden pier and the
+same traffic as before, judged against the drawn road (the old polygon put them < 0.3 m in: "edge" info); F6 Rue
+Geleytsbeek (-473.9, 954.3): the moved node's turn now passes the private branch's gate pier instead of the house
+(source data: a private way with gate piers). The info counts fell (edge garden wall 263 -> 12, pillar 128 -> 36): the
+PI polygon's corners grazed the front gardens all over the city.
+
+**Checks.** Gate row `drive5` (tools/audit/drive5Check.mjs: roadArc in a PI corner and on a straight road, the full /
+driven band and nearest(), a stale line moved onto the measured roadway with its junctions kept, a line beside houses
+left, passage + island, narrow dead end vs through street, the continuation node, an avenue not moved, the wiring;
+driveCheck over F4 F1 E3 E6 C5 D5 E8 D9 J4 F6 <= 2 building places; `--self-test`: `--set drive5=false` finds 44).
+Row `drivecheck`: `--max 35`, `building=12`. Row `roads` (A/B `--drive5old`, new flag): slalomM 4497 -> 4470,
+wobbleM 2698 -> 2672, inBuildingPlaces 16 -> 11, offCarriagePlaces 162 -> 157, C 7 -> 6 / 138 -> 133 (ceilings
+lowered); bandOnPrivateM 550 -> 578 (ceiling raised with the A/B: the band holds the drawn arc as well as the polygon),
+gardenDroppedM 1918.6 -> 1958.4 (<= 1972). Row `roadsim` perKm 9.8 (<= 12). Row `streetlanes`: carriage 105 -> 101.5,
+kerb 369 -> 358, register rewritten (renamed lane ends, the passages' / Cassimans' building entries and 7 far-tile
+entries gone). Row `streetprops`: 4 baked plate posts (A5 / B6 / B7 / E10, unmeasured streets) inside the drawn
+band at a bend, registered as carriageway-estimated; the F2 Av. de Floreal sign 0.1 m (renamed). Row `trafmix`: 0
+stuck on 7 / 11 / 23 (a first cut met the known E4 priority-starved junction on seed 7: the draws, the E4 graph
+unchanged); the delivery-van count moves with the draws (220 / 188 / 181). A/B: `driveCheck.mjs --set drive5=false`,
+`DRIVE5_OLD=1` for the Road Checker loader (trafmix, streetprops, roadsim), `roads.mjs --drive5old`. WORKER BUNDLE
+REBUILT (tileData.js, corridorSnap.js, carriageway.js, trafficGraph.js).
+
+Browser turn (pending): drive F4 Av. du Manoir (-345, -395), F1 Rue Vanderkindere (-200, -1640), E6 Ch. de Saint-Job
+(-522, 930) with the collider view (G): road, traffic and centre line on the street; E3 Square Coghen (-778, -830) and F1
+Carré Cassimans (-478, -1555): no car turns into them, the passage / alley still drawn; `?drive5=old` A/B; city tour.
