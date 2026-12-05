@@ -15,6 +15,9 @@ export { cellSort } from "./cellSort.js";
 
 const qs = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 export const CELL_CULL = qs.get("cellcull") !== "old";
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) a pass's record list written by index and cut only when
+ *  it shrank (was cut to 0 and re-grown with push every pass: V8 frees the backing store at length 0) */
+export const P11 = qs.get("perf11") !== "old";
 const _frustum = new THREE.Frustum(), _m = new THREE.Matrix4(), _box = new THREE.Box3();
 /** the buildings' details: their sun shadow dithers out between these distances from the eye (facades.js) */
 export const DETAIL_SHADOW = [100, 140];
@@ -50,7 +53,8 @@ export function cellCull(mesh, { cell = 40, minTris = 2000, sunReach = Infinity 
   return true;
 }
 
-function apply(mesh, { I, rec, boxes, n }, sunReach) {
+/** (exported for the perf11 gate row: the culled mesh's hooks on a sorted result) */
+export function apply(mesh, { I, rec, boxes, n }, sunReach) {
   const g = mesh.geometry, cc = mesh.userData.cellCull;
   g.setIndex(new THREE.BufferAttribute(I, 1));
   // (indpool: the records are a slot of the page's one indirect buffer, freed with the geometry; ?indpool=old: own buffer)
@@ -71,16 +75,18 @@ function apply(mesh, { I, rec, boxes, n }, sunReach) {
     for (const c of culls) if (c.cam === camera) { e = c; break; }
     if (!e) { e = { cam: camera, frame: -1, list: [], tris: 0 }; culls.push(e); if (culls.length > 8) culls.shift(); }
     if (e.frame !== frame) {
-      e.frame = frame; e.list.length = 0;
+      e.frame = frame; if (!P11) e.list.length = 0;
       _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
-      let tris = 0;
+      let tris = 0, m = 0;
+      const list = e.list;
       const reach = camera === SUN_CAM && EYE && sunReach < Infinity ? sunReach : 0;
       for (let r = 0; r < n; r++) {
         const o = r * 6;
         _box.min.set(boxes[o], boxes[o + 1], boxes[o + 2]); _box.max.set(boxes[o + 3], boxes[o + 4], boxes[o + 5]);
         if (reach && _box.distanceToPoint(EYE.value) > reach) continue;      // (its shadow dithered out already)
-        if (_frustum.intersectsBox(_box)) { e.list.push((base + r) * 20); tris += rec[r * 5] / 3; }
+        if (_frustum.intersectsBox(_box)) { if (P11) list[m++] = (base + r) * 20; else list.push((base + r) * 20); tris += rec[r * 5] / 3; }
       }
+      if (P11 && list.length !== m) list.length = m;
       e.tris = tris;
     }
     geometry.indirectOffset = e.list;

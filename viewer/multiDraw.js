@@ -28,6 +28,23 @@ export const MULTI_DRAW_WANTED = qs.get("multidraw") !== "0";
  *  every column and its records, dropped every camera's cull cache (re-made by the next pass) and ran refresh() with a
  *  new array + closure: the parked fleet writes ~70 parts EVERY frame the camera moves (carFleet.js update). */
 export const MD_DIFF = qs.get("perf8") !== "old";
+/** (claude/perf10, rule pool-chunk-place; ?perf10=old = before) a STREAM POOL's write (MultiStreamPool.commit, the
+ *  merged kits' commit: they pass the gather's copy log) keeps every chunk whose instances are the same source runs as
+ *  a chunk of its last write AT ITS PLACE in the part's region (the indirect record points at it: firstInstance), and
+ *  only the new / changed chunks are copied and uploaded, into the free room round the kept ones (first fit; no room:
+ *  the part is laid out contiguously again, as before). The chunks, their order, boxes, groups and records' counts are
+ *  the old path's; each record draws the same instances in the same order, only firstInstance differs. Identity is
+ *  the copy log's (source, first, end) runs: no float compare. Before (perf8 writeDiff): the gather packs the band
+ *  contiguously, so one instance entering a cell near the start shifts every instance after it, and the one changed
+ *  span covered most of the trees' buffers at each refresh (every 3 m moved). */
+export const MD_PLACE = MD_DIFF && qs.get("perf10") !== "old";
+let _sid = 0;
+/** a stable small id per source object (the copy log's identity) */
+const sidOf = (s) => s.__sid || (s.__sid = ++_sid);
+let _pk = new Int32Array(64);                               // (writePlaced) the last write's chunks' first run (source id, first) or -1: matched
+let _ord = new Int32Array(256), _gap = new Int32Array(256), _ce = new Int32Array(256), _rng = new Int32Array(256);
+/** (MD_PLACE) written ranges closer than this (instances) go up as one update range (one writeBuffer per column) */
+export const RANGE_GAP = Number(qs.get("rangegap") ?? 256);
 const _rb = new Float64Array(6);
 let _chPrev = new Int32Array(64);
 /** a Uint32 view of a Float32Array, kept on the array (one per array, not per call) */
@@ -185,7 +202,8 @@ export class MultiDrawSet {
   }
   /** a part's instances: n, cols { name: Float32Array (>= n x width) }, box (Float64Array 6), runs: [end, box] per
    *  gathered cell in order (the chunks; none: one chunk) */
-  write(k, n, cols, box, runs = null) {
+  write(k, n, cols, box, runs = null, log = null) {
+    if (MD_PLACE && log) return this.writePlaced(k, n, cols, box, runs, log);
     if (MD_DIFF) return this.writeDiff(k, n, cols, box, runs);
     const P = this.parts[k];
     if (n > P.cap) this.grow(k, n);
@@ -224,6 +242,151 @@ export class MultiDrawSet {
     for (let i = 0; same && i < m0; i++) if (_chPrev[i] !== P.ch[i]) same = false;
     if (!same) this.records(k);
     else for (let i = 0; i < this.culls.length; i++) this.culls[i].frame = -1;   // (the chunk boxes moved: cull again)
+    if (this.batching) this.refreshDue = true; else this.refresh();
+  }
+  /** (MD_PLACE) a stream pool's write: log = the gather's copy log [source, first, end, slot] (slot: where the copy
+   *  starts in cols, ascending). The chunks are the old path's (chunk() on the same runs, same order, boxes, counts).
+   *  A chunk made of the same source runs as one of the last write keeps that one's place in the part's region: nothing
+   *  copied, nothing uploaded. The others (new or changed) go up TOGETHER, back to back in the smallest free gap that
+   *  holds them all (one update range per column); none: each in the first gap that holds it; still none: the region
+   *  doubles once while it is under 3 x the instances, and the part is laid out contiguously this time (the old layout,
+   *  uploaded as writeDiff does). The same for a grow or a log that does not cover a chunk exactly. The log's slots are
+   *  rewritten to where the instances are now (StreamPool.patch finds them there). P.ch holds each chunk's start in
+   *  the region, P.ext the end of the used room. */
+  writePlaced(k, n, cols, box, runs, log) {
+    const P = this.parts[k];
+    if (!n && !P.n) { P.box.set(box); return; }
+    let grew = false;
+    if (n > P.cap) { this.grow(k, n); grew = true; }
+    const nch0 = P.nch, m0 = nch0 * 2;
+    if (_chPrev.length < m0) _chPrev = new Int32Array(m0 * 2);
+    for (let i = 0; i < m0; i++) _chPrev[i] = P.ch[i];
+    P.n = n; P.box.set(box);
+    this.chunk(P, n, box, runs);                            // (P.ch: each chunk's start in cols, the gather order)
+    this.group(P);
+    const nc = P.nch, st = this.placeStats ||= { writes: 0, kept: 0, moved: 0, compact: 0, grows: 0, keptInst: 0, movedInst: 0 };
+    st.writes++;
+    // each chunk's runs in the log: [e0, e1) of the new run list ne (triples: source id, first, end); every chunk
+    // covered exactly by its runs, in order, and every run in a chunk
+    if (_ce.length < nc * 2 + 2) _ce = new Int32Array(nc * 4 + 4);
+    let ne = P.pe2, cover = true, q = 0, r = 0;
+    const L = log, nl = L.length;
+    if (!ne || ne.length < (nl / 4) * 3) ne = P.pe2 = new Int32Array(Math.max(64, (nl / 4) * 6));
+    for (let c = 0; c < nc && cover; c++) {
+      const g0 = P.ch[c * 2], g1 = g0 + P.ch[c * 2 + 1];
+      let at = g0;
+      _ce[c * 2] = r;
+      while (q < nl && L[q + 3] < g1) {
+        if (L[q + 3] !== at) { cover = false; break; }
+        const a = L[q + 1], b = L[q + 2];
+        ne[r * 3] = sidOf(L[q]); ne[r * 3 + 1] = a; ne[r * 3 + 2] = b; r++;
+        at += b - a; q += 4;
+      }
+      if (at !== g1) cover = false;
+      _ce[c * 2 + 1] = r;
+    }
+    if (q !== nl) cover = false;
+    // S[c]: the chunk's place in the region (kept: >= 0, moved: -2 - place, -1: none yet); S[nc + 2i], S[nc + 2i + 1]:
+    // the kept chunks' (start, count) by start
+    let placed = cover && !grew && nc > 0 && P.pnc > 0;
+    if (_ord.length < nc * 3 + 8) _ord = new Int32Array(nc * 6 + 16);
+    const S = _ord;
+    if (placed) {
+      const pc = P.pc, pe = P.pe;
+      if (_pk.length < P.pnc * 2) _pk = new Int32Array(P.pnc * 4);
+      for (let p = 0; p < P.pnc; p++) { const e0 = pc[p * 4 + 2]; _pk[p * 2] = pe[e0 * 3]; _pk[p * 2 + 1] = pe[e0 * 3 + 1]; }
+      let nk = 0, tot = 0;
+      for (let c = 0; c < nc; c++) {
+        S[c] = -1;
+        const e0 = _ce[c * 2], e1 = _ce[c * 2 + 1], cnt = P.ch[c * 2 + 1], s1 = ne[e0 * 3], a1 = ne[e0 * 3 + 1];
+        let p = 0;                                           // (the last write's chunk with the same first run: <= CHMAX, a scan)
+        while (p < P.pnc && (_pk[p * 2] !== s1 || _pk[p * 2 + 1] !== a1)) p++;
+        let same = p < P.pnc && pc[p * 4 + 1] === cnt && pc[p * 4 + 3] - pc[p * 4 + 2] === e1 - e0;
+        for (let i = 0, a = e0 * 3, b = same ? pc[p * 4 + 2] * 3 : 0, m = (e1 - e0) * 3; same && i < m; i++) if (ne[a + i] !== pe[b + i]) same = false;
+        if (!same) { tot += cnt; continue; }
+        _pk[p * 2] = -1;                                     // (a chunk of the last write is kept once)
+        const s0 = S[c] = pc[p * 4];
+        let i = nk++;                                        // (insertion into the sorted kept list)
+        while (i > 0 && S[nc + (i - 1) * 2] > s0) { S[nc + i * 2] = S[nc + (i - 1) * 2]; S[nc + i * 2 + 1] = S[nc + (i - 1) * 2 + 1]; i--; }
+        S[nc + i * 2] = s0; S[nc + i * 2 + 1] = cnt;
+      }
+      // the free room: the gaps between the kept chunks, up to the region's capacity
+      if (_gap.length < nk * 2 + 4) _gap = new Int32Array(nk * 4 + 8);
+      let ng = 0, cur = 0, best = -1;
+      for (let i = 0; i < nk; i++) {
+        const s0 = S[nc + i * 2];
+        if (s0 > cur) { _gap[ng * 2] = cur; _gap[ng * 2 + 1] = s0; ng++; }
+        cur = Math.max(cur, s0 + S[nc + i * 2 + 1]);
+      }
+      if (P.cap > cur) { _gap[ng * 2] = cur; _gap[ng * 2 + 1] = P.cap; ng++; }
+      // the new / changed chunks: back to back in the smallest gap that holds them all, else each first fit
+      for (let g = 0; g < ng; g++) { const len = _gap[g * 2 + 1] - _gap[g * 2]; if (len >= tot && (best < 0 || len < _gap[best * 2 + 1] - _gap[best * 2])) best = g; }
+      for (let c = 0; c < nc; c++) {
+        if (S[c] !== -1) continue;
+        const cnt = P.ch[c * 2 + 1];
+        let g = best;
+        if (g < 0) { g = 0; while (g < ng && _gap[g * 2 + 1] - _gap[g * 2] < cnt) g++; }
+        if (g === ng) { placed = false; break; }
+        S[c] = -2 - _gap[g * 2];
+        _gap[g * 2] += cnt;
+      }
+      // no room (the free space cut up round the kept chunks): the region doubles once while it is under 3 x the
+      // instances (one re-lay of the set, then room to place in); contiguous this time
+      if (!placed && P.cap < 3 * n) { this.grow(k, P.cap + 1); grew = true; st.grows++; }
+    }
+    let ext = 0;
+    if (placed) {
+      // copy the moved chunks; one update range per column over each stretch of them (RANGE_GAP: stretches closer
+      // than that are one range, the kept instances between uploaded again: the CPU copy is the GPU's everywhere)
+      const A = this.attrs;
+      let nr = 0;
+      if (_rng.length < nc * 2) _rng = new Int32Array(nc * 4);
+      for (let c = 0; c < nc; c++) {
+        const cnt = P.ch[c * 2 + 1], g0 = P.ch[c * 2];
+        if (S[c] >= 0) { st.kept++; st.keptInst += cnt; ext = Math.max(ext, S[c] + cnt); continue; }
+        const s = -2 - S[c];
+        st.moved++; st.movedInst += cnt; ext = Math.max(ext, s + cnt);
+        for (let t = 0; t < A.length; t++) {
+          const w = A[t][1], D = this.buf[A[t][0]].array, C = cols[A[t][0]], d0 = (P.off + s) * w, s0 = g0 * w, len = cnt * w;
+          if (len <= 96) for (let i = 0; i < len; i++) D[d0 + i] = C[s0 + i];
+          else D.set(C.subarray(s0, s0 + len), d0);
+        }
+        let i = nr++;                                        // (insertion by start)
+        while (i > 0 && _rng[(i - 1) * 2] > s) { _rng[i * 2] = _rng[(i - 1) * 2]; _rng[i * 2 + 1] = _rng[(i - 1) * 2 + 1]; i--; }
+        _rng[i * 2] = s; _rng[i * 2 + 1] = s + cnt;
+      }
+      for (let i = 0; i < nr;) {
+        const r0 = _rng[i * 2];
+        let r1 = _rng[i * 2 + 1];
+        for (i++; i < nr && _rng[i * 2] - r1 <= RANGE_GAP; i++) r1 = Math.max(r1, _rng[i * 2 + 1]);
+        for (let t = 0; t < A.length; t++) { const w = A[t][1], a = this.buf[A[t][0]]; a.addUpdateRange((P.off + r0) * w, (r1 - r0) * w); a.needsUpdate = true; this.upBytes = (this.upBytes || 0) + (r1 - r0) * w * 4; }
+      }
+      // the log's slots := where the instances are now; P.ch := the chunks' places
+      for (let c = 0, qq = 0; c < nc; c++) {
+        const g0 = P.ch[c * 2], s = S[c] >= 0 ? S[c] : -2 - S[c];
+        for (let e = _ce[c * 2]; e < _ce[c * 2 + 1]; e++, qq += 4) L[qq + 3] = s + (L[qq + 3] - g0);
+        P.ch[c * 2] = s;
+      }
+    } else {
+      // the contiguous layout (the old one): only the changed span goes up
+      st.compact++;
+      ext = n;
+      if (n) for (let t = 0; t < this.attrs.length; t++) {
+        const name = this.attrs[t][0], w = this.attrs[t][1], a = this.buf[name], col = cols[name];
+        copyDiff(u32(a.array), P.off * w, u32(col), n * w);
+        if (_span[0] >= 0) { a.addUpdateRange(P.off * w + _span[0], _span[1] - _span[0]); a.needsUpdate = true; this.upBytes = (this.upBytes || 0) + (_span[1] - _span[0]) * 4; }
+      }
+    }
+    P.ext = ext;
+    // this write's chunks (place, count, runs) for the next one (none when the log did not cover them)
+    if (!P.pc || P.pc.length < this.chMax * 4) P.pc = new Int32Array(this.chMax * 4);
+    P.pnc = cover ? nc : 0;
+    for (let c = 0; c < P.pnc; c++) { P.pc[c * 4] = P.ch[c * 2]; P.pc[c * 4 + 1] = P.ch[c * 2 + 1]; P.pc[c * 4 + 2] = _ce[c * 2]; P.pc[c * 4 + 3] = _ce[c * 2 + 1]; }
+    P.pe2 = P.pe; P.pe = ne;
+    let same = !grew && P.nch === nch0;
+    for (let i = 0; same && i < m0; i++) if (_chPrev[i] !== P.ch[i]) same = false;
+    if (!same) this.records(k);
+    else for (let i = 0; i < this.culls.length; i++) this.culls[i].frame = -1;
     if (this.batching) this.refreshDue = true; else this.refresh();
   }
   /** (MD_DIFF) writes between begin() and end() refresh the set once, at end() */
@@ -383,7 +546,8 @@ export class MultiDrawSet {
   }
   /** a part outgrew its region: every region re-laid (x2 for the one that grew), the buffers re-made (uploaded whole) */
   grow(k, n) {
-    const olds = this.parts.map((p) => ({ off: p.off, n: p.n }));
+    // (MD_PLACE: a stream pool's part holds its chunks anywhere in [0, ext) of its region: all of that is re-laid)
+    const olds = this.parts.map((p) => ({ off: p.off, n: MD_PLACE ? Math.max(p.n, p.ext || 0) : p.n }));
     this.parts[k].cap = Math.max(Math.ceil(n * 1.25), this.parts[k].cap * 2);
     this.layout();
     const relay = (src, dst) => { for (const [name, w] of this.attrs) this.parts.forEach((p, j) => { if (olds[j].n) dst[name].array.set(src[name].subarray(olds[j].off * w, (olds[j].off + olds[j].n) * w), p.off * w); }); };
@@ -454,7 +618,7 @@ export class MultiStreamPool extends StreamPool {
   commit(c) {
     this.at.copy(c); this.commitT = performance.now();
     if (MD_DIFF) for (const m of this.meshes) m.set.begin();
-    for (const m of this.meshes) { m.mesh.count = m.n; m.mesh.visible = m.n > 0; m.set.write(m.part, m.n, m.back, m.box, m.runs); }
+    for (const m of this.meshes) { m.mesh.count = m.n; m.mesh.visible = m.n > 0; m.set.write(m.part, m.n, m.back, m.box, m.runs, m.logB); }
     if (MD_DIFF) for (const m of this.meshes) m.set.end();
   }
 }
@@ -517,7 +681,7 @@ function patchPool(p) {
   p.commit = function (c) {
     // the merged entries into their sets; the others as StreamPool.commit does (on a view of this pool with only them)
     const rest = this.meshes.filter((m) => !m.merged);
-    for (const m of this.meshes) if (m.merged) { m.mesh.count = m.n; m.mesh.visible = m.n > 0; m.set.write(m.part, m.n, m.back, m.box, m.runs); }
+    for (const m of this.meshes) if (m.merged) { m.mesh.count = m.n; m.mesh.visible = m.n > 0; m.set.write(m.part, m.n, m.back, m.box, m.runs, m.logB); }
     if (rest.length) { const all = this.meshes; this.meshes = rest; try { commitOne.call(this, c); } finally { this.meshes = all; } }
     else { this.at.copy(c); this.commitT = performance.now(); }
   };

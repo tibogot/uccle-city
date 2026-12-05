@@ -22,6 +22,9 @@ import { INST_MOTION, setMotionDelta, uInstMotion } from "./upscale.js";
 /** per-object base of the mesh's rows in its InstancePrev buffer (-1: not registered = no motion) */
 const uBase = uniform(-1, "int").onObjectUpdate(({ object }) => object.userData.ipBase ?? -1);
 const rotY = (v, c, s) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) put() without the two small arrays a moving instance a
+ *  frame (rotY's argument and result): the same arithmetic inline, the same floats */
+export const P11 = !/[?&]perf11=old(&|$)/.test(globalThis.location?.search || "");
 
 export const instMotionStats = { bytes: 0, frames: 0, sets: [] };
 
@@ -108,8 +111,13 @@ export class InstancePrev {
       let dy = Pv[k4 + 3] - C[k4 + 3];
       if (dy > Math.PI) dy -= 2 * Math.PI; else if (dy < -Math.PI) dy += 2 * Math.PI;
       // c = (t_prev - O) - rotY(t_cur - O, dyaw)
-      const r = rotY([C[k4] - O[0], C[k4 + 1] - O[1], C[k4 + 2] - O[2]], Math.cos(dy), Math.sin(dy));
-      A[o] = Pv[k4] - O[0] - r[0]; A[o + 1] = Pv[k4 + 1] - O[1] - r[1]; A[o + 2] = Pv[k4 + 2] - O[2] - r[2]; A[o + 3] = dy;
+      if (P11) {
+        const c = Math.cos(dy), s = Math.sin(dy), v0 = C[k4] - O[0], v1 = C[k4 + 1] - O[1], v2 = C[k4 + 2] - O[2];
+        A[o] = Pv[k4] - O[0] - (v0 * c + v2 * s); A[o + 1] = Pv[k4 + 1] - O[1] - v1; A[o + 2] = Pv[k4 + 2] - O[2] - (-v0 * s + v2 * c); A[o + 3] = dy;
+      } else {
+        const r = rotY([C[k4] - O[0], C[k4 + 1] - O[1], C[k4 + 2] - O[2]], Math.cos(dy), Math.sin(dy));
+        A[o] = Pv[k4] - O[0] - r[0]; A[o + 1] = Pv[k4 + 1] - O[1] - r[1]; A[o + 2] = Pv[k4 + 2] - O[2] - r[2]; A[o + 3] = dy;
+      }
     }
     const u = mesh.userData;
     if (u.ipF !== this.frame) { u.ipF = this.frame; u.ipHi = n; this.touched.push(mesh); }
