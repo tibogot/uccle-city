@@ -132,7 +132,7 @@ const t0 = Date.now();
 const W = new TrafficWorld();
 const parked = [], tileB = [], tileG = [], kept = [], graphs = new Map();
 for (const T of TILES) {
-  const { roads, feats, bounds, rd, roofs } = loadTile(T);
+  const { roads, feats, bounds, rd, roofs } = loadTile(T, process.env.DRIVE4_OLD ? { build: { drive4: false } } : {});   // (DRIVE4_OLD=1: ?drive4=old, claude/drive4 A/B)
   tileB.push([T, bounds]);
   const wp = widthParking(roads, feats, bounds, streetFit(rd.surfaceData));
   const g = tileTrafficGraph(rd.net, roads, feats, bounds, rd.surfaceData.grid, { parked: wp.sites, roofs, entry: process.env.LANES_OLD ? { streetLanes: false } : {} });
