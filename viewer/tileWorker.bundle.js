@@ -3707,7 +3707,7 @@ var MeshoptSimplifier = (function() {
     }
     return result;
   }
-  function simplify4(fun, indices, index_count, vertex_positions, vertex_count, vertex_positions_stride, target_index_count, target_error, options) {
+  function simplify5(fun, indices, index_count, vertex_positions, vertex_count, vertex_positions_stride, target_index_count, target_error, options) {
     var sbrk = instance.exports.sbrk;
     var te = sbrk(4);
     var ti = sbrk(index_count * 4);
@@ -3927,7 +3927,7 @@ var MeshoptSimplifier = (function() {
         options |= simplifyOptions[flags[i]];
       }
       var indices32 = indices.BYTES_PER_ELEMENT == 4 ? indices : new Uint32Array(indices);
-      var result = simplify4(
+      var result = simplify5(
         instance.exports.meshopt_simplify,
         indices32,
         indices.length,
@@ -5716,21 +5716,21 @@ function sampleAlignment(al, s0, s1, o = {}) {
   const maxAngle = o.maxAngle ?? 0.035;
   s0 = clamp(s0, 0, al.length);
   s1 = clamp(s1, s0, al.length);
-  const stations2 = [s0];
+  const stations3 = [s0];
   for (const seg of al.segments) {
     const a = Math.max(s0, seg.s0), b = Math.min(s1, seg.s0 + seg.len);
     if (b <= a) continue;
     const kmax = Math.max(Math.abs(seg.k0), Math.abs(seg.k1));
     const step = kmax > 1e-9 ? Math.min(maxStep, maxAngle / kmax) : maxStep;
     const cnt = Math.max(1, Math.ceil((b - a) / step));
-    for (let i = 1; i <= cnt; i++) stations2.push(a + (b - a) * i / cnt);
+    for (let i = 1; i <= cnt; i++) stations3.push(a + (b - a) * i / cnt);
   }
   if (o.breaks) {
-    for (const b of o.breaks) if (b > s0 && b < s1) stations2.push(b);
+    for (const b of o.breaks) if (b > s0 && b < s1) stations3.push(b);
   }
-  stations2.sort((p, q) => p - q);
+  stations3.sort((p, q) => p - q);
   const S3 = [];
-  for (const v of stations2) if (!S3.length || v - S3[S3.length - 1] > 1e-4) S3.push(v);
+  for (const v of stations3) if (!S3.length || v - S3[S3.length - 1] > 1e-4) S3.push(v);
   if (S3.length === 1) S3.push(Math.min(al.length, s0 + 1e-3));
   const N2 = S3.length;
   const out = { s: new Float64Array(N2), x: new Float64Array(N2), z: new Float64Array(N2), th: new Float64Array(N2), k: new Float64Array(N2) };
@@ -9171,11 +9171,11 @@ function asphaltRows(rr, extra) {
   const S3 = rr.smp, N2 = S3.s.length;
   const rows = [];
   const fromSample = (i) => ({ s: S3.s[i], x: S3.x[i], z: S3.z[i], th: S3.th[i], k: S3.k[i], lay: rr.lays[i] });
-  const stations2 = [...new Set(extra.filter((s) => s > S3.s[0] + 0.05 && s < S3.s[N2 - 1] - 0.05))].sort((a, b) => a - b);
+  const stations3 = [...new Set(extra.filter((s) => s > S3.s[0] + 0.05 && s < S3.s[N2 - 1] - 0.05))].sort((a, b) => a - b);
   let e = 0;
   for (let i = 0; i < N2; i++) {
-    while (e < stations2.length && stations2[e] < S3.s[i] - 0.05) {
-      const st = stations2[e++];
+    while (e < stations3.length && stations3[e] < S3.s[i] - 0.05) {
+      const st = stations3[e++];
       if (i === 0) continue;
       const f = (st - S3.s[i - 1]) / (S3.s[i] - S3.s[i - 1]);
       const a = rr.lays[i - 1], b = rr.lays[i];
@@ -9194,7 +9194,7 @@ function asphaltRows(rr, extra) {
         lay: { cw: a.cw + (b.cw - a.cw) * f, left: lerpSide("left"), right: lerpSide("right") }
       });
     }
-    while (e < stations2.length && Math.abs(stations2[e] - S3.s[i]) <= 0.05) e++;
+    while (e < stations3.length && Math.abs(stations3[e] - S3.s[i]) <= 0.05) e++;
     rows.push(fromSample(i));
   }
   for (const r of rows) {
@@ -14945,8 +14945,8 @@ function at(d, s) {
 }
 var BURIED = 0.15;
 var CONT = { near: 1, far: 2, tolNear: 0.5, tolFar: 0.8, tram: 1.5, lane: 1.6, laneTol: 0.6 };
-function deckContinuation({ hm, raster, decks, lines = [], paths = [] }) {
-  const H = hm.h, Y = hm.y, D = raster.delta;
+function deckContinuation({ hm, raster: raster2, decks, lines = [], paths = [] }) {
+  const H = hm.h, Y = hm.y, D = raster2.delta;
   const tops = decks.map((d) => deckHeight(d, () => -Infinity, { drawn: true }));
   const trams = lines.filter((l) => l.kind === "tram" && l.line?.length >= 2).map((l) => l.line);
   const nearTram = (x, z) => trams.some((L2) => {
@@ -19724,9 +19724,430 @@ function signalPhases(roads) {
   return T3;
 }
 
+// viewer/streets/corridorSnap.js
+var SNAP_HIGHWAYS = /* @__PURE__ */ new Set(["residential", "living_street", "unclassified"]);
+var CAR_HALF = 1.1;
+var MAX_OFF = 25;
+var OFF_STEP = 0.25;
+var SLOPE2 = 0.5;
+var STATION = OFF_STEP / SLOPE2;
+var BLEND = 50;
+var MASK = 0.5;
+var EDGE2 = 4;
+var COST_UNMEASURED = 3;
+var COST_OTHER = 6;
+var COST_OFF = 0.1;
+var COST_STEP = 0.3;
+var CARRIAGE5 = /* @__PURE__ */ new Set([0, 1, 3]);
+function roadArc(r, N2, step = 2) {
+  const P = [N2.get(r.a), ...r.pts || [], N2.get(r.b)].filter(Boolean);
+  if (P.length < 2) return [];
+  const dense = () => {
+    const out = [[P[0].x, P[0].z]];
+    for (let k = 1; k < P.length; k++) {
+      const a = P[k - 1], b = P[k], m = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+      for (let t = 1; t <= m; t++) out.push([a.x + (b.x - a.x) * t / m, a.z + (b.z - a.z) * t / m]);
+    }
+    return out;
+  };
+  if (P.length === 2) return dense();
+  try {
+    const al = fitAlignment(P.map((p) => ({ x: p.x, z: p.z, r: p.r })), { defaultRadius: ROAD_TYPES[r.type]?.radius ?? 25 });
+    if (!(al.length > 0)) throw new Error("empty");
+    const s = sampleAlignment(al, 0, al.length, { maxStep: step });
+    const out = Array.from(s.x, (x, i) => [x, s.z[i]]);
+    return out.length >= 2 ? out : P.map((p) => [p.x, p.z]);
+  } catch {
+    return P.map((p) => [p.x, p.z]);
+  }
+}
+function raster(bounds, pad) {
+  const x0 = bounds.x0 - pad, z0 = bounds.z0 - pad, nx = Math.ceil((bounds.x1 - bounds.x0 + 2 * pad) / MASK), nz = Math.ceil((bounds.z1 - bounds.z0 + 2 * pad) / MASK);
+  const g = new Uint8Array(nx * nz).fill(255);
+  const fill2 = (rings, v) => {
+    let zMin = Infinity, zMax = -Infinity;
+    for (const ring2 of rings) for (const p of ring2) {
+      if (p[1] < zMin) zMin = p[1];
+      if (p[1] > zMax) zMax = p[1];
+    }
+    const j0 = Math.max(0, Math.floor((zMin - z0) / MASK)), j1 = Math.min(nz - 1, Math.floor((zMax - z0) / MASK));
+    for (let j = j0; j <= j1; j++) {
+      const zc = z0 + (j + 0.5) * MASK, xs = [];
+      for (const ring2 of rings) for (let k = 0, m = ring2.length - 1; k < ring2.length; m = k++) {
+        const [ax, az] = ring2[m], [bx, bz] = ring2[k];
+        if (az > zc !== bz > zc) xs.push(ax + (zc - az) * (bx - ax) / (bz - az));
+      }
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[q] - x0) / MASK - 0.5)), i1 = Math.min(nx - 1, Math.floor((xs[q + 1] - x0) / MASK - 0.5));
+        for (let i = i0; i <= i1; i++) g[j * nx + i] = v;
+      }
+    }
+  };
+  const at2 = (x, z) => {
+    const i = Math.floor((x - x0) / MASK), j = Math.floor((z - z0) / MASK);
+    return i >= 0 && j >= 0 && i < nx && j < nz ? g[j * nx + i] : 254;
+  };
+  return { fill: fill2, at: at2 };
+}
+function corridorTests({ bDoc, surf, bounds }) {
+  const B = raster(bounds, 0);
+  for (const b of bDoc?.buildings || []) if (b.footprint?.length && b.footprint[0]?.length >= 3) B.fill(b.footprint, 1);
+  const S3 = surf?.surfaces?.length ? raster(bounds, 0) : null;
+  if (S3) {
+    for (const pass of [false, true]) for (const s of surf.surfaces) if (CARRIAGE5.has(s.c) === pass && s.rings?.length) S3.fill(s.rings, s.c);
+  }
+  const inside3 = (x, z) => x >= bounds.x0 + EDGE2 && x < bounds.x1 - EDGE2 && z >= bounds.z0 + EDGE2 && z < bounds.z1 - EDGE2;
+  return {
+    inBuilding: (x, z) => B.at(x, z) === 1,
+    cls: (x, z) => {
+      if (!S3) return -1;
+      const v = S3.at(x, z);
+      return v >= 200 ? -1 : v;
+    },
+    inside: inside3
+  };
+}
+function stations2(arc) {
+  const out = [];
+  for (let k = 1; k < arc.length; k++) {
+    const [ax, az] = arc[k - 1], [bx, bz] = arc[k], L2 = Math.hypot(bx - ax, bz - az);
+    if (L2 < 1e-6) continue;
+    const ux = (bx - ax) / L2, uz = (bz - az) / L2, n = Math.max(1, Math.round(L2 / STATION));
+    for (let j = 0; j < n; j++) out.push({ x: ax + (bx - ax) * j / n, z: az + (bz - az) * j / n, nx: uz, nz: -ux });
+  }
+  const [lx, lz] = arc[arc.length - 1], q = out[out.length - 1];
+  if (q) out.push({ x: lx, z: lz, nx: q.nx, nz: q.nz });
+  return out;
+}
+var circumradius = (a, b, c) => {
+  const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+  const cross3 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return cross3 < 1e-9 ? Infinity : ab * bc * ca / (2 * cross3);
+};
+function simplify3(P, tol) {
+  if (P.length <= 2) return P.slice();
+  const keep = new Uint8Array(P.length);
+  keep[0] = keep[P.length - 1] = 1;
+  const st = [[0, P.length - 1]];
+  while (st.length) {
+    const [i, j] = st.pop(), [ax, az] = P[i], [bx, bz] = P[j], L2 = Math.hypot(bx - ax, bz - az) || 1e-9;
+    let best = -1, bd = tol;
+    for (let k = i + 1; k < j; k++) {
+      const d = Math.abs((bx - ax) * (az - P[k][1]) - (ax - P[k][0]) * (bz - az)) / L2;
+      if (d > bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    if (best >= 0) {
+      keep[best] = 1;
+      st.push([i, best], [best, j]);
+    }
+  }
+  return P.filter((_, k) => keep[k]);
+}
+function clearHalf(r) {
+  const sum = (a) => (a || []).filter((l) => l.type === "driving" || l.type === "bike" || l.type === "bus").reduce((s, l) => s + (+l.width || 0), 0);
+  const t = r.lanes?.left || r.lanes?.right ? r.lanes : ROAD_TYPES[r.type] || ROAD_TYPES.local;
+  const h = Math.max(sum(t.left), sum(t.right), (+t.center?.width || 0) / 2 + Math.max(sum(t.left), sum(t.right)) / 2);
+  return Math.min(3, Math.max(1.2, h || 1.5));
+}
+var bodyIn = (T3, s, o, half2 = CAR_HALF) => [0, half2, -half2].some((w) => T3.inBuilding(s.x + s.nx * (o + w), s.z + s.nz * (o + w)));
+function fixCentreLines(roads, T3, { notDriven: notDriven2 = null } = {}) {
+  const N2 = new Map((roads?.nodes || []).map((n) => [n.id, n]));
+  const report = { snapped: [], off: [], left: [], stats: { roads: 0, bad: 0, snapped: 0, passages: 0, narrow: 0, islands: 0 } };
+  roads.centreArcs = true;
+  const deg = /* @__PURE__ */ new Map();
+  for (const r of roads.roads || []) for (const id of [r.a, r.b]) deg.set(id, (deg.get(id) || 0) + 1);
+  const driven = (r) => !(notDriven2 ? notDriven2(r.meta) : false);
+  const before = components(roads.roads.filter(driven));
+  const byNode = /* @__PURE__ */ new Map();
+  for (const r of roads.roads || []) for (const id of [r.a, r.b]) {
+    if (!byNode.has(id)) byNode.set(id, []);
+    byNode.get(id).push(r);
+  }
+  for (const [id, rs] of byNode) {
+    const n = N2.get(id);
+    if (rs.length !== 2 || !n || !T3.inside(n.x, n.z) || rs.some((r) => !driven(r) || !SNAP_HIGHWAYS.has(r.meta?.highway) || r.meta?.bridge || r.meta?.tunnel) || rs[0].meta?.osm !== rs[1].meta?.osm) continue;
+    const clear = (x, z) => T3.inside(x, z) && [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dz]) => !T3.inBuilding(x + dx, z + dz));
+    if (clear(n.x, n.z)) continue;
+    let best = null;
+    for (let rr = 0.5; rr <= MAX_OFF / 2 && !best; rr += 0.5) for (let a = 0; a < 32; a++) {
+      const x = n.x + Math.cos(a * Math.PI / 16) * rr, z = n.z + Math.sin(a * Math.PI / 16) * rr;
+      if (clear(x, z) && (!best || CARRIAGE5.has(T3.cls(x, z)) && !CARRIAGE5.has(T3.cls(best[0], best[1])))) best = [x, z];
+    }
+    if (!best) continue;
+    report.nodes = (report.nodes || []).concat({ id, from: [n.x, n.z], to: [+best[0].toFixed(2), +best[1].toFixed(2)] });
+    n.x = +best[0].toFixed(2);
+    n.z = +best[1].toFixed(2);
+    report.stats.nodes = (report.stats.nodes || 0) + 1;
+  }
+  for (const r of roads.roads || []) {
+    const hw = r.meta?.highway;
+    if (!driven(r)) continue;
+    if (r.meta?.tunnel === "building_passage") {
+      r.meta.carOff = "passage";
+      report.off.push({ id: r.id, why: "passage" });
+      report.stats.passages++;
+      continue;
+    }
+    if (!SNAP_HIGHWAYS.has(hw) || r.meta?.bridge || r.meta?.tunnel) continue;
+    report.stats.roads++;
+    const arc = roadArc(r, N2, 1), S3 = stations2(arc);
+    if (S3.length < 3) continue;
+    const bad = S3.map((s) => T3.inside(s.x, s.z) && bodyIn(T3, s, 0));
+    const nBad = bad.reduce((a, b) => a + b, 0);
+    if (nBad < 8) continue;
+    report.stats.bad++;
+    const b0 = bad.indexOf(true), b1 = bad.lastIndexOf(true);
+    const bl = Math.round(BLEND / STATION), w0 = Math.max(0, b0 - bl), w1 = Math.min(S3.length - 1, b1 + bl);
+    const skip = (why) => {
+      report.stats[why] = (report.stats[why] || 0) + 1;
+      report.left.push({ id: r.id, why, bad: nBad, x: +S3[b0 + b1 >> 1].x.toFixed(1), z: +S3[b0 + b1 >> 1].z.toFixed(1) });
+    };
+    if (!S3.slice(b0, b1 + 1).every((s) => T3.inside(s.x, s.z))) {
+      skip("edge");
+      continue;
+    }
+    let onCarr = 0;
+    for (let i = b0; i <= b1; i++) if (bad[i] && CARRIAGE5.has(T3.cls(S3[i].x, S3[i].z))) onCarr++;
+    const deadEnd2 = deg.get(r.a) === 1 || deg.get(r.b) === 1;
+    if (onCarr >= 0.5 * nBad) {
+      if (deadEnd2 && nBad >= 4) {
+        r.meta.carOff = "narrow";
+        report.off.push({ id: r.id, why: "narrow", m: nBad });
+        report.stats.narrow++;
+      } else skip("measured");
+      continue;
+    }
+    const half2 = clearHalf(r);
+    const freeA = w0 === 0 && deg.get(r.a) === 1, freeB = w1 === S3.length - 1 && deg.get(r.b) === 1;
+    const sol = corridorDP(S3.slice(w0, w1 + 1), T3, half2, freeA, freeB);
+    if (!sol) continue;
+    if (sol.blocked >= 4 && deadEnd2) {
+      r.meta.carOff = "narrow";
+      report.off.push({ id: r.id, why: "narrow", m: sol.blocked });
+      report.stats.narrow++;
+      continue;
+    }
+    if (!sol.off) {
+      skip("noCorridor");
+      continue;
+    }
+    const maxShift = Math.max(...sol.off.map(Math.abs));
+    if (maxShift < 0.25) {
+      skip("noShift");
+      continue;
+    }
+    const A = N2.get(r.a), B = N2.get(r.b), rmax = ROAD_TYPES[r.type]?.radius ?? 25;
+    const near = (p) => {
+      let b = Infinity, bi = 0;
+      for (let i = 0; i < S3.length; i++) {
+        const q = (S3[i].x - p.x) ** 2 + (S3[i].z - p.z) ** 2;
+        if (q < b) {
+          b = q;
+          bi = i;
+        }
+      }
+      return bi;
+    };
+    const own = (r.pts || []).map((p) => ({ p, i: near(p) }));
+    const build = (off) => {
+      const W2 = [];
+      for (let i = w0; i <= w1; i++) W2.push([S3[i].x + S3[i].nx * off[i - w0], S3[i].z + S3[i].nz * off[i - w0]]);
+      if (w1 === S3.length - 1 && !freeB) W2.push([B.x, B.z]);
+      const V2 = simplify3(W2, 0.3);
+      const nA2 = freeA ? { ...A, x: +V2[0][0].toFixed(2), z: +V2[0][1].toFixed(2) } : A, nB2 = freeB && w1 === S3.length - 1 ? { ...B, x: +V2[V2.length - 1][0].toFixed(2), z: +V2[V2.length - 1][1].toFixed(2) } : B;
+      const mid = V2.slice(w0 === 0 ? 1 : 0, w1 === S3.length - 1 ? -1 : V2.length).map(([x, z]) => ({ x, z, r: null }));
+      const L2 = [nA2, ...own.filter((o) => o.i < w0).map((o) => o.p), ...mid, ...own.filter((o) => o.i > w1).map((o) => o.p), nB2];
+      const pts2 = [];
+      for (let k = 1; k + 1 < L2.length; k++) {
+        const q = L2[k];
+        pts2.push(q.r != null ? q : { x: +q.x.toFixed(2), z: +q.z.toFixed(2), r: +Math.max(6, Math.min(rmax, circumradius([L2[k - 1].x, L2[k - 1].z], [q.x, q.z], [L2[k + 1].x, L2[k + 1].z]))).toFixed(2) });
+      }
+      const NN = /* @__PURE__ */ new Map([[r.a, nA2], [r.b, nB2]]);
+      const S22 = stations2(roadArc({ ...r, pts: pts2 }, NN, 1));
+      const wide = S22.reduce((a, s) => a + (T3.inside(s.x, s.z) && [half2, -half2, half2 + 0.9, -half2 - 0.9].some((w) => T3.inBuilding(s.x + s.nx * w, s.z + s.nz * w)) ? 1 : 0), 0);
+      return { pts: pts2, nA: nA2, nB: nB2, after: S22.reduce((a, s) => a + (T3.inside(s.x, s.z) && bodyIn(T3, s, 0) ? 1 : 0), 0), wide };
+    };
+    const smooth4 = (off, w, passes) => {
+      let o = off;
+      for (let p = 0; p < passes; p++) {
+        const h = w >> 1, n = o.length, q = o.slice();
+        for (let i = 0; i < n; i++) {
+          const hh = Math.min(h, i, n - 1 - i);
+          let t = 0;
+          for (let j = i - hh; j <= i + hh; j++) t += o[j];
+          q[i] = t / (2 * hh + 1);
+        }
+        o = q;
+      }
+      return o;
+    };
+    const base = build(smooth4(sol.off, 5, 1));
+    let pick2 = base;
+    for (const [w, passes] of [[61, 2], [31, 2], [11, 1]]) {
+      const c = build(smooth4(sol.off, w, passes));
+      if (c.after <= base.after && c.wide <= base.wide) {
+        pick2 = c;
+        break;
+      }
+    }
+    const { pts, nA, nB, after: after2 } = pick2;
+    if (after2 >= nBad) {
+      skip("noGain");
+      continue;
+    }
+    report.snapped.push({ id: r.id, osm: r.meta?.osm, name: (r.meta?.name || "").split(" - ")[0], bad: nBad, after: after2, maxShift: +maxShift.toFixed(1), x: +S3[b0 + b1 >> 1].x.toFixed(1), z: +S3[b0 + b1 >> 1].z.toFixed(1) });
+    report.stats.snapped++;
+    r.pts = pts;
+    (r.meta ??= {}).corridor = { shift: +maxShift.toFixed(1), bad: nBad, after: after2 };
+    if (freeA) {
+      A.x = nA.x;
+      A.z = nA.z;
+    }
+    if (freeB) {
+      B.x = nB.x;
+      B.z = nB.z;
+    }
+  }
+  const left = roads.roads.filter(driven).filter((r) => !r.meta?.carOff), after = components(left);
+  const len = new Map(left.map((r) => {
+    const P = [N2.get(r.a), ...r.pts || [], N2.get(r.b)].filter(Boolean);
+    let L2 = 0;
+    for (let k = 1; k < P.length; k++) L2 += Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z);
+    return [r.id, L2];
+  }));
+  for (const comp of before.list) {
+    const parts = /* @__PURE__ */ new Map();
+    for (const id of comp) {
+      const c = after.of.get(id);
+      if (c != null) parts.set(c, (parts.get(c) || 0) + len.get(id));
+    }
+    if (parts.size < 2) continue;
+    const keep = [...parts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    for (const r of left) if (comp.has(r.id) && after.of.get(r.id) !== keep) {
+      r.meta.carOff = "island";
+      report.off.push({ id: r.id, why: "island" });
+      report.stats.islands++;
+    }
+  }
+  return report;
+}
+function components(list) {
+  const byNode = /* @__PURE__ */ new Map();
+  for (const r of list) for (const n of [r.a, r.b]) {
+    if (!byNode.has(n)) byNode.set(n, []);
+    byNode.get(n).push(r);
+  }
+  const of = /* @__PURE__ */ new Map(), sets = [];
+  for (const r of list) {
+    if (of.has(r.id)) continue;
+    const c = sets.length, set = /* @__PURE__ */ new Set(), st = [r];
+    of.set(r.id, c);
+    while (st.length) {
+      const q = st.pop();
+      set.add(q.id);
+      for (const n of [q.a, q.b]) for (const o of byNode.get(n) || []) if (!of.has(o.id)) {
+        of.set(o.id, c);
+        st.push(o);
+      }
+    }
+    sets.push(set);
+  }
+  return { of, list: sets };
+}
+function corridorDP(S3, T3, half2, freeA, freeB) {
+  const K2 = Math.round(MAX_OFF / OFF_STEP), W2 = 2 * K2 + 1, n = S3.length;
+  const body = CAR_HALF + 0.2, ws = [];
+  for (let w = -half2; w <= half2 + 1e-6; w += Math.min(0.6, half2)) ws.push(w);
+  ws.push(-half2 - 0.9, half2 + 0.9);
+  for (const w of [-body, body]) if (!ws.some((v) => Math.abs(v - w) < 0.05)) ws.push(w);
+  const INF2 = 1e9, HARD = 500;
+  const cost = new Float64Array(n * W2);
+  let blocked = 0;
+  for (let i = 0; i < n; i++) {
+    const s = S3[i];
+    let any = false;
+    for (let k = 0; k < W2; k++) {
+      const o = (k - K2) * OFF_STEP;
+      let c = COST_OFF * Math.abs(o), ok = true;
+      for (const w of ws) {
+        const x = s.x + s.nx * (o + w), z = s.z + s.nz * (o + w);
+        const hard = Math.abs(w) <= body + 1e-6;
+        if (!T3.inside(x, z)) {
+          if (hard) {
+            ok = false;
+            break;
+          }
+          c += COST_OTHER;
+          continue;
+        }
+        if (T3.inBuilding(x, z)) {
+          if (hard) {
+            ok = false;
+            break;
+          }
+          c += 2 * COST_OTHER;
+          continue;
+        }
+        const q = T3.cls(x, z);
+        c += (q < 0 ? COST_UNMEASURED : CARRIAGE5.has(q) ? 0 : COST_OTHER) / ws.length;
+      }
+      cost[i * W2 + k] = ok ? c : HARD + c;
+      if (ok) any = true;
+    }
+    if (!any) blocked++;
+  }
+  if (blocked) return { off: null, blocked };
+  const D = new Float64Array(n * W2).fill(INF2), from = new Int16Array(n * W2);
+  for (let k = 0; k < W2; k++) if (freeA || k === K2) D[k] = cost[k];
+  for (let i = 1; i < n; i++) for (let k = 0; k < W2; k++) {
+    const c = cost[i * W2 + k];
+    let best = INF2, bk = -1;
+    for (let d = -1; d <= 1; d++) {
+      const kk = k + d;
+      if (kk < 0 || kk >= W2) continue;
+      const v = D[(i - 1) * W2 + kk] + COST_STEP * Math.abs(d);
+      if (v < best) {
+        best = v;
+        bk = kk;
+      }
+    }
+    if (bk < 0 || best >= INF2) continue;
+    D[i * W2 + k] = best + c;
+    from[i * W2 + k] = bk;
+  }
+  let kEnd = -1, bestEnd = INF2;
+  for (let k = 0; k < W2; k++) {
+    if (!freeB && k !== K2) continue;
+    if (D[(n - 1) * W2 + k] < bestEnd) {
+      bestEnd = D[(n - 1) * W2 + k];
+      kEnd = k;
+    }
+  }
+  if (kEnd < 0) return { off: null, blocked: 0 };
+  const off = new Array(n);
+  for (let i = n - 1, k = kEnd; i >= 0; i--) {
+    off[i] = (k - K2) * OFF_STEP;
+    k = i ? from[i * W2 + k] : k;
+  }
+  return { off, blocked: 0 };
+}
+
 // viewer/streets/carriageway.js
 var NOT_DRIVEN = /* @__PURE__ */ new Set(["footway", "path", "cycleway", "steps", "pedestrian", "bridleway", "track", "service", "corridor", "platform"]);
-var CARRIAGE5 = /* @__PURE__ */ new Set([0, 1, 3]);
+var notDriven = (meta) => NOT_DRIVEN.has(meta?.highway) || !!meta?.carOff;
+var arcMemo = /* @__PURE__ */ new WeakMap();
+function drawnLine(r, N2) {
+  const A = N2.get(r.a), B = N2.get(r.b), m = arcMemo.get(r);
+  if (m && m.pts === r.pts && m.ax === A?.x && m.az === A?.z && m.bx === B?.x && m.bz === B?.z) return m.line;
+  const line = roadArc(r, N2, 2).map(([x, z]) => ({ x, z }));
+  arcMemo.set(r, { pts: r.pts, ax: A?.x, az: A?.z, bx: B?.x, bz: B?.z, line });
+  return line;
+}
+var CARRIAGE6 = /* @__PURE__ */ new Set([0, 1, 3]);
 var LANES = /* @__PURE__ */ new Set([0, 1]);
 var CELL5 = 16;
 function carriageHalf(r) {
@@ -19740,15 +20161,16 @@ function carriageHalf(r) {
   return [c + sum(t.left), c + sum(t.right)];
 }
 function carriageway(roads, { classAt = null, onDeck = null, lanesOnly = false, bandOnMeasured = false, drawn = null } = {}) {
-  const CLS = lanesOnly ? LANES : CARRIAGE5;
+  const CLS = lanesOnly ? LANES : CARRIAGE6;
   const N2 = new Map((roads?.nodes || []).map((n) => [n.id, n]));
   const segs = [], grid = /* @__PURE__ */ new Map(), key = (i, j) => `${i},${j}`;
+  const arcs = !!roads?.centreArcs;
   for (const r of roads?.roads || []) {
-    if (NOT_DRIVEN.has(r.meta?.highway)) continue;
-    const pts = [N2.get(r.a), ...r.pts || [], N2.get(r.b)].filter(Boolean);
+    if (notDriven(r.meta)) continue;
+    const poly = [N2.get(r.a), ...r.pts || [], N2.get(r.b)].filter(Boolean);
     const [hl, hr] = carriageHalf(r), h = Math.max(hl, hr);
-    for (let k = 1; k < pts.length; k++) {
-      const a = pts[k - 1], b = pts[k], s = { ax: a.x, az: a.z, bx: b.x, bz: b.z, hl, hr, road: r };
+    for (const [pts, polyOnly] of arcs ? [[drawnLine(r, N2), false], ...lanesOnly ? [] : [[poly, true]]] : [[poly, false]]) for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1], b = pts[k], s = { ax: a.x, az: a.z, bx: b.x, bz: b.z, hl, hr, road: r, polyOnly };
       const id = segs.push(s) - 1;
       for (let i = Math.floor((Math.min(a.x, b.x) - h) / CELL5); i <= Math.floor((Math.max(a.x, b.x) + h) / CELL5); i++)
         for (let j = Math.floor((Math.min(a.z, b.z) - h) / CELL5); j <= Math.floor((Math.max(a.z, b.z) + h) / CELL5); j++) {
@@ -19762,7 +20184,7 @@ function carriageway(roads, { classAt = null, onDeck = null, lanesOnly = false, 
     let best = null;
     for (const id of grid.get(key(Math.floor(x / CELL5), Math.floor(z / CELL5))) || []) {
       const s = segs[id], dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz;
-      if (L2 < 1e-6) continue;
+      if (L2 < 1e-6 || s.polyOnly) continue;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2));
       const px = s.ax + dx * t, pz = s.az + dz * t, d = Math.hypot(x - px, z - pz), L3 = Math.sqrt(L2), ux = dx / L3, uz = dz / L3;
       const side = -uz * (x - px) + ux * (z - pz) >= 0 ? 1 : -1, half2 = side > 0 ? s.hr : s.hl;
@@ -20564,12 +20986,12 @@ function modelLaneStage(net, model, paths, parked = null, kerbs = null, inBuildi
         stats.short++;
         continue;
       }
-      const bodyIn = (i) => inBuilding0 && [0, BODY, -BODY].some((w) => inBuilding0(E.ax[i] + E.nx[i] * w, E.az[i] + E.nz[i] * w));
+      const bodyIn2 = (i) => inBuilding0 && [0, BODY, -BODY].some((w) => inBuilding0(E.ax[i] + E.nx[i] * w, E.az[i] + E.nz[i] * w));
       const dual = (i) => twoWay && Math.abs(E.axOff[i]) > (E.drive.offL[i] - E.drive.offR[i]) / 2 + DUAL_OFF;
       let sup = 0, tot = 0, eIn = 0;
       for (let i = 0; i < n; i++) if (E.s[i] >= sa && E.s[i] <= sb) {
         tot++;
-        if (E.axConf[i] === CONF.E && bodyIn(i)) eIn++;
+        if (E.axConf[i] === CONF.E && bodyIn2(i)) eIn++;
         else if (validAt(E, i) && !dual(i)) sup++;
       }
       if (!tot || sup < SUPPORT * tot) {
@@ -20954,7 +21376,7 @@ function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts = {}) {
   let raw = net.graph.paths.filter((p) => p.len > 0.2 && p.pts.length >= 2);
   const posts = net.streetBollards ? grid ? bollardPoints(net.streetBollards).filter(([x, z]) => drivableOn(grid)(x, z)) : [] : null;
   if (opts.roadsR !== false && net.roadsById) {
-    const off2 = new Set(raw.filter((p) => p.kind === "lane" && NOT_DRIVEN.has(net.roadsById.get(p.roadId)?.src?.meta?.highway)).map((p) => p.id));
+    const off2 = new Set(raw.filter((p) => p.kind === "lane" && notDriven(net.roadsById.get(p.roadId)?.src?.meta)).map((p) => p.id));
     if (off2.size) {
       const dropT = new Set(raw.filter((p) => p.kind !== "lane" && [...p.prev || [], ...p.next || []].some((id) => off2.has(id))).map((p) => p.id));
       raw = raw.filter((p) => !off2.has(p.id) && !dropT.has(p.id));
@@ -20987,7 +21409,7 @@ function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts = {}) {
   } : null;
   const tK = performance.now();
   const KI = covered && net.streetKerbs?.length ? kerbIndex(net.streetKerbs) : null;
-  const bodyIn = opts.inBuilding ? (x, z) => [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].some(([a, b]) => opts.inBuilding(x + a, z + b)) : null;
+  const bodyIn2 = opts.inBuilding ? (x, z) => [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].some(([a, b]) => opts.inBuilding(x + a, z + b)) : null;
   const BI = covered && posts?.length ? kerbIndex(bollardLines(posts)) : null;
   const bollOk = BI ? (x0, z0, x1, z1) => {
     const d1 = BI.dist(x1, z1, BOLLARD_CLEAR + 0.5);
@@ -20998,7 +21420,7 @@ function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts = {}) {
     return d1 >= KERB_CLEAR || d1 >= KI.dist(x0, z0, KERB_CLEAR + 0.5);
   } : null;
   const kerbOk = kerbOk1 || bollOk ? (x0, z0, x1, z1) => (!kerbOk1 || kerbOk1(x0, z0, x1, z1)) && (!bollOk || bollOk(x0, z0, x1, z1)) : null;
-  const kerbKeep = covered && (kerbOk || bodyIn) ? (x0, z0, x1, z1) => (!kerbOk || kerbOk(x0, z0, x1, z1)) && (!bodyIn || !bodyIn(x1, z1) || bodyIn(x0, z0)) : null;
+  const kerbKeep = covered && (kerbOk || bodyIn2) ? (x0, z0, x1, z1) => (!kerbOk || kerbOk(x0, z0, x1, z1)) && (!bodyIn2 || !bodyIn2(x1, z1) || bodyIn2(x0, z0)) : null;
   const src = roundKinks(fitted, keepClear, covered ? (p) => p.kind === "lane" && covered.has(p.id) : null, kerbKeep);
   fitStats.kinkMs = Math.round(performance.now() - tK);
   if (opts.model) fitStats.turnsRepaired = repairTurns(src.map((p, i) => p === fitted[i] ? src[i] = { ...p, pts: p.pts.map((v) => [v[0], v[1]]) } : p), blockedTest(opts.inBuilding ?? null, feats?.trees ?? null, posts), grid ? drivableOn(grid) : null);
@@ -21322,12 +21744,12 @@ function distToLaneEnd(p, q, back) {
   seg(pts[n - 1][0], pts[n - 1][1], pts[n - 1][0] + ux * 15, pts[n - 1][1] + uz * 15);
   return bd;
 }
-var CARRIAGE6 = [true, true, false, true, false, false, false, false, false, false];
+var CARRIAGE7 = [true, true, false, true, false, false, false, false, false, false];
 var drivableOn = (G2) => (x, z) => {
   const i = Math.floor((x - G2.x0) / G2.step), j = Math.floor((z - G2.z0) / G2.step);
   if (i < 0 || j < 0 || i >= G2.nx || j >= G2.nz) return true;
   const c = G2.data[j * G2.nx + i] - 1;
-  return c >= 0 && CARRIAGE6[c];
+  return c >= 0 && CARRIAGE7[c];
 };
 var NARROW2 = 2.3;
 var END_SKIP = 6;
@@ -21421,7 +21843,7 @@ function laneClearWidths(src, P, grid, parkedKept) {
     for (let t = CW_DR; t <= CW_RAY; t += CW_DR) {
       const px = x + nx * t, pz = z + nz * t, c = cls(px, pz);
       if (c === -2) return NaN;
-      if (c < 0 || !CARRIAGE6[c]) return t - CW_DR / 2;
+      if (c < 0 || !CARRIAGE7[c]) return t - CW_DR / 2;
       for (let q = 0; q < near.length; q++) if (parkedBoxDist(near[q], px, pz) <= 0) return t - CW_DR / 2;
     }
     return CW_RAY;
@@ -21433,7 +21855,7 @@ function laneClearWidths(src, P, grid, parkedKept) {
     for (let sd = CW_END; sd <= L2 - CW_END; sd += CW_STEP) {
       const A = pointAt2(p.pts, c, sd - 0.5), B = pointAt2(p.pts, c, sd + 0.5), x = (A[0] + B[0]) / 2, z = (A[1] + B[1]) / 2;
       const k0 = cls(x, z);
-      if (k0 < 0 || !CARRIAGE6[k0]) continue;
+      if (k0 < 0 || !CARRIAGE7[k0]) continue;
       near.length = 0;
       const i0 = Math.floor(x / 8), j0 = Math.floor(z / 8);
       for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) for (const q of G2.get(key(i0 + di, j0 + dj)) || []) if ((q.x - x) ** 2 + (q.z - z) ** 2 < (CW_RAY + 2.5) ** 2) near.push(q);
@@ -21553,7 +21975,7 @@ function fitToSurface(paths, G2, st, parked = null, trace = null, TP = false, R3
     const i = Math.floor((x - G2.x0) / G2.step), j = Math.floor((z - G2.z0) / G2.step);
     if (i < 0 || j < 0 || i >= G2.nx || j >= G2.nz) return true;
     const c = G2.data[j * G2.nx + i] - 1;
-    return c >= 0 && CARRIAGE6[c];
+    return c >= 0 && CARRIAGE7[c];
   };
   const PG = /* @__PURE__ */ new Map(), pk = (i, j) => (i + 4096) * 8192 + (j + 4096);
   for (const [x, z] of bollardPoints(posts)) {
@@ -22054,7 +22476,7 @@ function serviceClear(cand, fit, stats) {
 }
 
 // viewer/streets/fitCore.js
-var CARRIAGE7 = /* @__PURE__ */ new Set([SURF_CLASS.roadway, SURF_CLASS.tramRoad, SURF_CLASS.parking]);
+var CARRIAGE8 = /* @__PURE__ */ new Set([SURF_CLASS.roadway, SURF_CLASS.tramRoad, SURF_CLASS.parking]);
 var LAMP_RAMP_OLD = typeof location !== "undefined" && /[?&]lampramp=old(&|$)/.test(location.search);
 var DRIVERAMP_OLD = typeof location !== "undefined" && /[?&]driveramp=old(&|$)/.test(location.search);
 function streetFit(data) {
@@ -22118,7 +22540,7 @@ function streetFit(data) {
     }
     for (const [a, b] of [[2.1, 0.85], [2.1, -0.85], [-2.1, 0.85], [-2.1, -0.85], [0, 0]]) {
       const px = x + fx * a + -fz * b, pz = z + fz * a + fx * b;
-      if (!CARRIAGE7.has(classAt(px, pz))) return null;
+      if (!CARRIAGE8.has(classAt(px, pz))) return null;
     }
     return { x, z, yaw: Math.atan2(-fz, fx) };
   };
@@ -23523,8 +23945,8 @@ var PLACE = { home: 0, shop: 1, transit: 2, park: 3, square: 4, school: 5 };
 var C = { none: 0, roadway: 1, tramRoad: 2, tramSite: 3, parking: 4, square: 5, sidewalk: 6, median: 7, path: 8, ramp: 9, pit: 10 };
 var SIDE = new Uint8Array(11);
 SIDE[C.sidewalk] = SIDE[C.ramp] = SIDE[C.square] = SIDE[C.path] = 1;
-var CARRIAGE8 = new Uint8Array(11);
-CARRIAGE8[C.roadway] = CARRIAGE8[C.tramRoad] = CARRIAGE8[C.tramSite] = CARRIAGE8[C.parking] = CARRIAGE8[C.median] = 1;
+var CARRIAGE9 = new Uint8Array(11);
+CARRIAGE9[C.roadway] = CARRIAGE9[C.tramRoad] = CARRIAGE9[C.tramSite] = CARRIAGE9[C.parking] = CARRIAGE9[C.median] = 1;
 var RAST = 0.5;
 var BODY2 = 0.3;
 var SPUR = 3.5;
@@ -23570,7 +23992,7 @@ function buildWalkGraph(o) {
   };
   const walkable = (x, z, open) => {
     const c = cls(x, z);
-    if (CARRIAGE8[c] || c === C.pit) return false;
+    if (CARRIAGE9[c] || c === C.pit) return false;
     if (blocked(x, z)) return false;
     if (SIDE[c]) return true;
     return open && c === 0 && !onRoof2(x, z);
@@ -23646,7 +24068,7 @@ function buildWalkGraph(o) {
       }
       if (pts[0] === pts[pts.length - 1] && pts.length < 4) continue;
       const P = pts.map((n) => [nx[n], nz[n]]), wmin = seq.map((id) => E[id].w);
-      const keep = simplify3(P, DP_TOL2, MAX_EDGE);
+      const keep = simplify4(P, DP_TOL2, MAX_EDGE);
       if (keep.length === pts.length) continue;
       for (const id of seq) {
         E[id].dead = true;
@@ -23707,7 +24129,7 @@ function buildWalkGraph(o) {
         }
         if (!got) stats.onPost++;
       }
-      const keep = simplify3(P, DP_TOL2, MAX_EDGE, force);
+      const keep = simplify4(P, DP_TOL2, MAX_EDGE, force);
       const ids = keep.map((k) => skNode(P[k][0], P[k][1]));
       for (let k = 1; k < keep.length; k++) {
         let w = 9;
@@ -23760,7 +24182,7 @@ function buildWalkGraph(o) {
     let prev = -1, run = 0;
     for (const [x, z, vert] of S3) {
       const c = cls(x, z);
-      const good = inTile(x, z) && !CARRIAGE8[c] && c !== C.sidewalk && c !== C.pit && !blocked(x, z) && !onRoof2(x, z);
+      const good = inTile(x, z) && !CARRIAGE9[c] && c !== C.sidewalk && c !== C.pit && !blocked(x, z) && !onRoof2(x, z);
       if (!good) {
         if (prev >= 0 && run === 1) {
         }
@@ -23787,7 +24209,7 @@ function buildWalkGraph(o) {
     const i0 = Math.ceil(B.x0 / LATTICE), i1 = Math.floor((B.x1 - 1e-6) / LATTICE), j0 = Math.ceil(B.z0 / LATTICE), j1 = Math.floor((B.z1 - 1e-6) / LATTICE);
     const ok = (x, z) => cls(x, z) === C.square && !blocked(x, z) && !onRoof2(x, z) && [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].every(([dx, dz]) => {
       const c = cls(x + dx, z + dz);
-      return !CARRIAGE8[c] && !blocked(x + dx, z + dz);
+      return !CARRIAGE9[c] && !blocked(x + dx, z + dz);
     });
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = i * LATTICE, z = j * LATTICE;
@@ -24200,7 +24622,7 @@ function smoothRun(P) {
     P[k][1] = z / (2 * r + 1);
   }
 }
-function simplify3(P, tol, maxLen, force = null) {
+function simplify4(P, tol, maxLen, force = null) {
   const keep = force ? Uint8Array.from(force) : new Uint8Array(P.length);
   keep[0] = keep[P.length - 1] = 1;
   const st = [[0, P.length - 1]];
@@ -24803,6 +25225,8 @@ async function buildTileData(entry, base) {
     surf.surfVote.fillUntagged();
   }
   if (tunnels?.length) tunnelRoads(roads, tunnels);
+  const centreFix = entry.drive5 !== false ? await step("centre lines", () => fixCentreLines(roads, corridorTests({ bDoc, surf: surf || surfDoc, bounds }), { notDriven })) : null;
+  if (centreFix) roads.centreFix = centreFix.stats;
   const hm = new Heightmap(tHdr, tBuf);
   const paint = entry.paint || PAINT;
   const markings = F.markings && paint === "v2" ? await step("fetch markings", () => get(F.markings).catch(() => null)) : null;
@@ -25874,4 +26298,4 @@ self.onmessage = async (e) => {
     self.postMessage({ id, error: String(err?.stack || err) });
   }
 };
-self.__TILE_CODE_HASH = "2634e791acd2e57a";
+self.__TILE_CODE_HASH = "a716ac2560db0884";

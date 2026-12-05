@@ -26,7 +26,7 @@
 //              main.js (gardens: drivenAt.inside(x, z, 0.3)), the lawn opens.
 //
 //   node --import ./tools/road_audit/register.mjs tools/audit/census/roads.mjs [--all | T ...] [--out FILE] [--jobs N]
-//        [--old] [--lanesold] [--drive4old] [--max k=v,...] [--quiet] [--worst N]
+//        [--old] [--lanesold] [--drive4old] [--drive5old] [--max k=v,...] [--quiet] [--worst N]
 //   --old: the city as ?roads=old builds it (entry roadsR false); --lanesold: ?streetlanes=old (claude/street4: the
 //   fitted engine lanes, not the street model's); --max: the gate (ceilings, exit 1 above)
 //   the cars' own trajectories in the running sim: tools/audit/census/roadSim.mjs
@@ -38,7 +38,7 @@ import { resample, wobble, judge, judge1, STRAIGHT_R } from "./lib_path.mjs";
 import { laneCtx } from "./laneCause.mjs";
 
 const { CHILD, TILES, OUT, JOBS, WORST, flag, opt } = cli();
-const OLD = flag("--old"), LANES_OLD = flag("--lanesold"), DRIVE4_OLD = flag("--drive4old"), MAX = opt("--max", null), QUIET = flag("--quiet");
+const OLD = flag("--old"), LANES_OLD = flag("--lanesold"), DRIVE4_OLD = flag("--drive4old"), DRIVE5_OLD = flag("--drive5old"), MAX = opt("--max", null), QUIET = flag("--quiet");
 export const OFF_TOL = 0.5, PLANT_IN = 0.3;
 const H_MODEL = [0.72, 1.44, 1.29, 0.92, 0.93, 0.61, 0.48, 0.37];   // tools/plants/build_plants.py H_MODEL by type index
 const PLANT_TYPES = ["box_ball", "laurel", "rhododendron", "hydrangea", "rose", "lavender", "bulbs", "geranium"];
@@ -47,7 +47,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 // ------------------------------------------------------------------ parent
 if (!CHILD) {
   if (!TILES.length) { console.error("usage: roads.mjs [--all | T ...] [--out FILE] [--old] [--max k=v,...]"); process.exit(2); }
-  const res = await runTiles(new URL(import.meta.url), TILES, { jobs: JOBS, extra: OLD ? ["--old"] : LANES_OLD ? ["--lanesold"] : DRIVE4_OLD ? ["--drive4old"] : [], log: !QUIET });
+  const res = await runTiles(new URL(import.meta.url), TILES, { jobs: JOBS, extra: OLD ? ["--old"] : LANES_OLD ? ["--lanesold"] : DRIVE4_OLD ? ["--drive4old"] : DRIVE5_OLD ? ["--drive5old"] : [], log: !QUIET });
   const sum = {}, items = {}, hist = [];
   for (const r of res) {
     if (r.error) continue;
@@ -84,7 +84,7 @@ if (!CHILD) {
 
 // ------------------------------------------------------------------ the tile's traffic graph as the worker builds it
 async function graphOf(T) {
-  const S = await streetTile(T, OLD ? { build: { roadsR: false }, bandOnMeasured: true } : DRIVE4_OLD ? { build: { drive4: false } } : {});   // (--drive4old: ?drive4=old, the lanes through the bollards)
+  const S = await streetTile(T, OLD ? { build: { roadsR: false }, bandOnMeasured: true } : DRIVE4_OLD ? { build: { drive4: false } } : DRIVE5_OLD ? { build: { drive5: false } } : {});   // (--drive4old: ?drive4=old, the lanes through the bollards)
   const { rd, roads, feats, bounds, fit } = S;
   const { widthParking } = await imp("viewer/streets/parkPlace.js");
   const { buildTrafficGraph } = await imp("viewer/traffic/trafficGraph.js");

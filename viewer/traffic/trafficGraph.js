@@ -25,7 +25,7 @@
 import { cumulative } from "../../vendor/roads/roadMath.js";
 import { signalPhases } from "./signals.js";
 import { joinLaneGraph } from "../streets/laneGraph.js";
-import { NOT_DRIVEN } from "../streets/carriageway.js";
+import { notDriven } from "../streets/carriageway.js";
 import { laneOffsetProfile } from "../streets/laneOffset.js";
 import { roadFrameOf } from "../streets/lineFit.js";
 import { modelLaneStage, repairTurns, blockedTest, kerbIndex, KERB_CLEAR, bollardLines, bollardPoints, BOLLARD_CLEAR } from "../street/lanes.js";
@@ -178,8 +178,10 @@ export function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts =
   // private estate roads, car-park ramps: OSM highway=service, 2,360 ways). Before, a car turned off the Chaussée de
   // Waterloo into the service alley behind its houses (J6) and along a private road through the Stalle depot (C5).
   // Lanes on those roads and every turn into / out of them are left out (?roads=old: opts.roadsR false)
+  // (claude/drive5, rule car-ways-open: and the roads the tile's network took off the car graph, meta.carOff: a building
+  // passage, a dead-end alley no car fits, a piece those cut off (viewer/streets/corridorSnap.js))
   if (opts.roadsR !== false && net.roadsById) {
-    const off = new Set(raw.filter((p) => p.kind === "lane" && NOT_DRIVEN.has(net.roadsById.get(p.roadId)?.src?.meta?.highway)).map((p) => p.id));
+    const off = new Set(raw.filter((p) => p.kind === "lane" && notDriven(net.roadsById.get(p.roadId)?.src?.meta)).map((p) => p.id));
     if (off.size) {
       const dropT = new Set(raw.filter((p) => p.kind !== "lane" && [...(p.prev || []), ...(p.next || [])].some((id) => off.has(id))).map((p) => p.id));
       raw = raw.filter((p) => !off.has(p.id) && !dropT.has(p.id));

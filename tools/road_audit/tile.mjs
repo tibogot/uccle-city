@@ -10,6 +10,8 @@ const { buildRoadData, applyRoadOverrides } = await imp("viewer/roadBuild.js");
 const { Heightmap } = await imp("viewer/heightmap.js");
 const { roofGrid, onRoof } = await imp("viewer/tileData.js");
 const { streetModelInputsSync } = await imp("viewer/street/inputs.js");
+const { fixCentreLines, corridorTests } = await imp("viewer/streets/corridorSnap.js");
+const { notDriven } = await imp("viewer/streets/carriageway.js");
 
 let manifest = null, overrides = null;
 export const tileEntry = (T) => {
@@ -35,7 +37,11 @@ export function loadTile(T, opts = {}) {
   const feats = json(join(d, "features.json"));
   overrides ??= existsSync(join(ROOT, "data/overrides.json")) ? json(join(ROOT, "data/overrides.json")) : {};
   applyRoadOverrides(roads, overrides);
-  const roofs = roofGrid(json(join(d, "buildings.json")), bounds);
+  const bDoc = json(join(d, "buildings.json"));
+  // (claude/drive5, as the worker: the centre lines out of the buildings, passages / alleys off the car graph;
+  // opts.build.drive5 false or DRIVE5_OLD=1 = ?drive5=old)
+  if (opts.build?.drive5 !== false && !process.env.DRIVE5_OLD) { const fx = fixCentreLines(roads, corridorTests({ bDoc, surf, bounds }), { notDriven }); roads.centreFix = fx.stats; }
+  const roofs = roofGrid(bDoc, bounds);
   const paint = opts.paint || "v2";
   // the street model's inputs (claude/street2, viewer/street/inputs.js; opts.build.streetModel false = ?streetmodel=old)
   const tm = performance.now();
