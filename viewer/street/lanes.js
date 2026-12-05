@@ -86,7 +86,7 @@ const isX = (E, i) => E.lanes.conf[i] === CONF.X || E.axConf[i] === CONF.X;
  * segment, -1 against it) and rank r (0 = the lane nearest its kerb) when the engine drives m(i) lanes that way and
  * mo(i) the other way at station i. -> Float64Array(n) | null (no measured station)
  */
-function laneProfile(E, d, r, m, mo, cars = [], K = null, inB = null, drv = null, stats = null) {
+function laneProfile(E, d, r, m, mo, cars = [], K = null, inB = null, drv = null, stats = null, posts = []) {
   const n = E.n, D = E.lanes.D, raw = new Float64Array(n).fill(NaN);
   let any = false;
   for (let i = 0; i < n; i++) {
@@ -178,11 +178,32 @@ function laneProfile(E, d, r, m, mo, cars = [], K = null, inB = null, drv = null
     if (!body(v[i])) continue;
     for (let s = 0.25; s <= BLD_REACH; s += 0.25) { if (!body(v[i] + s)) { bA[i] = v[i] + s; break; } if (!body(v[i] - s)) { bB[i] = v[i] - s; break; } }
   }
+  // (claude/drive4, rule bollards-bound-lanes: and BOLLARD_CLEAR off every run of surveyed bollards on the carriageway
+  // (posts: per run its station span and its offsets across), passed on ONE side for the whole run: the side whose
+  // bound lies inside the measured room (a ring round a parking strip's tree pit is passed on the street's side, never
+  // on the kerb's), the nearer to the lane where both do; a certain obstacle, as a parked car is: never capped below)
+  const pA = new Float64Array(n).fill(-Infinity), pB = new Float64Array(n).fill(Infinity);
+  for (const P of posts) {
+    const k = Math.max(0, Math.min(n - 1, (P.i0 + P.i1) >> 1)), lo = E.axOff[k] + E.drive.offR[k] + KERB_CLEAR, hi = E.axOff[k] + E.drive.offL[k] - KERB_CLEAR;
+    const below = P.t0 - BOLLARD_CLEAR, above = P.t1 + BOLLARD_CLEAR, vk = v[k];
+    // (a run the lane already passes BOLLARD_CLEAR off on either side: no need)
+    let clearAll = true; for (let i = P.i0; i <= P.i1; i++) if (v[i] > below && v[i] < above) { clearAll = false; break; }
+    if (clearAll) continue;
+    // (the side's room: the measured driving ends at the run's middle station; unmeasured there: no room known, no side)
+    const meas = measured(E, k);
+    const okB = meas && below >= lo, okA = meas && above <= hi;
+    // (neither side leaves the lane its room: a run ACROSS the carriageway (a closure: Rue du Mystère D1 at Av. Victor
+    // Rousseau, its mouth unmeasured, the lane was pushed onto the pavement), the routing's, not the lane's: left as it is)
+    if (!okA && !okB) { if (stats) stats.bollardAcross = (stats.bollardAcross || 0) + 1; continue; }
+    const up = okA && okB ? above - vk < vk - below : okA;
+    for (let i = P.i0; i <= P.i1; i++) { if (up) pA[i] = Math.max(pA[i], above); else pB[i] = Math.min(pB[i], below); }
+    if (stats) stats.bollardRuns = (stats.bollardRuns || 0) + 1;
+  }
   const need = new Float64Array(n);
   let anyNeed = false;
   for (let i = 0; i < n; i++) {
     const meas = measured(E, i);
-    if (!meas && lbC[i] === -Infinity && ubC[i] === Infinity && kA[i] === -Infinity && kB[i] === Infinity && bA[i] === -Infinity && bB[i] === Infinity) continue;
+    if (!meas && lbC[i] === -Infinity && ubC[i] === Infinity && kA[i] === -Infinity && kB[i] === Infinity && bA[i] === -Infinity && bB[i] === Infinity && pA[i] === -Infinity && pB[i] === Infinity) continue;
     const lo = E.axOff[i] + E.drive.offR[i], hi = E.axOff[i] + E.drive.offL[i];
     let a = meas ? lo + KERB_CLEAR : -Infinity, b = meas ? hi - KERB_CLEAR : Infinity, want;
     if (a > b) { a = b = (lo + hi) / 2; }
@@ -196,6 +217,8 @@ function laneProfile(E, d, r, m, mo, cars = [], K = null, inB = null, drv = null
     // (where the measured carriageway / kerbs hold it elsewhere, they win: the roof grid is coarse (2 m) and a narrow
     // street between two houses has no clear place on it)
     if (bA[i] > -Infinity || bB[i] < Infinity) { if (Math.max(a, bA[i]) <= Math.min(b, bB[i])) { a = Math.max(a, bA[i]); b = Math.min(b, bB[i]); } else if (a === -Infinity && b === Infinity) { a = b = bA[i] > -Infinity ? bA[i] : bB[i]; } }
+    // (a bollard run: harder than the room's clearance (a car does not drive through a post), so it wins where they disagree)
+    if (pA[i] > -Infinity || pB[i] < Infinity) { const a2 = Math.max(a, pA[i]), b2 = Math.min(b, pB[i]); if (a2 <= b2) { a = a2; b = b2; } else { a = b = pA[i] > -Infinity ? pA[i] : pB[i]; } }
     if (a === b) want = a;
     else {
       // own side first: the cars on this direction's kerb side, then the far side's
@@ -227,7 +250,7 @@ function laneProfile(E, d, r, m, mo, cars = [], K = null, inB = null, drv = null
       // above); where that room cannot give the car its clearance, the car goes (trafficGraph.js: the lane-clearance
       // drop), the lane is not squeezed past it: capped here, rank-0 lanes ran 0.1-0.4 m nearer the cars and the mix's
       // wide vehicles clamped beside them 5x as often (trafmix parkClamped 509 -> 2,796, claude/lanes5))
-      if (!need[i] || lbC[i] > -Infinity || ubC[i] < Infinity) continue;
+      if (!need[i] || lbC[i] > -Infinity || ubC[i] < Infinity || pA[i] > -Infinity || pB[i] < Infinity) continue;
       const L = need[i] > 0 ? up : dn;
       let cap = Infinity; for (const [sk, r, k] of L) if (k !== i) cap = Math.min(cap, r + OFF_SLOPE * Math.max(0, Math.abs(E.s[i] - sk) - 4 * OFF_H));
       if (Math.abs(need[i]) > cap) { need[i] = Math.sign(need[i]) * cap; if (stats) stats.capped = (stats.capped || 0) + 1; }
@@ -370,27 +393,79 @@ export function g2Turn(A, B, J, inB = null, drv = null) {
   for (const f of LAMBDA) {
     const Q = quintic(P0, T0, k0, P1, T1, k1, f * chord);
     if (turning(Q) > ang + 1.2) continue;          // (a loop or an S the lanes do not ask for)
-    let out = 0, bld = 0, off = 0, trk = 0;
+    let out = 0, bld = 0, off = 0, trk = 0, pst = 0;
     if (J) for (let k = 1; k + 1 < Q.length; k++) if (!inJunction(J, Q[k][0], Q[k][1])) out++;
     // (and on the drawn carriageway: a corner the junction polygon's straight edge cuts off is pavement)
     if (drv) for (let k = 1; k + 1 < Q.length; k++) if (!drv(Q[k][0], Q[k][1])) { out++; off++; }
     // (never through a building: the car body, +- BODY m across)
     // (a trunk weighs as a point off the drawn street: a street tree stands on the pavement)
-    if (inB) for (let k = 1; k + 1 < Q.length; k++) { const a = Q[k - 1], b = Q[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; let bH = false, tH = false; for (const o of [0, BODY, -BODY]) { const v = +inB(Q[k][0] + nx * o, Q[k][1] + nz * o); if (v === 1) bH = true; else if (v === 2) tH = true; } if (bH) bld++; else if (tH) trk++; }
+    if (inB) for (let k = 1; k + 1 < Q.length; k++) { const a = Q[k - 1], b = Q[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; let bH = false, tH = false, pH = false; for (const o of [0, BODY, -BODY]) { const v = +inB(Q[k][0] + nx * o, Q[k][1] + nz * o); if (v === 1) bH = true; else if (v === 2) tH = true; else if (v === 3) pH = true; } if (bH) bld++; else if (tH) trk++; else if (pH) pst++; }
     const kk = maxCurv(Q), ot = out + trk;
-    if (!best || bld < best.bld || (bld === best.bld && (ot < best.ot || (ot === best.ot && kk < best.k - 1e-6)))) best = { pts: Q, out, off, bld, trk, ot, k: kk };
+    if (!best || bld < best.bld || (bld === best.bld && (ot < best.ot || (ot === best.ot && (pst < best.pst || (pst === best.pst && kk < best.k - 1e-6)))))) best = { pts: Q, out, off, bld, trk, ot, pst, k: kk };
   }
   return best ?? { pts: quintic(P0, T0, k0, P1, T1, k1, 0.55 * chord), out: -1, off: 0, bld: 0, trk: 0, ot: 0, k: 0 };
 }
 
+// ---------------------------------------------------------------- the surveyed bollards (claude/drive4, rule bollards-bound-lanes)
+// UrbIS Topo bollards (CR5702P points, CR57L lines sampled every 1.5 m: pipeline/build_surfaces.py bollards_of) stand on
+// the MEASURED roadway where they fence a build-out, a parking strip's tree pits or a junction mouth: UrbIS draws those
+// as roadway, so the model's lane centres (placed by the driving width, the parking strips inside it) ran through them
+// (Av. Molière F1 / G1: tree-pit rings and build-out fences 3-4 m off the axis of a 16-18 m roadway). A run of bollards
+// a car cannot pass between is a street edge for the lanes, as a kerb is; every bollard is a post the turns keep off.
+export const BOLLARD_GAP = 2.2;          // m: bollards nearer than this are one barrier (a car 1.8 m wide does not pass between)
+export const BOLLARD_CLEAR = 1.25;       // m: a lane centre this far from a bollard line (body 0.9 + bollard 0.1 + 0.25)
+const BOLLARD_R = 0.1;                   // m: a bollard's collider radius (viewer/drive/driveMode.js tileDrive posts)
+
+/** bollards [[x, z]] (surfaces json) or the flat x, y, z array (surfaceData.bollards) -> [[x, z]] */
+export function bollardPoints(b) {
+  if (!b) return [];
+  if (b.length && Array.isArray(b[0])) return b.map((p) => [p[0], p[p.length - 1]]);
+  const out = []; for (let i = 0; i + 2 < b.length; i += 3) out.push([b[i], b[i + 2]]); return out;
+}
+/** the bollard runs as 2-point lines (kerbIndex input): every pair nearer than BOLLARD_GAP; a lone bollard as a 0.2 m
+ *  cross (a ray meets it where it stands) */
+export function bollardLines(b) {
+  const P = bollardPoints(b), out = [], alone = new Uint8Array(P.length).fill(1);
+  pairsNear(P, (k, m) => { alone[k] = alone[m] = 0; out.push([[P[k][0], P[k][1]], [P[m][0], P[m][1]]]); });
+  P.forEach(([x, z], k) => { if (alone[k]) out.push([[x - BOLLARD_R, z], [x + BOLLARD_R, z]], [[x, z - BOLLARD_R], [x, z + BOLLARD_R]]); });
+  return out;
+}
+/** every pair (k < m) of points P nearer than BOLLARD_GAP (and not one point twice): f(k, m) */
+function pairsNear(P, f) {
+  const G = new Map(), C = BOLLARD_GAP, key = (i, j) => i * 131071 + j;
+  P.forEach(([x, z], k) => { const q = key(Math.floor(x / C), Math.floor(z / C)); let l = G.get(q); if (!l) G.set(q, (l = [])); l.push(k); });
+  P.forEach(([x, z], k) => {
+    const i0 = Math.floor(x / C), j0 = Math.floor(z / C);
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const m of G.get(key(i, j)) || []) {
+      if (m <= k) continue;
+      const d = Math.hypot(P[m][0] - x, P[m][1] - z);
+      if (d > 0.05 && d < C) f(k, m);
+    }
+  });
+}
+
+/** the bollard runs: groups of bollards each nearer than BOLLARD_GAP to another of its group -> [{ pts, x0, z0, x1, z1 }] */
+export function bollardRuns(b) {
+  const P = bollardPoints(b), up = P.map((_, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  pairsNear(P, (k, m) => { up[find(k)] = find(m); });
+  const G = new Map();
+  P.forEach((p, i) => { const r = find(i); if (!G.has(r)) G.set(r, []); G.get(r).push(p); });
+  return [...G.values()].map((pts) => ({ pts, x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), z0: Math.min(...pts.map((p) => p[1])), z1: Math.max(...pts.map((p) => p[1])) }));
+}
+
 /** (x, z) -> true in a drawn building (inB) or on a street tree's trunk (its collider radius, viewer/drive/colliders.js,
- *  + 0.45: a car body is sampled every 0.9 m across) | null when neither is given */
-export function blockedTest(inB, trees) {
+ *  + 0.45: a car body is sampled every 0.9 m across) or on a surveyed bollard (claude/drive4: posts as bollardPoints
+ *  takes them) | null when none is given */
+export function blockedTest(inB, trees, posts = null) {
   const TG = new Map(), TK = (i, j) => i * 65536 + j;
   for (const t of trees || []) { const k = TK(Math.floor(t.x / 4), Math.floor(t.z / 4)); let l = TG.get(k); if (!l) TG.set(k, (l = [])); l.push([t.x, t.z, Math.min(0.5, Math.max(0.22, 0.16 + 0.012 * (t.height || 10)))]); }
-  const onTrunk = (x, z) => { const i0 = Math.floor(x / 4), j0 = Math.floor(z / 4); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const [tx, tz, r] of TG.get(TK(i, j)) || []) if ((tx - x) ** 2 + (tz - z) ** 2 < (r + 0.45) ** 2) return true; return false; };
-  if (!inB && !TG.size) return null;
-  return (x, z) => (inB && inB(x, z) ? 1 : TG.size && onTrunk(x, z) ? 2 : 0);     // (1 a building, 2 a trunk)
+  const PG2 = new Map();
+  for (const [x, z] of bollardPoints(posts)) { const k = TK(Math.floor(x / 4), Math.floor(z / 4)); let l = PG2.get(k); if (!l) PG2.set(k, (l = [])); l.push([x, z, BOLLARD_R]); }
+  const onTrunk = (G, x, z) => { const i0 = Math.floor(x / 4), j0 = Math.floor(z / 4); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const [tx, tz, r] of G.get(TK(i, j)) || []) if ((tx - x) ** 2 + (tz - z) ** 2 < (r + 0.45) ** 2) return true; return false; };
+  if (!inB && !TG.size && !PG2.size) return null;
+  // (1 a building, 2 a trunk, 3 a bollard: a TIE-BREAK only (g2Turn, repairTurns): a turn through a bollard run across a
+  // street (a closure, C7 Rue Keyenbempt) is never traded for one over the pavement: streetlanes turn 160 -> 167 m)
+  return (x, z) => (inB && inB(x, z) ? 1 : TG.size && onTrunk(TG, x, z) ? 2 : PG2.size && onTrunk(PG2, x, z) ? 3 : 0);
 }
 
 /**
@@ -402,7 +477,7 @@ export function blockedTest(inB, trees) {
 export function repairTurns(paths, blocked, drivable) {
   if (!blocked && !drivable) return 0;
   const by = new Map(paths.map((p) => [p.id, p]));
-  const score = (Q) => { let m = 0; for (let k = 1; k + 1 < Q.length; k++) { const a = Q[k - 1], b = Q[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; for (const o of [0, BODY, -BODY]) { const x = Q[k][0] + nx * o, z = Q[k][1] + nz * o; if (blocked?.(x, z)) m += 10; else if (o === 0 && drivable && !drivable(x, z)) m++; } } return m; };
+  const score = (Q) => { let m = 0; for (let k = 1; k + 1 < Q.length; k++) { const a = Q[k - 1], b = Q[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; for (const o of [0, BODY, -BODY]) { const x = Q[k][0] + nx * o, z = Q[k][1] + nz * o, h = blocked?.(x, z); if (h === 1 || h === 2) m += 10; else { if (o === 0 && drivable && !drivable(x, z)) m++; if (h === 3) m += 1e-3; } } } return m; };
   let n = 0;
   for (const c of paths) {
     if (c.kind === "lane" || !(c.turn === "left" || c.turn === "right" || c.turn === "straight")) continue;
@@ -423,11 +498,13 @@ export function repairTurns(paths, blocked, drivable) {
  * paths: the lane graph's paths (kind lane / connector, id, roadId, prev / next, pts, stop) — not changed: covered
  * paths come back as new objects. -> { paths, covered: Set(path id), turns: Map(connector id -> junction id | null), stats }
  */
-export function modelLaneStage(net, model, paths, parked = null, kerbs = null, inBuilding0 = null, drivable = null, trees = null) {
+export function modelLaneStage(net, model, paths, parked = null, kerbs = null, inBuilding0 = null, drivable = null, trees = null, bollards = null) {
   // (the hard things a car body must not meet: the drawn buildings, and the street trees' trunks (OSM / registry / LiDAR,
-  // the tile's final list: drivecheck met G2 turns over a corner's tree, F8 Av. Jacqueline Harpman)
-  const inBuilding = blockedTest(inBuilding0, trees);
+  // the tile's final list: drivecheck met G2 turns over a corner's tree, F8 Av. Jacqueline Harpman), and the surveyed
+  // bollards (claude/drive4, rule bollards-bound-lanes; null = ?drive4=old)
+  const inBuilding = blockedTest(inBuilding0, trees, bollards);
   const K = kerbs?.length ? kerbIndex(kerbs) : null;
+  const runs = bollards ? bollardRuns(bollards) : null;
   const stats = { segments: 0, lanes: 0, lanesKept: 0, short: 0, turns: 0, turnsOut: 0, turnsNoJ: 0, faded: 0, xStations: 0, spread: 0 };
   const covered = new Set(), turns = new Map();
   if (!model?.segments?.length) return { paths, covered, turns, stats };
@@ -478,9 +555,23 @@ export function modelLaneStage(net, model, paths, parked = null, kerbs = null, i
       cars.push({ i0, i1, t: E.axOff[q.i] + q.t, half });          // (t: from the station line)
     }
     stats.cars = (stats.cars || 0) + cars.length;
+    // (claude/drive4: the bollard runs on this segment's carriageway: per run (bollards nearer than BOLLARD_GAP) its station
+    // span (+-1 m along) and its offsets across, from the station line)
+    const posts = [];
+    if (runs) for (const R of runs) {
+      if (R.x1 < E.x0 - 3 || R.x0 > E.x1 + 3 || R.z1 < E.z0 - 3 || R.z0 > E.z1 + 3) continue;
+      let i0 = Infinity, i1 = -1, t0 = Infinity, t1 = -Infinity;
+      for (const [x, z] of R.pts) {
+        const q = project(E, x, z);
+        if (q.t < E.kerbR.off[q.i] - 0.3 || q.t > E.kerbL.off[q.i] + 0.3 || Math.abs(q.s - E.s[q.i]) > 1.5) continue;
+        let a = q.i, b = q.i; while (a > 0 && E.s[a - 1] >= q.s - 1) a--; while (b < n - 1 && E.s[b + 1] <= q.s + 1) b++;
+        i0 = Math.min(i0, a); i1 = Math.max(i1, b); const t = E.axOff[q.i] + q.t; t0 = Math.min(t0, t); t1 = Math.max(t1, t);
+      }
+      if (i1 >= 0) posts.push({ i0, i1, t0, t1 });
+    }
     // (rank 0, the lane at its kerb, keeps clear of the parked cars; an inner lane keeps the model's own lane centre:
     // both held off the same row of cars collapsed onto one line, two lanes 0.3 m apart, Av. De Fré F3)
-    const profOf = (d, r) => { const k = `${d}|${r}`; if (!profs.has(k)) profs.set(k, laneProfile(E, d, r, d > 0 ? mF : mB, d > 0 ? mB : mF, r === 0 ? cars : [], K, inBuilding0, drivable, stats)); return profs.get(k); };
+    const profOf = (d, r) => { const k = `${d}|${r}`; if (!profs.has(k)) profs.set(k, laneProfile(E, d, r, d > 0 ? mF : mB, d > 0 ? mB : mF, r === 0 ? cars : [], K, inBuilding0, drivable, stats, posts)); return profs.get(k); };
     // the part boundaries (halfway between the last station of a part and the first of the next)
     const partS = (part) => { let i0 = -1, i1 = -1; for (let i = 0; i < n; i++) if (E.part[i] === part) { if (i0 < 0) i0 = i; i1 = i; } return [i0 > 0 ? (E.s[i0] + E.s[i0 - 1]) / 2 : 0, i1 < n - 1 ? (E.s[i1] + E.s[i1 + 1]) / 2 : L]; };
     for (const q of list) {
@@ -661,7 +752,7 @@ export function modelLaneStage(net, model, paths, parked = null, kerbs = null, i
     // (a junction turn faded so it now cuts over the pavement / into a building: the G2 turn where it keeps more of
     // the car on the drawn street (an OSM street tree on the corner, Av. Churchill I2))
     if (drivable && a && b && a.pts.length >= 2 && b.pts.length >= 2 && (c.turn === "left" || c.turn === "right" || c.turn === "straight")) {
-      const bad = (R) => { let m = 0; for (let j = 1; j + 1 < R.length; j++) { const u = R[j - 1], w = R[j + 1], l = Math.hypot(w[0] - u[0], w[1] - u[1]) || 1, nx = -(w[1] - u[1]) / l, nz = (w[0] - u[0]) / l; for (const o of [0, BODY, -BODY]) if (!drivable(R[j][0] + nx * o, R[j][1] + nz * o) || inBuilding?.(R[j][0] + nx * o, R[j][1] + nz * o)) m++; } return m / R.length; };
+      const bad = (R) => { let m = 0; for (let j = 1; j + 1 < R.length; j++) { const u = R[j - 1], w = R[j + 1], l = Math.hypot(w[0] - u[0], w[1] - u[1]) || 1, nx = -(w[1] - u[1]) / l, nz = (w[0] - u[0]) / l; for (const o of [0, BODY, -BODY]) if (!drivable(R[j][0] + nx * o, R[j][1] + nz * o) || [1, 2].includes(inBuilding?.(R[j][0] + nx * o, R[j][1] + nz * o))) m++; } return m / R.length; };   // (a bollard, 3, not: drive4)
       const T = g2Turn(a.pts.map((v) => [v[0] ?? v.x, v[1] ?? v.z]), b.pts.map((v) => [v[0] ?? v.x, v[1] ?? v.z]), null, inBuilding, drivable);
       if (bad(T.pts) + 0.02 < bad(Q)) { Q = T.pts; stats.turnsMixed = (stats.turnsMixed || 0) + 1; }
     }

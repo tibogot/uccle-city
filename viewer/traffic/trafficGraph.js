@@ -28,7 +28,7 @@ import { joinLaneGraph } from "../streets/laneGraph.js";
 import { NOT_DRIVEN } from "../streets/carriageway.js";
 import { laneOffsetProfile } from "../streets/laneOffset.js";
 import { roadFrameOf } from "../streets/lineFit.js";
-import { modelLaneStage, repairTurns, blockedTest, kerbIndex, KERB_CLEAR } from "../street/lanes.js";
+import { modelLaneStage, repairTurns, blockedTest, kerbIndex, KERB_CLEAR, bollardLines, bollardPoints, BOLLARD_CLEAR } from "../street/lanes.js";
 
 const TURN = { straight: 0, left: 1, right: 2, uturn: 3, ring: 4 };
 export const CTRL = { none: 0, signal: 1, stop: 2, yield: 3, priority: 4 };
@@ -169,6 +169,10 @@ export function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts =
   const t0 = performance.now();
   const fitStatsPre = {};
   let raw = net.graph.paths.filter((p) => p.len > 0.2 && p.pts.length >= 2);
+  // (claude/drive4, rule bollards-bound-lanes: the surveyed bollards standing ON the carriageway (the class raster's
+  // roadway / tram road / parking); those on the pavement behind the kerb are the kerb's (counted, they turned the
+  // turn repair's corners onto the pavement: streetlanes turn 160 -> 242 m); null = ?drive4=old)
+  const posts = net.streetBollards ? (grid ? bollardPoints(net.streetBollards).filter(([x, z]) => drivableOn(grid)(x, z)) : []) : null;
   // class R (claude/roads, rule 38): the moving traffic drives where the city's carriageway test says cars drive
   // (viewer/streets/carriageway.js NOT_DRIVEN): not the service ways the engine also draws (alleys behind the houses,
   // private estate roads, car-park ramps: OSM highway=service, 2,360 ways). Before, a car turned off the Chaussée de
@@ -190,7 +194,7 @@ export function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts =
   let covered = null;
   if (opts.model) {
     const tM = performance.now();
-    const M = modelLaneStage(net, opts.model, raw, opts.parked?.length ? opts.parked : null, net.streetKerbs ?? null, opts.inBuilding ?? null, grid ? drivableOn(grid) : null, feats?.trees ?? null);
+    const M = modelLaneStage(net, opts.model, raw, opts.parked?.length ? opts.parked : null, net.streetKerbs ?? null, opts.inBuilding ?? null, grid ? drivableOn(grid) : null, feats?.trees ?? null, posts);
     raw = M.paths; covered = M.covered;
     fitStatsPre.model = { ...M.stats, ms: Math.round(performance.now() - tM) };
     if (opts.trace) opts.trace.afterModel = raw.filter((p) => covered.has(p.id)).map((p) => ({ id: p.id, kind: p.kind, pts: p.pts.map((v) => [v[0], v[1]]) }));
@@ -202,7 +206,7 @@ export function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts =
   const parked = opts.parked?.length ? parkedGrid(opts.parked, TP) : null;
   const raw2 = parked && TP ? densify(raw, 1.5) : raw;
   const tF = performance.now();
-  const fitted = grid ? fitToSurface(raw2, grid, fitStats, parked, opts.trace, TP, opts.roadsR !== false, opts.inBuilding && !opts.noSnap ? laneOffOf(net) : null, opts.noSnap ? null : opts.inBuilding, covered) : raw2;
+  const fitted = grid ? fitToSurface(raw2, grid, fitStats, parked, opts.trace, TP, opts.roadsR !== false, opts.inBuilding && !opts.noSnap ? laneOffOf(net) : null, opts.noSnap ? null : opts.inBuilding, covered, posts) : raw2;
   fitStats.fitMs = Math.round(performance.now() - tF);
   if (opts.trace) opts.trace.afterFit = fitted.map((p) => ({ id: p.id, kind: p.kind, pts: p.pts.map((v) => [v[0], v[1]]) }));
   // round 5: fitToSurface moves each lane on its own; lane-to-lane joins (continuations) are closed again
@@ -216,12 +220,16 @@ export function buildTrafficGraph(net, roads, feats, bounds, grid = null, opts =
   const KI = covered && net.streetKerbs?.length ? kerbIndex(net.streetKerbs) : null;
   // (and never into a drawn building it was clear of, a car body's half width round it: Rue de la Cueillette D8)
   const bodyIn = opts.inBuilding ? (x, z) => [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].some(([a, b]) => opts.inBuilding(x + a, z + b)) : null;
-  const kerbOk = KI ? (x0, z0, x1, z1) => { const d1 = KI.dist(x1, z1, KERB_CLEAR + 0.5); return d1 >= KERB_CLEAR || d1 >= KI.dist(x0, z0, KERB_CLEAR + 0.5); } : null;
+  // (claude/drive4, rule bollards-bound-lanes: nor nearer than BOLLARD_CLEAR to a surveyed bollard's run it was clear of)
+  const BI = covered && posts?.length ? kerbIndex(bollardLines(posts)) : null;
+  const bollOk = BI ? (x0, z0, x1, z1) => { const d1 = BI.dist(x1, z1, BOLLARD_CLEAR + 0.5); return d1 >= BOLLARD_CLEAR || d1 >= BI.dist(x0, z0, BOLLARD_CLEAR + 0.5); } : null;
+  const kerbOk1 = KI ? (x0, z0, x1, z1) => { const d1 = KI.dist(x1, z1, KERB_CLEAR + 0.5); return d1 >= KERB_CLEAR || d1 >= KI.dist(x0, z0, KERB_CLEAR + 0.5); } : null;
+  const kerbOk = kerbOk1 || bollOk ? (x0, z0, x1, z1) => (!kerbOk1 || kerbOk1(x0, z0, x1, z1)) && (!bollOk || bollOk(x0, z0, x1, z1)) : null;
   const kerbKeep = covered && (kerbOk || bodyIn) ? (x0, z0, x1, z1) => (!kerbOk || kerbOk(x0, z0, x1, z1)) && (!bodyIn || !bodyIn(x1, z1) || bodyIn(x0, z0)) : null;
   const src = roundKinks(fitted, keepClear, covered ? (p) => p.kind === "lane" && covered.has(p.id) : null, kerbKeep);
   fitStats.kinkMs = Math.round(performance.now() - tK);
   // (claude/street4: no junction turn through a building, a street tree or over the pavement, whichever fit laid it)
-  if (opts.model) fitStats.turnsRepaired = repairTurns(src.map((p, i) => (p === fitted[i] ? (src[i] = { ...p, pts: p.pts.map((v) => [v[0], v[1]]) }) : p)), blockedTest(opts.inBuilding ?? null, feats?.trees ?? null), grid ? drivableOn(grid) : null);
+  if (opts.model) fitStats.turnsRepaired = repairTurns(src.map((p, i) => (p === fitted[i] ? (src[i] = { ...p, pts: p.pts.map((v) => [v[0], v[1]]) }) : p)), blockedTest(opts.inBuilding ?? null, feats?.trees ?? null, posts), grid ? drivableOn(grid) : null);
   if (opts.trace) { opts.trace.src = src; opts.trace.raw = raw2; }
   // trafpark: the check along every driven path, junction connectors too: a parked car any path still touches goes
   let parkedKept = opts.parked || null;
@@ -682,13 +690,19 @@ function densify(paths, step) {
 }
 
 const FAR_SNAP = 14, FAR_RUN = 6;           // m: how far a lane off its street looks for the measured carriageway (class R)
-function fitToSurface(paths, G, st, parked = null, trace = null, TP = false, R38 = false, laneOff = null, inBuilding = null, skip = null) {
+function fitToSurface(paths, G, st, parked = null, trace = null, TP = false, R38 = false, laneOff = null, inBuilding = null, skip = null, posts = null) {
   const ok = (x, z) => {
     const i = Math.floor((x - G.x0) / G.step), j = Math.floor((z - G.z0) / G.step);
     if (i < 0 || j < 0 || i >= G.nx || j >= G.nz) return true;          // off the raster: leave it
     const c = G.data[j * G.nx + i] - 1;
     return c >= 0 && CARRIAGE[c];
   };
+  // (claude/drive4, rule bollards-bound-lanes: the surveyed bollards standing ON the carriageway (a build-out's fence,
+  // the tree pits of a parking strip, Av. Molière) are kept BOLLARD_CLEAR from the lane centre, as the model lanes do;
+  // posts null = ?drive4=old)
+  const PG = new Map(), pk = (i, j) => (i + 4096) * 8192 + (j + 4096);
+  for (const [x, z] of bollardPoints(posts)) { if (!ok(x, z)) continue; const k = pk(Math.floor(x / 2), Math.floor(z / 2)); let l = PG.get(k); if (!l) PG.set(k, (l = [])); l.push(x, z); }
+  const postNear = PG.size ? (x, z, r) => { const i0 = Math.floor(x / 2), j0 = Math.floor(z / 2), n = Math.ceil(r / 2); for (let i = i0 - n; i <= i0 + n; i++) for (let j = j0 - n; j <= j0 + n; j++) { const l = PG.get(pk(i, j)); if (l) for (let m = 0; m < l.length; m += 2) if ((l[m] - x) ** 2 + (l[m + 1] - z) ** 2 < r * r) return true; } return false; } : null;
   const fitsRoad = (x, z, nx, nz, s) => ok(x + nx * s, z + nz * s) && ok(x + nx * (s + 1), z + nz * (s + 1)) && ok(x + nx * (s - 1), z + nz * (s - 1));
   // (with parked cars: also clear of them; a point no shift clears keeps the road-only fit: a narrow stretch, given way on)
   let fits = fitsRoad;
@@ -705,6 +719,7 @@ function fitToSurface(paths, G, st, parked = null, trace = null, TP = false, R38
     const q = p.pts, n = q.length, off = new Float32Array(n), far = new Uint8Array(n);
     const how = trace || (TP && parked) ? new Uint8Array(n) : null;          // (audit: 0 no shift, 1 shifted clear of cars, 2 road-only fit, 3 none)
     if (trace) (trace.fit ??= new Map()).set(p.id, how);
+    let postSign = 0;             // (drive4: the side the lane passes the bollard run it is beside on, kept along the run)
     for (let k = 0; k < n; k++) {
       const [tx, tz] = tangent(q, k), nx = -tz, nz = tx, x = q[k][0], z = q[k][1];
       st.points++;
@@ -721,6 +736,20 @@ function fitToSurface(paths, G, st, parked = null, trace = null, TP = false, R38
         if (f === fitsPark) st.parkBlocked = (st.parkBlocked || 0) + 1;
       }
       if (!done) far[k] = 1;
+      // (drive4: the point the fit chose BOLLARD_CLEAR clear of the bollards too: the nearest such offset within 4 m on
+      // the run's side (the side with the more carriageway room where the run starts, then kept: point by point the
+      // nearest side flipped across a run along the lane, Av. Molière F1); none: as fitted (a run ACROSS the street, a
+      // closure, is the routing's, not the fit's))
+      if (!postNear) continue;
+      const o0 = off[k];
+      if (!postNear(x + nx * o0, z + nz * o0, BOLLARD_CLEAR)) { if (!postNear(x, z, 4)) postSign = 0; continue; }
+      if (!postSign) { const room = (sg) => { let t = 0; while (t < 8 && ok(x + nx * (o0 + sg * (t + 0.25)), z + nz * (o0 + sg * (t + 0.25)))) t += 0.25; return t; }; postSign = room(1) >= room(-1) ? 1 : -1; }
+      let pick = null;
+      for (const sg of [postSign, -postSign]) {
+        for (let s = 0.25; s <= 4 && pick == null; s += 0.25) { const v = o0 + sg * s; if (fitsRoad(x, z, nx, nz, v) && !postNear(x + nx * v, z + nz * v, BOLLARD_CLEAR) && (!parked || parked.clear(x + nx * v, z + nz * v))) pick = v; }
+        if (pick != null) { postSign = sg; break; }
+      }
+      if (pick != null) { off[k] = pick; st.postShift = (st.postShift || 0) + 1; if (how) how[k] = 1; }
     }
     // class R (rule 38, docs/ROADS_R.md "in a building"; with opts.inBuilding): a lane point with no carriageway within 9 m is a lane whose
     // OSM line runs far off the measured street (Ch. de Waterloo J6 1723, 546: ~10 m east of it, through the houses;
