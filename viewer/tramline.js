@@ -35,13 +35,15 @@ export const TRAM_ALLOC = new URLSearchParams(globalThis.location?.search || "")
 export const P11 = !/[?&]perf11=old(&|$)/.test(globalThis.location?.search || "");
 
 /** the rail-top height along a shape at q, averaged over +-3 m (1-2-3-2-1); railY(x, z, heading) the drawn rail top */
-export function makeYAlong(railY, alloc = TRAM_ALLOC) {
+export function makeYAlong(railY) {
+  const at = shapeAt, atInto = shapeAtInto;
   const TAPS = [[-3, 1], [-1.5, 2], [0, 3], [1.5, 2], [3, 1]];
   // (claude/allocrate2, ?tramalloc=old: for-of over TAPS + an array from at() per tap, every frame per drawn tram)
   const TAP_O = [-3, -1.5, 0, 1.5, 3], TAP_W = [1, 2, 3, 2, 1], yA = [0, 0, 0];
-  return alloc
-    ? (shape, q) => { let s = 0; for (let k = 0; k < 5; k++) { shapeAtInto(shape, q + TAP_O[k], yA); s += TAP_W[k] * railY(yA[0], yA[1], yA[2]); } return s / 9; }
-    : (shape, q) => { let s = 0; for (const [o, w] of TAPS) { const [x, z, h] = shapeAt(shape, q + o); s += w * railY(x, z, h); } return s / 9; };
+  const yAlong = TRAM_ALLOC
+    ? (shape, q) => { let s = 0; for (let k = 0; k < 5; k++) { atInto(shape, q + TAP_O[k], yA); s += TAP_W[k] * railY(yA[0], yA[1], yA[2]); } return s / 9; }
+    : (shape, q) => { let s = 0; for (const [o, w] of TAPS) { const [x, z, h] = at(shape, q + o); s += w * railY(x, z, h); } return s / 9; };
+  return yAlong;
 }
 /** one drawn tram's pose: poseTrip(shape, d, out) fills `out` as tramPose(layout, at along shape, d, out, false, the
  *  profile along shape or null) did (the old call, ?perf11=old, made both readers a tram) */
