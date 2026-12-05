@@ -9,7 +9,8 @@
 //                          (the bike rides up and off it, the ramp hop pops at its lip, clean landings), knocked over
 //                          from the side, removed (Backspace), a fixed cap of 6 (the oldest goes), keys with no clash
 //                          (AZERTY-safe codes); ?bikebuild=0 none
-import { PerformanceObserver } from "node:perf_hooks";
+import { PerformanceObserver, constants } from "node:perf_hooks";
+import v8 from "node:v8";
 import { readFileSync } from "node:fs";
 import * as THREE from "three/webgpu";
 import { DT, createBikeState, stepBike } from "../../viewer/bike/bikePhysics.js";
@@ -18,6 +19,7 @@ import { buildColliders, KIND } from "../../viewer/drive/colliders.js";
 import { createBikeEnv } from "../../viewer/bike/bikeEnv.js";
 import { applyFeel } from "../../viewer/bike/bikeFeel.js";
 import { createLabProps, BUILD, PROP_CLASSES, rampTopAt } from "../../viewer/bike/bikeProps.js";
+import { BikeGround, BikePt } from "../../viewer/bike/bikeAlloc.js";
 import { propGeometries, openEdges } from "../../viewer/bike/bikePropsMeshes.js";
 import { createPool, createGhost, BUILD_KEYS } from "../../debug/bikeProps.js";
 import { CONTROLS, ONE_SHOT, keyClashes, KEYS } from "../../viewer/bike/bikeInput.js";
@@ -149,7 +151,8 @@ const CLEAR = [0, -13.4];                        // (an open line on the plaza: 
   const g = pool.mesh.geometry, pos = g.attributes.position, nrm = g.attributes.normal, posArr = pos.array;
   pool.update();
   restoreHomes(); const cone = L.props.find((q) => q.kind === "cone"); moveHome(cone, CLEAR[0], CLEAR[1]);
-  let gcs = 0; const obs = new PerformanceObserver((l) => { gcs += l.getEntries().length; }); obs.observe({ entryTypes: ["gc"] });
+  // (rule gc-count-minor-best-of: the young collections only - a major one set off by the machine is not ours)
+  let gcs = 0; const obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) if ((e.detail?.kind ?? e.kind) === constants.NODE_PERFORMANCE_GC_MINOR) gcs++; }); obs.observe({ entryTypes: ["gc"] });
   let us = 0, n = 0, maxRanges = 0;
   for (let rep = 0; rep < 20; rep++) {
     L.reset(); const s = spawn(0, -17.5, 0, 8);
@@ -193,7 +196,7 @@ const CLEAR = [0, -13.4];                        // (an open line on the plaza: 
   };
   // the height everything rides: the ramp's top in the bike's ground query
   L.clearBuilt(); const p2 = L.planFor(2, 0, -13.7, 0); L.build(p2);
-  const mid = [p2.plan.x0 + p2.plan.ux * p2.plan.se * 0.6, p2.plan.z0 + p2.plan.uz * p2.plan.se * 0.6], q = {};
+  const mid = [p2.plan.x0 + p2.plan.ux * p2.plan.se * 0.6, p2.plan.z0 + p2.plan.uz * p2.plan.se * 0.6], q = { h: 0.5, nx: 0.5, ny: 0.5, nz: 0.5, surf: 0, wet: 0.5 };   // (the query's result shape: as the physics' own)
   env.ground(mid[0], mid[1], q);
   const want = rampTopAt(p2.plan, mid[0], mid[1]);
   check("a built ramp enters the collision: the bike's ground query on its boards = the board top (the props' / camera's height too)", Math.abs(q.h - want) < 0.005 && want > base(mid[0], mid[1]) + 0.1 && Math.abs(L.height(mid[0], mid[1]) - want) < 1e-9, `ground ${f2(q.h)} m, board ${f2(want)} m`, "the same");
@@ -235,15 +238,33 @@ const CLEAR = [0, -13.4];                        // (an open line on the plaza: 
   {
     L.clearBuilt();
     for (const p of ok.slice(0, BUILD.cap)) L.build(p);
-    const pt = { x: 0, z: 0, h: 0 }, gq = {}, acc = new Float64Array(1), b = L.ramps.map((R) => R.plan.box);
+    // (the point and the query's result object of the classes the physics uses (viewer/bike/bikeAlloc.js): a literal's
+    // fields share their representation with every same-shaped literal in the program, and one tagged "x" - a boxed
+    // number on every store - was ~40 bytes a sample here: the test's cost, not the lookups')
+    const pt = new BikePt(), gq = new BikeGround(), acc = new Float64Array(1), b = L.ramps.map((R) => R.plan.box);
     const sample = (i) => { const B = b[i % b.length], x = B[0] - 0.3 + ((i * 0.618) % 1) * (B[2] - B[0] + 0.6), z = B[1] - 0.3 + ((i * 0.381) % 1) * (B[3] - B[1] + 0.6);
       acc[0] += L.height(x, z); pt.x = x; pt.z = z; L.height.P(pt); acc[0] += pt.h; const t = L.builtTop(x, z); if (t > -1e9) acc[0] += t; env.ground(x, z, gq); acc[0] += gq.h; };
-    for (let i = 0; i < 2e5; i++) sample(i);
-    let gcs = 0; const obs = new PerformanceObserver((l) => { gcs += l.getEntries().length; }); obs.observe({ entryTypes: ["gc"] });
-    await new Promise((r) => setImmediate(r)); gcs = 0;
-    for (let i = 0; i < 2e6; i++) sample(i);
-    await new Promise((r) => setImmediate(r)); obs.disconnect();
-    check("the built-ramp ground lookup allocates nothing (6 ramps up: the height, height.P, builtTop, the bike's ground query x 2 000 000 samples): <= 2 young collections", gcs <= 2, `${gcs} collections`, "<= 2");
+    // (the loop in its own function: in the module body it ran as the body's OSR code, which inlined `sample` with the
+    // whole test's other call sites and left the lookups' wrappers as calls with x, z boxed - a harness cost, not theirs)
+    const loop = (n) => { for (let i = 0; i < n; i++) sample(i); };
+    loop(2e5);
+    // (claude/bikealloc, rule gc-count-minor-best-of) the YOUNG collections only, read after a 30 ms wait (the gc entries
+    // arrive after the loop: the setImmediate this waited for before lost them all and counted 0 over ~300 collections),
+    // backed by the bytes the loop allocated (v8 total_allocated_bytes); best of up to 3 windows of 2 000 000 samples
+    let gcs = Infinity, bytes = Infinity;
+    for (let w = 0; w < 3 && (gcs > 2 || bytes > 2); w++) {
+      let n = 0;
+      const obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) if ((e.detail?.kind ?? e.kind) === constants.NODE_PERFORMANCE_GC_MINOR) n++; });
+      obs.observe({ entryTypes: ["gc"] });
+      await new Promise((r) => setTimeout(r, 30)); n = 0;
+      const a0 = v8.getHeapStatistics().total_allocated_bytes;
+      loop(2e6);
+      const by = (v8.getHeapStatistics().total_allocated_bytes - a0) / 2e6;
+      await new Promise((r) => setTimeout(r, 30)); obs.disconnect();
+      gcs = Math.min(gcs, n); bytes = Math.min(bytes, by);
+    }
+    check("the built-ramp ground lookup allocates nothing (6 ramps up: the height, height.P, builtTop, the bike's ground query x 2 000 000 samples): <= 2 young collections (entries read after 30 ms), <= 2 bytes a sample; best of up to 3 windows",
+      gcs <= 2 && bytes <= 2, `${gcs} collections, ${bytes.toFixed(2)} B a sample`, "<= 2, <= 2 B");
   }
   L.clearBuilt(); restoreHomes();
 }

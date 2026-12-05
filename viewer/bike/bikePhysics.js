@@ -26,6 +26,7 @@
 // left = (cos h, -sin h), h grows turning left; lean > 0 = leaning left; pitch > 0 = nose up.
 
 import { edgeCell, segNearest, EDGE } from "./bikeEdges.js";
+import { BIKEALLOC, BikeGround, BikePt, stage, stageId } from "./bikeAlloc.js";
 import { TRICKS, createTrickState, trickStep, trickIdle, trickLand, trickReset, trickBusy } from "./bikeTricks.js";
 
 export const DT = 1 / 120;
@@ -432,7 +433,7 @@ export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04, we
   // (the five samples from ONE call site in a loop: V8 inlines the height function once, not five times; and when the
   // height / surface functions carry an OBJECT form (.P(pt): reads pt.x, pt.z, writes pt.h / returns the surface id),
   // no double ever crosses a call: g.P(pt, out) is what the physics calls (groundAt) - feel round 4, the zero-garbage step)
-  const H5 = new Float64Array(5), DX = [0, eps, -eps, 0, 0], DZ = [0, 0, 0, eps, -eps], HP = { x: 0.5, z: 0.5, h: 0.5 };
+  const H5 = new Float64Array(5), DX = [0, eps, -eps, 0, 0], DZ = [0, 0, 0, eps, -eps], HP = BIKEALLOC ? new BikePt() : { x: 0.5, z: 0.5, h: 0.5 };
   const hP = height.P || null, sP = surface.P || null;
   const g = (x, z, out) => {
     if (hP) for (let k = 0; k < 5; k++) { HP.x = x + DX[k]; HP.z = z + DZ[k]; hP(HP); H5[k] = HP.h; }
@@ -454,13 +455,41 @@ export function groundQuery(height, surface = () => SURF.asphalt, eps = 0.04, we
     if (wet) { HP.x = x; HP.z = z; wet(HP); out.wet = HP.h; } else out.wet = 0;
     return out;
   };
+  if (BIKEALLOC) {
+    // (claude/bikealloc, rule bike-lookups-no-garbage) the double form through the object form: a wrapper small enough
+    // for V8 to inline at its caller, so x and z are never boxed to enter the big body (~32 bytes a call when the body
+    // was not inlined); g.P is the same body as g: the same numbers
+    // (the body as a stage: never inlined into the caller, its budget kept for the caller's other lookups; it writes
+    // ONE result object of its own - the callers' result objects of other shapes made its stores polymorphic, a boxed
+    // number per field: ~80 bytes a call - and the wrapper, inlined at its caller, copies the fields into the caller's)
+    // (its result in a Float64Array, not an object: an object of the physics' result shape {h,nx,ny,nz,surf,wet} shares
+    // its map with every such literal (the physics' Q, a test's), whose fields go const -> mutable late; a store to a
+    // const double field writes a fresh HeapNumber: ~80 bytes a call in tools/bike/propsTest.mjs. Typed-array stores
+    // never box. The body is g.P's, expression for expression: the same numbers)
+    const GQ = new Float64Array(8), gP = g.P;
+    const gS = () => {
+      const x = GQ[0], z = GQ[1];
+      if (hP) for (let k = 0; k < 5; k++) { HP.x = x + DX[k]; HP.z = z + DZ[k]; hP(HP); H5[k] = HP.h; }
+      else for (let k = 0; k < 5; k++) H5[k] = height(x + DX[k], z + DZ[k]);
+      const gx = (H5[1] - H5[2]) / (2 * eps), gz = (H5[3] - H5[4]) / (2 * eps), L = Math.sqrt(1 + gx * gx + gz * gz);
+      GQ[2] = H5[0]; GQ[3] = -gx / L; GQ[4] = 1 / L; GQ[5] = -gz / L;
+      if (sP) { HP.x = x; HP.z = z; GQ[6] = sP(HP); } else GQ[6] = surface(x, z);
+      if (wet) { HP.x = x; HP.z = z; wet(HP); GQ[7] = HP.h; } else GQ[7] = 0;
+    };
+    const S_gS = stageId(gS);
+    const w = (x, z, out) => { GQ[0] = x; GQ[1] = z; stage(S_gS); out.h = GQ[2]; out.nx = GQ[3]; out.ny = GQ[4]; out.nz = GQ[5]; out.surf = GQ[6]; out.wet = GQ[7]; return out; };
+    w.hP = hP; w.P = gP;
+    return w;
+  }
   return g;
 }
 
 // (wet: claude/bikepuddles - a double from the start, 0.5 then 0: no field representation change mid-ride)
-const Q = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }];
-const QN = [{ h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }, { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }];
-const QS = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 };
+// (claude/bikealloc: of the class BikeGround, a map of their own - a literal's fields can be tagged by another literal)
+const qOf = () => { if (!BIKEALLOC) return { h: 0, nx: 0, ny: 1, nz: 0, surf: 0, wet: 0.5 }; const q = new BikeGround(); q.h = 0; q.nx = 0; q.ny = 1; q.nz = 0; return q; };
+const Q = [qOf(), qOf()];
+const QN = [qOf(), qOf()];
+const QS = qOf();
 for (const q of [...Q, ...QN, QS]) q.wet = 0;
 const RF = [0, 0], RU = [0, 0];
 
@@ -496,11 +525,11 @@ function slopeOf(q, fx, fz) { return clamp(-(q.nx * fx + q.nz * fz) / Math.max(0
  *  its doubles as arguments: a call V8 does not inline (stepBike calls the ground a dozen ways) boxes each of them; this
  *  small function is optimised on its own and inlines the ground query and its height function, and is called with
  *  objects only. Same for the face tests: their inputs in FP, their results in FP / FA. */
-const GP = { x: 0.5, z: 0.5 };
+const GP = BIKEALLOC ? new BikePt() : { x: 0.5, z: 0.5 };
 function groundAt(env, out) { const gp = env.groundP; return gp ? gp(GP, out) : env.ground(GP.x, GP.z, out); }
 /** the ground's HEIGHT at (GP.x, GP.z) alone (the face scans: 2 cm steps, a dozen a step - no normal, no surface; the
  *  height's object form when the ground has one) */
-const HT = { x: 0.5, z: 0.5, h: 0.5 };
+const HT = BIKEALLOC ? new BikePt() : { x: 0.5, z: 0.5, h: 0.5 };
 function heightAt(env) { const hp = env.heightP; if (hp) { HT.x = GP.x; HT.z = GP.z; hp(HT); return HT.h; } return groundAt(env, QS).h; }
 const FP = { x: 0.5, z: 0.5, x1: 0.5, z1: 0.5, fx: 0.5, fz: 0.5, maxD: 0.5, r: 0.5 };
 /** (claude/bikepolish, the ramp hop) is there a LIP ahead - a face that ends in the air (a kicker: the ground falls

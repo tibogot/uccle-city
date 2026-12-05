@@ -26,6 +26,10 @@
 // piece 2-8 cm under the LOWEST ground of its footprint: the joins rule) and its collider where a bike can hit it.
 // ?biketerrain=old: none of it (the flat lab ground, the old fence, no dressing) - features.js row biketerrain.
 
+import { stage, stageId } from "./bikeAlloc.js";
+// (claude/bikealloc) the stages' ids (bikeAlloc.js stage: called by id, never inlined into a caller)
+const S_eLoop = stageId(eLoop), S_eTrail = stageId(eTrail), S_eBowl = stageId(eBowl), S_eBanks = stageId(eBanks), S_vnoiseS = stageId(vnoiseS), S_tpLoop = stageId(tpLoop), S_tpTrail = stageId(tpTrail), S_tpBowl = stageId(tpBowl), S_tpLine = stageId(tpLine), S_tpDiy = stageId(tpDiy), S_tpPaths = stageId(tpPaths), S_jumpS = stageId(jumpS), S_rollerS = stageId(rollerS);
+
 const OLD = (typeof location !== "undefined" && /[?&]biketerrain=old(&|$)/.test(location.search)) || (typeof process !== "undefined" && process.env?.BIKETERRAIN_OLD === "1");
 /** the switch (node tests flip `on` and rebuild through their own child process) */
 export const TERRAIN_STATE = { on: !OLD };
@@ -159,6 +163,37 @@ export function terrainExtraInto(x, z, out, k = 0) {
 const EX = new Float64Array(1);
 /** the same as a number (the tests, the dressing's placement) */
 export function terrainExtra(x, z) { terrainExtraInto(x, z, EX, 0); return EX[0]; }
+// (claude/bikealloc, rule bike-lookups-no-garbage) the same relief with the point read from Q[0], Q[1]: each feature in
+// its own small stage (its helpers inline there), the point and the result through a scratch - no double crosses a call
+const EQ = new Float64Array(6);          // [x, z, loop, trail, bowl, banks]
+// (loopH written out here: its jump line / rollers through their own stages - jumpProfile and two arcUps spent its budget)
+const JQ = new Float64Array(2);          // [s, the line's height]
+function jumpS() { JQ[1] = jumpProfile(JQ[0]); }
+function rollerS() { JQ[1] = rollerAt(JQ[0]); }
+function eLoop() {
+  const x = EQ[0], z = EQ[1];
+  if (x < L.ax - LOOP_M || x > L.bx + LOOP_M || z < L.z - LOOP_M || z > L.z + LOOP_M) { EQ[2] = 0; return; }
+  const t = clamp((x - L.ax) / (L.bx - L.ax), 0, 1), px = L.ax + (L.bx - L.ax) * t;
+  const dx = x - px, dz = z - L.z, d = hyp(dx, dz), u = d - L.R, hw = L.w / 2;
+  const ang = t <= 0 || t >= 1 ? Math.atan2(Math.abs(dx), Math.abs(dz)) : 0, bw = sstep(0, 35 * D, ang);
+  const s = x - L.ax;
+  JQ[0] = s; stage(dz >= 0 ? S_jumpS : S_rollerS);
+  const line = (1 - bw) * JQ[1];
+  if (u >= -hw && u <= hw) { EQ[2] = loopSurf(u, bw, line); return; }
+  if (u > hw) { EQ[2] = loopSurf(hw, bw, line) * (1 - sstep(hw, hw + 2.0, u)); return; }
+  EQ[2] = loopSurf(-hw, bw, line) * (1 - sstep(-hw, -hw - 1.5, u));
+}
+function eTrail() { EQ[3] = trailH(EQ[0], EQ[1]); }
+function eBowl() { EQ[4] = bowlH(EQ[0], EQ[1]); }
+function eBanks() { EQ[5] = banksH(EQ[0], EQ[1]); }
+export function terrainExtraQ(Q, out, k) {
+  out[k] = 0;
+  if (!TERRAIN_STATE.on) return;
+  const x = Q[0], z = Q[1];
+  if (z < 11 && x > TERRAIN.west.x0) return;
+  EQ[0] = x; EQ[1] = z; stage(S_eLoop); stage(S_eTrail); stage(S_eBowl); stage(S_eBanks);
+  out[k] = EQ[2] + EQ[3] + EQ[4] + EQ[5];
+}
 
 // ---------------------------------------------------------------- the paint (dirt) and the wild edges
 const vh = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -168,6 +203,12 @@ function vnoise(x, z) {
   return a + (b - a) * uu + (c - a) * vv + (a - b - c + d) * uu * vv;
 }
 const ragged = (x, z, amp) => (vnoise(x * 0.35 + 3.1, z * 0.35) - 0.5) * amp * 2 + (vnoise(x * 1.3 + 9, z * 1.3) - 0.5) * amp * 0.6;
+// (claude/bikealloc) the noise through its own stage: vnoise (209 bytecodes + its 4 hashes) no longer spends the
+// caller's inlining budget; raggedN is the same expression as ragged around it
+const NZ = new Float64Array(3);
+function vnoiseS() { NZ[2] = vnoise(NZ[0], NZ[1]); }
+const vnoiseN = (x, z) => { NZ[0] = x; NZ[1] = z; stage(S_vnoiseS); return NZ[2]; };
+const raggedN = (x, z, amp) => (vnoiseN(x * 0.35 + 3.1, z * 0.35) - 0.5) * amp * 2 + (vnoiseN(x * 1.3 + 9, z * 1.3) - 0.5) * amp * 0.6;
 const sdRect = (x, z, x0, x1, z0, z1, r = 0) => {
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2 - r, hz = (z1 - z0) / 2 - r;
   const qx = Math.abs(x - cx) - hx, qz = Math.abs(z - cz) - hz;
@@ -195,6 +236,34 @@ export function terrainPaint(x, z) {
   const path = Math.min(sdSeg(x, z, 4, 30, 10, 37), sdSeg(x, z, 10, 45, gx, 52.6), sdSeg(x, z, -22, 36.5, -22, 34));
   dirt = Math.max(dirt, 1 - sstep(0.4, 0.95, path + ragged(x, z, 0.22)));
   return dirt;
+}
+// (claude/bikealloc) terrainPaint staged: the point in Q[0], Q[1] -> Q[2] (the same expressions, one stage each)
+const PT = new Float64Array(3);          // [x, z, dirt]
+function tpLoop() {
+  const x = PT[0], z = PT[1];
+  if (x > L.ax - LOOP_M - 2 && x < L.bx + LOOP_M + 2 && z > L.z - LOOP_M - 2 && z < L.z + LOOP_M + 2) {
+    const t = clamp((x - L.ax) / (L.bx - L.ax), 0, 1), d = hyp(x - (L.ax + (L.bx - L.ax) * t), z - L.z), u = Math.abs(d - L.R);
+    PT[2] = Math.max(PT[2], 1 - sstep(L.w / 2 + 1.3, L.w / 2 + 2.5, u + raggedN(x, z, 0.5)));
+  }
+}
+function tpTrail() { const x = PT[0], z = PT[1], T = TERRAIN.trail; PT[2] = Math.max(PT[2], 1 - sstep(T.hw + 0.5, T.hw + 1.5, sdSeg(x, z, T.ax, T.az, T.bx, T.bz) + raggedN(x, z, 0.45))); }
+function tpBowl() { const x = PT[0], z = PT[1], B = TERRAIN.bowl, rb = hyp(x - B.x, z - B.z); PT[2] = Math.max(PT[2], 1 - sstep(B.flat + 0.6, B.flat + 2.2, rb + raggedN(x, z, 0.6))); }
+function tpLine() {
+  const x = PT[0], z = PT[1], T = TERRAIN.trail, B = TERRAIN.bowl;
+  PT[2] = Math.max(PT[2], 1 - sstep(0.55, 1.1, sdSeg(x, z, T.bx, T.bz, B.x + T.ux * (B.R + 1.5), B.z + T.uz * (B.R + 1.5)) + raggedN(x, z, 0.25)));
+}
+function tpDiy() { const x = PT[0], z = PT[1], Dp = TERRAIN.diy; PT[2] = Math.max(PT[2], 1 - sstep(-0.4, 0.7, sdRect(x, z, Dp.x0, Dp.x1, Dp.z0, Dp.z1, Dp.r) + raggedN(x, z, 0.7))); }
+function tpPaths() {
+  const x = PT[0], z = PT[1], g = TERRAIN.gap, gx = (g.x0 + g.x1) / 2;
+  const path = Math.min(sdSeg(x, z, 4, 30, 10, 37), sdSeg(x, z, 10, 45, gx, 52.6), sdSeg(x, z, -22, 36.5, -22, 34));
+  PT[2] = Math.max(PT[2], 1 - sstep(0.4, 0.95, path + raggedN(x, z, 0.22)));
+}
+export function terrainPaintQ(Q) {
+  const x = Q[0], z = Q[1];
+  if (!TERRAIN_STATE.on || z < 9.5) { Q[2] = 0; return; }
+  PT[0] = x; PT[1] = z; PT[2] = 0;
+  stage(S_tpLoop); stage(S_tpTrail); stage(S_tpBowl); stage(S_tpLine); stage(S_tpDiy); stage(S_tpPaths);
+  Q[2] = PT[2];
 }
 /** 0 mown .. 1 overgrown: the banks, the fences' feet, the fine area's outer ring, the bowl's outer rim, round the
  *  young trees (the grass blades' length / dryness / flowers and where the weed clumps grow) */

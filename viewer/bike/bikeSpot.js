@@ -17,15 +17,19 @@
 //   north   a grassy hill (1.5 m, ~20 %): the slope; a dirt path up it
 //   round   a graffiti wall, a fence, a bench, bins, trees, Brussels terraces on the hills (the horizon never ends)
 import { SURF, groundQuery } from "./bikePhysics.js";
-import { puddleAt, PUDDLE_STATE } from "./bikePuddles.js";
+import { puddleAt, puddleAtQ, PUDDLE_STATE } from "./bikePuddles.js";
 import { EDGE, gardenEdges, stairEdges, handrailEdges, buildEdgeLayer, withStairRamps, benchEdges, benchPieces, BENCH } from "./bikeEdges.js";
 import { gardenPieces } from "../gardens/gardenClear.js";
 import { CORNER, stairSetProfile, CORNER_STEPS, cornerEdgeLines, cornerColliders, CORNER_SPOTS } from "./bikeCorner.js";
 // (claude/biketerrain, rule bike-terrain-one-field) the new relief + its dirt + the dressing: ONE height field, added here
-import { TERRAIN, TERRAIN_STATE, terrainExtraInto, terrainPaint, dressItems, dressCorners, YOUNG_TREES, fencesWithGap, JUMPS } from "./bikeTerrain.js";
+import { TERRAIN, TERRAIN_STATE, terrainExtraInto, terrainPaint, terrainExtraQ, terrainPaintQ, dressItems, dressCorners, YOUNG_TREES, fencesWithGap, JUMPS } from "./bikeTerrain.js";
+// (claude/bikealloc, rule bike-lookups-no-garbage) the allocation-free lookups (?bikealloc=old: the old ones)
+import { BIKEALLOC, stage, stageId } from "./bikeAlloc.js";
+// (claude/bikealloc) the stages' ids (bikeAlloc.js stage: called by id, never inlined into a caller)
+const S_surfS = stageId(surfS), S_dustS = stageId(dustS), S_terrainQ = stageId(terrainQ), S_heightQ = stageId(heightQ), S_vnoiseS = stageId(vnoiseS), S_paintQ = stageId(paintQ), S_thKeepA = stageId(thKeepA), S_thKeepB = stageId(thKeepB), S_thKeepC = stageId(thKeepC), S_thPlazaD = stageId(thPlazaD), S_thKeep = stageId(thKeep), S_thFar = stageId(thFar), S_thStadium = stageId(thStadium), S_thTable = stageId(thTable), S_thWhoops = stageId(thWhoops), S_thBerm = stageId(thBerm), S_thHill = stageId(thHill), S_vergeQ = stageId(vergeQ), S_pPlaza = stageId(pPlaza), S_pCorner = stageId(pCorner), S_pPump = stageId(pPump), S_pTable = stageId(pTable), S_pWhoops = stageId(pWhoops), S_pBerm = stageId(pBerm), S_pPaths = stageId(pPaths), S_pVerge = stageId(pVerge), S_pDrift = stageId(pDrift), S_pApron = stageId(pApron), S_wetQ = stageId(wetQ);
 
 const D = Math.PI / 180;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clamp =(v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 /** a quarter pipe's height s m from its foot (radius R, up to the top angle) */
@@ -230,7 +234,10 @@ function vergeInto(x, z) {
 export function vergeH(x, z) { vergeInto(x, z); return TX[0]; }
 /** the terrain alone (no solids): the far hills, the dirt features, the hill (+ claude/biketerrain: the new relief and
  *  the verge - viewer/bike/bikeTerrain.js terrainExtra: everything reads this one number) */
-export function terrainH(x, z) {
+// (claude/bikealloc) the double form: a wrapper under V8's 27-bytecode "small function" size, inlined at every caller
+// whatever its budget (x, z never boxed), the work in the stage; ?bikealloc=old: the function below
+export const terrainH = BIKEALLOC ? (x, z) => { GQ[0] = x; GQ[1] = z; stage(S_terrainQ); return GQ[2]; } : terrainHOld;
+function terrainHOld(x, z) {
   let h = farH(x, z);
   if (x > PT.ax - PT_M && x < PT.bx + PT_M && z > PT.z - PT_M && z < PT.z + PT_M) h += stadium(PT, x, z);
   h += tableH(x, z) + whoopsH(x, z) + bermH(x, z) + hillH(x, z);
@@ -246,7 +253,10 @@ export function solidAt(x, z) {
   return null;
 }
 /** THE height the bike rides (and the drawn surfaces: the ground mesh and the solids' tops) */
-export function spotHeight(x, z) {
+// (claude/bikealloc) the double form: a wrapper under V8's 27-bytecode "small function" size, inlined at every caller
+// whatever its budget (x, z never boxed), the work in the stage; ?bikealloc=old: the function below
+export const spotHeight = BIKEALLOC ? (x, z) => { GQ[0] = x; GQ[1] = z; stage(S_heightQ); return GQ[2]; } : spotHeightOld;
+function spotHeightOld(x, z) {
   for (let i = 0; i < SOLIDS.length; i++) {
     const S = SOLIDS[i];
     if (x >= S.x0 && x <= S.x1 && z >= S.zmin && z <= S.zmax) return profAt(S, (z - S.z0) * S.dir);
@@ -270,8 +280,15 @@ function vnoise(x, z) {
   return a + (b - a) * uu + (c - a) * vv + (a - b - c + d) * uu * vv;
 }
 const ragged = (x, z, amp = 0.9) => (vnoise(x * 0.35, z * 0.35) - 0.5) * amp * 2 + (vnoise(x * 1.3 + 7, z * 1.3) - 0.5) * amp * 0.6;
+// (claude/bikealloc) the noise through its own stage: vnoise (209 bytecodes + its 4 hashes) no longer spends the
+// caller's inlining budget; raggedN is the same expression as ragged around it
+const NZ = new Float64Array(3);
+function vnoiseS() { NZ[2] = vnoise(NZ[0], NZ[1]); }
+const vnoiseN = (x, z) => { NZ[0] = x; NZ[1] = z; stage(S_vnoiseS); return NZ[2]; };
+const raggedN = (x, z, amp = 0.9) => (vnoiseN(x * 0.35, z * 0.35) - 0.5) * amp * 2 + (vnoiseN(x * 1.3 + 7, z * 1.3) - 0.5) * amp * 0.6;
 /** -> [asphalt, concrete, dirt, gravel] weights 0..1 (grass = 1 - their sum); smooth over ~0.5 m */
-export function spotPaint(x, z, out = [0, 0, 0, 0]) {
+export const spotPaint = BIKEALLOC ? (x, z, out = [0, 0, 0, 0]) => { PQ[0] = x; PQ[1] = z; stage(S_paintQ); out[0] = PQ[3]; out[1] = PQ[4]; out[2] = PQ[5]; out[3] = PQ[6]; return out; } : spotPaintOld;
+function spotPaintOld(x, z, out = [0, 0, 0, 0]) {
   const Pz = P.plaza, Sl = P.slab;
   const dPlaza = sdRect(x, z, Pz.x0, Pz.x1, Pz.z0, Pz.z1, Pz.r) + ragged(x, z, 0.7);
   let asph = 1 - sstep(-0.3, 0.3, dPlaza);
@@ -312,7 +329,8 @@ export function spotPaint(x, z, out = [0, 0, 0, 0]) {
 }
 const PAINT = [0, 0, 0, 0];
 /** the surface the bike feels (bikePhysics SURF) */
-export function spotSurface(x, z) {
+export const spotSurface = BIKEALLOC ? (x, z) => { PQ[0] = x; PQ[1] = z; stage(S_surfS); return KIND_OUT[0]; } : spotSurfaceOld;
+function spotSurfaceOld(x, z) {
   const S = solidAt(x, z);
   if (S) return SURF.asphalt;              // (wood / concrete ride as asphalt: grip 0.95)
   const w = spotPaint(x, z, PAINT);
@@ -323,7 +341,8 @@ export function spotSurface(x, z) {
 
 /** (claude/bikepolish, rule bike-ground-fx) what the rear tyre throws up here: 0 nothing (asphalt, wood, grass), 1 a faint
  *  grey (concrete: the slab, the pavement, the concrete solids), 2 dirt, 3 gravel (debug/bikeSpotFx.js dustKind) */
-export function spotDustKind(x, z) {
+export const spotDustKind = BIKEALLOC ? (x, z) => { PQ[0] = x; PQ[1] = z; stage(S_dustS); return KIND_OUT[0]; } : spotDustKindOld;
+function spotDustKindOld(x, z) {
   const S = solidAt(x, z);
   if (S) return S.mat === "concrete" ? 1 : 0;
   const w = spotPaint(x, z, PAINT);
@@ -332,6 +351,166 @@ export function spotDustKind(x, z) {
   if (w[2] + w[3] >= 0.5) return w[3] > w[2] ? 3 : 2;
   return 0;
 }
+
+// ---------------------------------------------------------------- (claude/bikealloc) the lookups without garbage
+// (rule bike-lookups-no-garbage, ?bikealloc=old: the functions above as they were). V8 inlines a function's helpers only
+// up to a budget per optimised function; past it every call boxes its double arguments and its double result (a
+// HeapNumber each), and a closure made inside a function (stadium's surf, bermH's a) is a context + a closure per call,
+// even on the early return. The paint (10 ragged edges, 20 noise lookups, 9 distance fields) made ~560 bytes a call,
+// the ground query ~740 a sample. Here each heavy piece is its own small STAGE: it reads the point from a module scratch
+// (Float64Array), runs the very same expression (its helpers inline inside the stage's budget) and writes its result
+// back; the stages take no argument and return no double, so nothing is boxed whether V8 inlines them or not. The same
+// expressions in the same order: the same numbers bit for bit (tools/bike/groundAlloc.mjs: a sha256 of every result).
+const GQ = new Float64Array(3);          // the height: [x, z, h]
+const TH = new Float64Array(8);          // the terrain's terms: far, stadium, table, whoops, berm, hill, plazaD, keep
+const PQ = new Float64Array(7);          // the paint: [x, z, dPlaza, asph, conc, dirt, grav]
+const TQ = new Float64Array(3);          // terrainPaintQ's point and dirt
+/** stadium() without its closure, AS the stage: surf(uu) written out (roll the same expression, computed once); GQ's
+ *  point -> TH[1]. (It was a helper the stage called: at ~500 bytecodes it exceeds TurboFan's inlining limit (460), so
+ *  x, z and the result were boxed on every call: ~40 bytes a sample over the pump track) */
+function thStadium() {
+  const T = PT, x = GQ[0], z = GQ[1];
+  const t = clamp((x - T.ax) / (T.bx - T.ax), 0, 1), px = T.ax + (T.bx - T.ax) * t;
+  const dx = x - px, dz = z - T.z, d = hyp(dx, dz), u = d - T.R;
+  const ang = t <= 0 || t >= 1 ? Math.atan2(Math.abs(dx), Math.abs(dz)) : 0, bw = sstep(0, 35 * D, ang);
+  const hw = T.w / 2, inBand = u >= -hw && u <= hw, uu = inBand ? u : u > hw ? hw : -hw;
+  const a = clamp((uu + hw) / T.w, 0, 1);
+  const roll = T.amp * (1 - Math.cos(2 * Math.PI * (x - T.ax) / T.lambda)) * (1 - bw) * sstep(T.ax - 1, T.ax + 1.2, x) * (1 - sstep(T.bx - 1.2, T.bx + 1, x));
+  const s = 0.12 + T.berm * a * a * bw + roll;
+  if (inBand) { TH[1] = s; return; }
+  if (u > hw) { TH[1] = s * (1 - sstep(hw, hw + 2.0, u)); return; }
+  TH[1] = s * (1 - sstep(-hw, -hw - 1.5, u));
+}
+/** bermH() without its closure */
+function bermHN(x, z) {
+  const dx = x - BM.x, dz = z - BM.z;
+  if (dz < -1 || Math.abs(dx) > BM.R + BM.w / 2 + 2.2 || dz > BM.R + BM.w / 2 + 2.2) return 0;
+  const d = hyp(dx, dz), u = d - BM.R, hw = BM.w / 2;
+  let h;
+  if (u >= -hw && u <= hw) { const t = clamp((u + hw) / BM.w, 0, 1); h = BM.h * t * t; }
+  else if (u > hw) { const t = clamp((hw + hw) / BM.w, 0, 1); h = BM.h * t * t * (1 - sstep(hw, hw + 2.0, u)); }
+  else h = 0;
+  return h * sstep(-0.5, 1.5, dz);
+}
+function thFar() { TH[0] = farH(GQ[0], GQ[1]); }
+function thTable() { TH[2] = tableH(GQ[0], GQ[1]); }
+function thWhoops() { TH[3] = whoopsH(GQ[0], GQ[1]); }
+function thBerm() { TH[4] = bermHN(GQ[0], GQ[1]); }
+function thHill() { TH[5] = hillH(GQ[0], GQ[1]); }
+function thPlazaD() { const x = GQ[0], z = GQ[1], Pz = P.plaza; TH[6] = sdRect(x, z, Pz.x0, Pz.x1, Pz.z0, Pz.z1, Pz.r) + raggedN(x, z, 0.7); }   // (plazaD)
+// (the verge's keep: three rounded rectangles, one stage each - 3 x sdRect's 227 bytecodes overran one budget)
+const KQ = new Float64Array(3);
+function thKeepA() { const A = CORNER.area; KQ[0] = sstep(0.4, 1.6, sdRect(GQ[0], GQ[1], A.x0, A.x1, A.z0, A.z1, A.r)); }
+function thKeepB() { const Pz = P.plaza, Wl = P.wall; KQ[1] = sstep(0.3, 1.5, sdRect(GQ[0], GQ[1], Wl.x0 - 1, Wl.x1 + 1, Wl.z - 0.6, Pz.z0 + 0.5, 0.5)); }
+function thKeepC() { const Pz = P.plaza; KQ[2] = sstep(0.5, 1.7, sdRect(GQ[0], GQ[1], Pz.x1 + 0.5, Pz.x1 + 40, Pz.z0 - 40, 3.5, 0)); }
+function thKeep() { stage(S_thKeepA); stage(S_thKeepB); stage(S_thKeepC); TH[7] = KQ[0] * KQ[1] * KQ[2]; }
+/** vergeInto() staged: GQ's point -> TX[0] */
+function vergeQ() {
+  TX[0] = 0;
+  if (!TERRAIN_STATE.on) return;
+  const x = GQ[0], z = GQ[1], Pz = P.plaza, A = CORNER.area, Wl = P.wall;
+  if (x < Pz.x0 - VERGE.out1 - 1 || x > Pz.x1 + VERGE.out1 + 1 || z < Pz.z0 - VERGE.out1 - 1 || z > Pz.z1 + VERGE.out1 + 1) return;
+  if (x > Pz.x0 + 1.8 && x < Pz.x1 - 1.8 && z > Pz.z0 + 1.8 && z < Pz.z1 - 1.8) return;
+  if (x > A.x0 - 0.4 && x < A.x1 + 0.4 && z > A.z0 - 0.4 && z < A.z1 + 0.4) return;
+  if (x > Wl.x0 - 1 && x < Wl.x1 + 1 && z > Wl.z - 0.6 && z < Pz.z0 + 0.5) return;
+  if (x > Pz.x1 + 0.5 && z < 3.5) return;
+  stage(S_thPlazaD);
+  const d = TH[6];
+  if (d <= 0 || d >= VERGE.out1) return;
+  stage(S_thKeep);
+  TX[0] = -VERGE.drop * sstep(0, VERGE.in, d) * (1 - sstep(VERGE.out0, VERGE.out1, d)) * TH[7];
+}
+/** terrainH() staged: GQ's point -> GQ[2] */
+function terrainQ() {
+  const x = GQ[0], z = GQ[1];
+  stage(S_thFar);
+  let h = TH[0];
+  if (x > PT.ax - PT_M && x < PT.bx + PT_M && z > PT.z - PT_M && z < PT.z + PT_M) { stage(S_thStadium); h += TH[1]; }
+  stage(S_thTable); stage(S_thWhoops); stage(S_thBerm); stage(S_thHill);
+  h += TH[2] + TH[3] + TH[4] + TH[5];
+  if (TERRAIN_STATE.on) { terrainExtraQ(GQ, TX, 1); stage(S_vergeQ); h += TX[0] + TX[1]; }
+  GQ[2] = h;
+}
+function hProf(S) { GQ[2] = profAt(S, (GQ[1] - S.z0) * S.dir); }
+/** spotHeight() staged: GQ's point -> GQ[2] */
+function heightQ() {
+  const x = GQ[0], z = GQ[1];
+  for (let i = 0; i < SOLIDS.length; i++) {
+    const S = SOLIDS[i];
+    if (x >= S.x0 && x <= S.x1 && z >= S.zmin && z <= S.zmax) { hProf(S); return; }
+  }
+  stage(S_terrainQ);
+}
+// the object form (pt.x, pt.z -> pt.h): withStairRamps (spotHeightRamped) and the ground query take it
+if (BIKEALLOC) spotHeight.P = (pt) => { GQ[0] = pt.x; GQ[1] = pt.z; stage(S_heightQ); pt.h = GQ[2]; };
+// the paint's stages (each updates PQ: the same expressions as spotPaint)
+function pPlaza() {
+  const x = PQ[0], z = PQ[1], Pz = P.plaza, Sl = P.slab;
+  const dPlaza = sdRect(x, z, Pz.x0, Pz.x1, Pz.z0, Pz.z1, Pz.r) + raggedN(x, z, 0.7);
+  PQ[2] = dPlaza; PQ[3] = 1 - sstep(-0.3, 0.3, dPlaza);
+  const dSlab = sdRect(x, z, Sl.x0, Sl.x1, Sl.z0, Sl.z1, 0.05);
+  PQ[4] = 1 - sstep(-0.03, 0.03, dSlab);
+}
+function pCorner() { const A = CORNER.area; PQ[4] = Math.max(PQ[4], 1 - sstep(-0.03, 0.03, sdRect(PQ[0], PQ[1], A.x0, A.x1, A.z0, A.z1, A.r))); }
+function pPump() {
+  const x = PQ[0], z = PQ[1];
+  PQ[5] = 0;
+  if (x > PT.ax - PT_M - 2 && x < PT.bx + PT_M + 2 && z > PT.z - PT_M - 2 && z < PT.z + PT_M + 2) {
+    const t = clamp((x - PT.ax) / (PT.bx - PT.ax), 0, 1), d = hyp(x - (PT.ax + (PT.bx - PT.ax) * t), z - PT.z), u = Math.abs(d - PT.R);
+    PQ[5] = Math.max(PQ[5], 1 - sstep(PT.w / 2 + 1.4, PT.w / 2 + 2.6, u + raggedN(x, z, 0.5)));
+  }
+}
+function pTable() { const x = PQ[0], z = PQ[1]; PQ[5] = Math.max(PQ[5], 1 - sstep(-0.4, 0.6, sdRect(x, z, TB.xc - TB.w / 2 - 1.6, TB.xc + TB.w / 2 + 1.6, TB.zmin - 1.5, TB.zmax + 1.5, 1.5) + raggedN(x, z, 0.6))); }
+function pWhoops() { const x = PQ[0], z = PQ[1]; PQ[5] = Math.max(PQ[5], 1 - sstep(-0.4, 0.6, sdRect(x, z, WH.xc - 2.2, WH.xc + 2.2, WH.z0 - 1.5, WH.z1 + 1.5, 1.2) + raggedN(x, z, 0.6))); }
+function pBerm() { const x = PQ[0], z = PQ[1], d = hyp(x - BM.x, z - BM.z) - BM.R; if (z > BM.z - 2) PQ[5] = Math.max(PQ[5], (1 - sstep(BM.w / 2 + 1.2, BM.w / 2 + 2.4, Math.abs(d) + raggedN(x, z, 0.5))) * sstep(BM.z - 2, BM.z, z)); }
+function pPaths() {
+  const x = PQ[0], z = PQ[1];
+  const path = Math.min(sdSeg(x, z, -10, 8, -14, 12), sdSeg(x, z, -16, 16, -17, 10), sdSeg(x, z, 2, 11, 2, 21), sdSeg(x, z, 14, -2, 17, -3));
+  PQ[5] = Math.max(PQ[5], 1 - sstep(0.45, 1.0, path + raggedN(x, z, 0.25)));
+}
+function pVerge() {
+  const x = PQ[0], z = PQ[1], dPlaza = PQ[2];
+  const d = dPlaza > -0.8 && dPlaza < 2 ? dPlaza - raggedN(x + 17, z - 5, 0.18) : 9;
+  if (d > -0.4 && d < 1.6) PQ[5] = Math.max(PQ[5], (1 - sstep(0.05, 0.75, d)) * (0.55 + 0.45 * vnoiseN(x * 0.8 + 3, z * 0.8)));
+}
+function pDrift() { const x = PQ[0], z = PQ[1], dDrift = hyp(x - P.drift.x, z - P.drift.z) - P.drift.r + raggedN(x, z, 0.8); PQ[6] = 1 - sstep(-0.4, 0.4, dDrift); }
+function pApron() { const x = PQ[0], z = PQ[1]; PQ[6] = Math.max(PQ[6], (1 - sstep(-0.3, 0.5, sdRect(x, z, 13, 18, -9, 1, 1.5) + raggedN(x, z, 0.6))) * (1 - PQ[3])); }
+/** spotPaint() staged: PQ's point -> PQ[3..6] (asphalt, concrete, dirt, gravel) */
+function paintQ() {
+  stage(S_pPlaza); stage(S_pCorner); stage(S_pPump); stage(S_pTable); stage(S_pWhoops); stage(S_pBerm); stage(S_pPaths);
+  if (TERRAIN_STATE.on) { TQ[0] = PQ[0]; TQ[1] = PQ[1]; terrainPaintQ(TQ); PQ[5] = Math.max(PQ[5], TQ[2]); stage(S_pVerge); }
+  stage(S_pDrift); stage(S_pApron);
+  const asph = PQ[3];
+  let conc = PQ[4], dirt = PQ[5], grav = PQ[6];
+  conc *= 1;
+  dirt *= (1 - asph) * (1 - conc);
+  grav *= (1 - asph) * (1 - conc) * (1 - dirt);
+  PQ[4] = conc; PQ[5] = dirt; PQ[6] = grav;
+}
+/** spotSurface() staged: PQ's point -> the surface id */
+/** (the surface id / dust kind out of their stage: an int, through KIND_OUT) */
+const KIND_OUT = new Int32Array(1);
+function surfS() { KIND_OUT[0] = surfQ(); }
+function dustS() { KIND_OUT[0] = dustQ(); }
+function surfQ() {
+  if (solidAt(PQ[0], PQ[1])) return SURF.asphalt;
+  stage(S_paintQ);
+  if (PQ[3] + PQ[4] >= 0.5) return SURF.asphalt;
+  if (PQ[5] + PQ[6] >= 0.5) return SURF.dirt;
+  return SURF.grass;
+}
+/** spotDustKind() staged */
+function dustQ() {
+  const S = solidAt(PQ[0], PQ[1]);
+  if (S) return S.mat === "concrete" ? 1 : 0;
+  stage(S_paintQ);
+  if (PQ[4] >= 0.5) return 1;
+  if (PQ[3] >= 0.5) return 0;
+  if (PQ[5] + PQ[6] >= 0.5) return PQ[6] > PQ[5] ? 3 : 2;
+  return 0;
+}
+// the object form (pt.x, pt.z -> the surface id): the ground query's sP
+if (BIKEALLOC) spotSurface.P = (pt) => { PQ[0] = pt.x; PQ[1] = pt.z; stage(S_surfS); return KIND_OUT[0]; };
 
 // ---------------------------------------------------------------- furniture, the ledge, the walls (colliders + edges)
 export const SPOT_FURNITURE = { benches: [{ id: "spot:bench", piece: "bench_park", x: P.bench.x, y: 0, z: P.bench.z, yaw: P.bench.yaw }, ...CORNER.benches, CORNER.shelterBench] };
@@ -426,7 +605,9 @@ export function spotPuddleAt(x, z, out) {
 }
 const PW = { water: 0.5, rim: 0.5, mud: 0.5 };
 /** the object form for the bike's ground query (bikePhysics groundQuery `wet`: pt.h = the water) */
-export const spotWetP = (pt) => { spotPuddleAt(pt.x, pt.z, PW); pt.h = PW.water; };
+const WQ = new Float64Array(2);          // (claude/bikealloc) the point, read inside its own stage
+function wetQ() { if (solidAt(WQ[0], WQ[1])) { PW.water = 0; PW.rim = 0; PW.mud = 0; return; } puddleAtQ(WQ, PW); }   // (spotPuddleAt)
+export const spotWetP = BIKEALLOC ? (pt) => { WQ[0] = pt.x; WQ[1] = pt.z; stage(S_wetQ); pt.h = PW.water; } : (pt) => { spotPuddleAt(pt.x, pt.z, PW); pt.h = PW.water; };
 /** the ground query the bike rides (the stairs as a ramp for the wheels; the grip in the puddles) */
 export const spotGround = groundQuery(spotHeightRamped, spotSurface, 0.03, PUDDLE_STATE.on ? spotWetP : null);
 /** the handrail as drawn: the edge layer's rail line beside the flight */

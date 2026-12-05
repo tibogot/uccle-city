@@ -19,6 +19,8 @@
 import { PropWorld, PROP, poseMatrix } from "../props/propWorld.js";
 import { CONES, SPOT_PROPS, solidAt } from "./bikeSpot.js";
 import { groundQuery } from "./bikePhysics.js";
+import { BIKEALLOC, BikePt, stage, stageId } from "./bikeAlloc.js";
+const BQ = new Float64Array(3);          // (claude/bikealloc) builtTop's point and result
 
 export { SPOT_PROPS as BIKE_PROPS };
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
@@ -135,6 +137,23 @@ export function rampTopAt(r, x, z) {
   if (a >= r.se && a <= r.se + r.D && b >= -0.195 && b <= 0.195 && r.top > h) h = r.top;
   return h;
 }
+/** (claude/bikealloc) rampTopAt with the point in RT[0], RT[1] and the top out in RT[2]: the same body (BT() read
+ *  inline), an object its only argument - nothing boxed when V8 does not inline it (it did not, now and then: ~90 bytes
+ *  a sample over six ramps) */
+const RT = new Float64Array(3);
+function rampTopQ(r) {
+  const x = RT[0], z = RT[1];
+  const dx = x - r.x0, dz = z - r.z0, a = dx * r.ux + dz * r.uz, b = dx * r.wx + dz * r.wz;
+  let h = -Infinity;
+  if (a >= 0 && a <= r.aEnd && b >= -BUILD.plankW / 2 && b <= BUILD.plankW / 2) {
+    const t = BUILD.boardT, c = BUILD.chamfer;
+    let zp = a / r.cos, yp = t;
+    for (let it = 0; it < 2; it++) { yp = zp < c ? 0.004 + (t - 0.004) * zp / c : t; zp = (a + yp * r.sin) / r.cos; }
+    h = r.toeY + zp * r.sin + yp * r.cos;
+  }
+  if (a >= r.se && a <= r.se + r.D && b >= -0.195 && b <= 0.195 && r.top > h) h = r.top;
+  RT[2] = h;
+}
 
 /**
  * The lab's props + built ramps over the spot's ground. base(x, z) (with .P(pt) when it has one): the spot's height the
@@ -149,16 +168,41 @@ export function createLabProps({ base, surface, sets = () => [], solidAt: solidX
     for (const R of ramps) if (R.on && R.standing) { const b = R.plan.box; box[0] = Math.min(box[0], b[0]); box[1] = Math.min(box[1], b[1]); box[2] = Math.max(box[2], b[2]); box[3] = Math.max(box[3], b[3]); }
   };
   /** the built ramps' top at (x, z) (-Infinity: none) */
-  const builtTop = (x, z) => {
+  const builtTopOld = (x, z) => {
     if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) return -Infinity;
     let h = -Infinity;
     for (let i = 0; i < ramps.length; i++) { const R = ramps[i]; if (R.on && R.standing) { const t = rampTopAt(R.plan, x, z); if (t > h) h = t; } }
     return h;
   };
+  // (claude/bikealloc, rule bike-lookups-no-garbage) the same lookup as a STAGE: the point in BQ[0], BQ[1], the top out
+  // in BQ[2] (no double crosses a call; rampTopAt inlines inside it); builtTop / height / height.P wrap it
+  const builtTopS = () => {
+    const x = BQ[0], z = BQ[1];
+    if (x < box[0] || x > box[2] || z < box[1] || z > box[3]) { BQ[2] = -Infinity; return; }
+    let h = -Infinity;
+    RT[0] = x; RT[1] = z;
+    for (let i = 0; i < ramps.length; i++) { const R = ramps[i]; if (R.on && R.standing) { rampTopQ(R.plan); const t = RT[2]; if (t > h) h = t; } }
+    BQ[2] = h;
+  };
+  const S_builtTopS = BIKEALLOC ? stageId(builtTopS) : -1;
+  const builtTop = BIKEALLOC ? (x, z) => { BQ[0] = x; BQ[1] = z; stage(S_builtTopS); return BQ[2]; } : builtTopOld;
   // THE HEIGHT everything rides: the spot's + the built ramps (object form too: the bike's zero-garbage ground query)
-  const height = (x, z) => { const h = base(x, z), t = builtTop(x, z); return t > h ? t : h; };
   const bP = base.P || null;
-  height.P = (pt) => { if (bP) bP(pt); else pt.h = base(pt.x, pt.z); const t = builtTop(pt.x, pt.z); if (t > pt.h) pt.h = t; };
+  const heightPN = (pt) => { if (bP) bP(pt); else pt.h = base(pt.x, pt.z); BQ[0] = pt.x; BQ[1] = pt.z; stage(S_builtTopS); const t = BQ[2]; if (t > pt.h) pt.h = t; };
+  // (the double form through the object form: a wrapper under V8's 27-bytecode "small function" size, inlined at
+  // every caller - x, z never boxed; base.P = base(x, z) bit for bit: the same stages, the same stair cells)
+  // (both forms run the body as a stage: never inlined into the caller, which keeps its own inlining budget for the
+  // other wrappers - a caller asking height, height.P, builtTop and the ground query in one function inlined the first
+  // bodies and left the later wrappers as calls with x, z boxed: ~96 bytes a sample)
+  const HQ = new BikePt();     // (its own map: rule bike-lookups-no-garbage)
+  // (the stage works on HQ only: callers' points of other shapes would make its stores polymorphic - boxed numbers)
+  const heightPS = () => { heightPN(HQ); };
+  const S_heightPS = BIKEALLOC ? stageId(heightPS) : -1;
+  const height = BIKEALLOC
+    ? (x, z) => { HQ.x = x; HQ.z = z; stage(S_heightPS); return HQ.h; }
+    : (x, z) => { const h = base(x, z), t = builtTop(x, z); return t > h ? t : h; };
+  height.P = BIKEALLOC ? (pt) => { HQ.x = pt.x; HQ.z = pt.z; stage(S_heightPS); pt.h = HQ.h; }
+    : (pt) => { if (bP) bP(pt); else pt.h = base(pt.x, pt.z); const t = builtTop(pt.x, pt.z); if (t > pt.h) pt.h = t; };
   // (claude/bikepuddles) the puddles' water (wet(pt): pt.h = 0..1) - dry on a built ramp's boards / stack
   const wetP = wet ? (pt) => { const x = pt.x, z = pt.z; if (builtTop(x, z) > -Infinity) { pt.h = 0; return; } wet(pt); } : null;
   const ground = groundQuery(height, surface, 0.03, wetP);

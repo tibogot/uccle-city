@@ -16,6 +16,8 @@
 // and a uniform grid (CELL m) of segment ids, each segment listed in every cell its box + REACH touches: a query is one
 // cell's list. bytes(layer) = its memory.
 
+import { BIKEALLOC, BikePt } from "./bikeAlloc.js";
+
 /** sqrt(a^2 + b^2): not Math.hypot, which V8 does not inline: it boxes its result, an allocation a call (feel round 3) */
 const hyp = (a, b) => Math.sqrt(a * a + b * b);
 export const EDGE = { kerb: 0, ledge: 1, bench: 2, wall: 3, rail: 4, stair: 5 };
@@ -193,11 +195,15 @@ export function segNearest(E, s, x, z, out) {
 }
 
 // ------------------------------------------------------------------------------------------------ stairs as ramps
+class StairQ { constructor() { this.u = 0.5; this.len = 0.5; this.d = 0.5; this.tx = 0.5; this.tz = 0.5; this.y = 0.5; } }
 /** a height function with every stair of the layer replaced by a smooth ramp between its ends' heights (the wheels
  *  ride a slope; a riser is never a face): inside the flight's width the ramp, blended to the ground over `blend` m at
  *  the sides and the ends. stairAt(x, z) tells the bike it is on a stair (for the step buzz). */
 export function withStairRamps(height, E, { blend = 0.35, round = 0.6 } = {}) {
-  const q = { u: 0, len: 0, d: 0, tx: 0, tz: 0, y: 0 };
+  // (claude/bikealloc, rule bike-lookups-no-garbage: the scratch of a class of its own - a literal's fields share their
+  // representation with every same-shaped literal and went const / tagged: a boxed number on each store, ~3.7 bytes a
+  // ground sample over the lab's built ramps near the stairs; ?bikealloc=old the literals)
+  const q = BIKEALLOC ? new StairQ() : { u: 0, len: 0, d: 0, tx: 0, tz: 0, y: 0 };
   const stairs = [];
   for (let s = 0; s < E.n; s++) if (E.lineType[E.segLine[s]] === EDGE.stair) stairs.push(s);
   if (!stairs.length) return height;
@@ -235,7 +241,7 @@ export function withStairRamps(height, E, { blend = 0.35, round = 0.6 } = {}) {
     }
     pt.h = best;
   };
-  const TP = { x: 0.5, z: 0.5, h: 0.5 };
+  const TP = BIKEALLOC ? new BikePt() : { x: 0.5, z: 0.5, h: 0.5 };
   const h = (x, z) => { const base = height(x, z), list = listAt(x, z); if (!list) return base; TP.x = x; TP.z = z; TP.h = base; blendRampP(TP, list); return TP.h; };
   // the object form (pt.x, pt.z -> pt.h: no doubles across calls; groundQuery uses it): the base's own object form when
   // it has one; the stair cells read inline (only near a stair does the blend run)
