@@ -23,7 +23,8 @@ import { heroBVH } from "../heroBVH.js";
 import { parkedCarRing } from "../drive/driveMode.js";
 import { PROPS_ON, cityProps } from "../props/cityProps.js";
 import { traceCol } from "../tileTrace.js";
-import { STEPS_OLD, stepPrisms } from "./stepColliders.js";   // (claude/collide3, rule stairs-climbable) the drawn door steps
+import { STEPS_OLD, stepPrisms } from "./stepColliders.js";
+import { boxRing } from "./boxRing.js";                   // (claude/perf11: the instance's corners without arrays)   // (claude/collide3, rule stairs-climbable) the drawn door steps
 
 const DATA = new URL("../../data/tiles/", import.meta.url);
 // instanced props by mesh name: "mesh" = its real triangles into the BVH (open shapes), "prop" = a box for body +
@@ -152,12 +153,8 @@ async function buildCityCollision({ scene, world, log, lazy = false, manifest: m
         o.set(0, 0, 0).applyMatrix4(W);
         if (EDGE_OLD ? !inTile(o.x, o.z) : !nearTile(o.x, o.z)) continue;   // (collisions round 2: the tile's own pieces over its edge too)
         if (kind === "pole") { posts.circles.push({ x: o.x, z: o.z, r: 0.14, base: o.y - 2, top: o.y + 6 }); continue; }
-        const ring = [];
-        let y0 = Infinity, y1 = -Infinity;
-        for (const [cx, cz] of [[bb.min.x, bb.min.z], [bb.max.x, bb.min.z], [bb.max.x, bb.max.z], [bb.min.x, bb.max.z]]) {
-          v.set(cx, bb.min.y, cz).applyMatrix4(W); ring.push([v.x, v.z]); y0 = Math.min(y0, v.y);
-          v.set(cx, bb.max.y, cz).applyMatrix4(W); y1 = Math.max(y1, v.y);
-        }
+        const ring = [], yy = boxRing(bb, W, v, ring);
+        let y0 = yy[0], y1 = yy[1];
         const car = m.name === "parked-cars" ? m.userData.cars?.[i] : null;
         if (car) {                                                   // the car as it is now (another type may have parked in)
           ring.splice(0, 4, ...parkedCarRing(car));
