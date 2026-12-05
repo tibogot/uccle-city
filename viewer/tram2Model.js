@@ -27,10 +27,15 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import { env } from "./lighting.js";
 import { SMOOTH, ditherNoise } from "./lodFade.js";
-import { makeSignAtlas, LED, tramPose, headsignText } from "./tramModel.js";
+import { makeSignAtlas, LED, tramPose, tramPoseReuse, headsignText } from "./tramModel.js";
 import { withAOKtx2 } from "./aoTexture.js";
 import { InstancePrev } from "./instMotion.js";   // --- instmotion: per-piece motion vectors for the TAAU (docs/UPSCALE.md)
-export { tramPose, headsignText };
+export { tramPose, tramPoseReuse, headsignText };
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) the fleet's add() / begin() / end() without per-tram
+ *  garbage: the heights list written by index, one put function (was a closure a tram), the per-instance values written
+ *  by index (were two 4-float arrays a piece and LOD), the LOD found by a loop (was a findIndex closure), the meshes'
+ *  rows listed once: the same instance buffers */
+export const P11 = !/[?&]perf11=old(&|$)/.test(globalThis.location?.search || "");
 
 /** smooth LOD: half-width of the cross-fade band at each switch (a share of its distance), the far fade-out (m) */
 const LOD_BANDS = [0.12, 0.08], FADE_END = 150;
@@ -344,6 +349,26 @@ export function createTramFleet(model, parent, maxTrams = 40) {
   let cam = null, eye = null, lodScale = 1, forced = -1;
   const stats = { trams: 0, perLod: [0, 0, 0], culled: 0 };
   const placed = [];      // per piece of the current tram: [y, pitch]
+  const flat = [];        // (P11) every row of every LOD, in Object.values order
+  for (const row of meshes) for (const r of Object.values(row)) flat.push(r);
+  // (P11) add()'s per-tram state for put()
+  let cPose = null, cKid = -1, cSign = 0, cBrake = 0, cR = 0, cL = 0;
+  const put11 = (kk, fade) => {
+    const row = meshes[kk], pose = cPose, kid = cKid, sign = cSign, brake = cBrake, dR = cR, dL = cL;
+    for (let i = 0; i < pose.length; i++) {
+      const p = pose[i], r = row[p.piece];
+      if (!r || r.n >= r.mesh.instanceMatrix.count) continue;
+      q.setFromAxisAngle(up, p.yaw); qp.setFromAxisAngle(zAx, placed[i * 2 + 1]); q.multiply(qp);
+      M.compose(v.set(p.x, placed[i * 2], p.z), q, one);
+      r.mesh.setMatrixAt(r.n, M);
+      if (kid >= 0) prev.put(r.mesh, r.n, kid + i, 0, p.x, placed[i * 2], p.z, p.yaw);   // --- instmotion
+      const A = r.inst.array, B = r.inst2.array, o = r.n * 4;
+      A[o] = p.lead ? 1 : 0; A[o + 1] = sign; A[o + 2] = p.angle || 0; A[o + 3] = fade;
+      if (p.flip) { B[o] = dL; B[o + 1] = dR; } else { B[o] = dR; B[o + 1] = dL; }
+      B[o + 2] = brake; B[o + 3] = p.yaw;
+      r.n++;
+    }
+  };
   return {
     meshes, stats,
     set lodScale(s) { lodScale = s; },
@@ -351,7 +376,8 @@ export function createTramFleet(model, parent, maxTrams = 40) {
     begin(camera, camPos = null) {
       cam = camera; eye = camera ? camera.position : camPos;
       if (cam) { pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(pm); }
-      for (const row of meshes) for (const r of Object.values(row)) r.n = 0;
+      if (P11) for (let i = 0; i < flat.length; i++) flat[i].n = 0;
+      else for (const row of meshes) for (const r of Object.values(row)) r.n = 0;
       prev.begin(eye ?? camPos ?? v.set(0, 0, 0));                 // --- instmotion
       stats.trams = 0; stats.perLod = [0, 0, 0]; stats.culled = 0;
     },
@@ -368,7 +394,8 @@ export function createTramFleet(model, parent, maxTrams = 40) {
       let fadeA = 0, kB = -1, fadeB = 0;
       if (eye && k < 0) {
         const dist = eye.distanceTo(sphere.center) / lodScale;
-        k = TRAM_LODS.findIndex((l) => dist < l.until);
+        if (P11) { k = -1; for (let j = 0; j < TRAM_LODS.length; j++) if (dist < TRAM_LODS[j].until) { k = j; break; } }
+        else k = TRAM_LODS.findIndex((l) => dist < l.until);
         if (SMOOTH) {
           const last = TRAM_LODS.length - 1, end = TRAM_LODS[last].until;
           for (let j = 0; j < last; j++) {
@@ -381,6 +408,24 @@ export function createTramFleet(model, parent, maxTrams = 40) {
       }
       if (k < 0) k = 0;
       // heights and pitch once per piece (both LODs of a cross-fade use them)
+      if (P11) {
+        let j = 0;
+        for (let i = 0; i < pose.length; i++) {
+          const p = pose[i];
+          if (p.y != null) { placed[j++] = p.y; placed[j++] = p.pitch || 0; continue; }
+          const h = HALF[p.piece] || 0;
+          if (!h) { placed[j++] = ground(p.x, p.z); placed[j++] = 0; continue; }
+          const dx = Math.cos(p.yaw) * h, dz = -Math.sin(p.yaw) * h;
+          const yf = ground(p.x + dx, p.z + dz), yr = ground(p.x - dx, p.z - dz);
+          placed[j++] = (yf + yr) / 2; placed[j++] = Math.atan2(yf - yr, 2 * h);
+        }
+        cPose = pose; cKid = kid; cSign = sign; cBrake = brake; cR = doors ? doors[0] : 0; cL = doors ? doors[1] : 0;
+        put11(k, fadeA);
+        if (kB >= 0) put11(kB, fadeB);
+        cPose = null;
+        stats.trams++; stats.perLod[k]++;
+        return k;
+      }
       placed.length = 0;
       for (const p of pose) {
         if (p.y != null) { placed.push(p.y, p.pitch || 0); continue; }      // tramPose(..., yAt): hinged on the track profile
@@ -412,6 +457,18 @@ export function createTramFleet(model, parent, maxTrams = 40) {
     },
     end() {
       prev.end();                                                  // --- instmotion
+      if (P11) {
+        for (let i = 0; i < flat.length; i++) {
+          const r = flat[i];
+          r.mesh.count = r.n; r.mesh.visible = r.n > 0;
+          if (r.n) {
+            r.mesh.instanceMatrix.clearUpdateRanges(); r.mesh.instanceMatrix.addUpdateRange(0, r.n * 16); r.mesh.instanceMatrix.needsUpdate = true;
+            r.inst.clearUpdateRanges(); r.inst.addUpdateRange(0, r.n * 4); r.inst.needsUpdate = true;
+            r.inst2.clearUpdateRanges(); r.inst2.addUpdateRange(0, r.n * 4); r.inst2.needsUpdate = true;
+          }
+        }
+        return;
+      }
       for (const row of meshes) for (const r of Object.values(row)) {
         r.mesh.count = r.n; r.mesh.visible = r.n > 0;     // (an empty instanced mesh still costs a draw per pass)
         if (r.n) {

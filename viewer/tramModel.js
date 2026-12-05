@@ -319,6 +319,70 @@ export function tramPose(layout, at, d, out = [], leadRear = false, yAt = null) 
   return out;
 }
 
+/** (claude/perf11, rule per-frame-scratch) tramPose() into the SAME piece objects of `out` as its last call (the city's
+ *  trams: viewer/tramline.js, every drawn tram every frame; ?perf11=old there = tramPose): the same pieces, the same
+ *  fields and numbers in the same order, written in place; the modules' working records are module scratch, the track
+ *  read by index (at() may return one reused array). The first call for an `out` (or another layout / yAt mode, or an
+ *  `out` changed by someone else) is tramPose() itself, which makes the objects. A caller that keeps pieces between
+ *  calls uses tramPose(). */
+const _poseOf = new WeakMap(), _mods = [], _has = [];
+const modRec = (i) => (_mods[i] ??= { ox: 0, oz: 0, h: 0, L: 0, fx: 0, fz: 0, rx: 0, rz: 0, pitch: 0, oy: 0, fy: 0, ry: 0 });
+export function tramPoseReuse(layout, at, d, out, leadRear = false, yAt = null) {
+  const M = layout.modules, hasY = yAt !== null, k0 = _poseOf.get(out);
+  if (!k0 || k0.layout !== layout || k0.hasY !== hasY || k0.n !== out.length || k0.lead !== leadRear) {
+    tramPose(layout, at, d, out, leadRear, yAt);
+    _poseOf.set(out, { layout, hasY, n: out.length, lead: leadRear });
+    return out;
+  }
+  let w = 0;
+  for (let i = 0; i < M.length; i++) {
+    const m = M[i];
+    if (m.bogie == null) { _has[i] = false; continue; }
+    const sb = d - (m.front + m.bogie);
+    const a = at(sb), bx = a[0], bz = a[1], h = a[2];
+    const dx = Math.cos(h), dz = -Math.sin(h), c = m.bogie - m.length / 2;
+    const ox = bx + dx * c, oz = bz + dz * c, mod = modRec(i);
+    mod.ox = ox; mod.oz = oz; mod.h = h; mod.L = m.length; mod.fx = ox + dx * m.length / 2; mod.fz = oz + dz * m.length / 2; mod.rx = ox - dx * m.length / 2; mod.rz = oz - dz * m.length / 2;
+    const bogie = out[w++];
+    bogie.x = bx; bogie.z = bz; bogie.yaw = h; bogie.flip = false;
+    if (hasY) {
+      const yb = yAt(sb), g = (yAt(sb + 1) - yAt(sb - 1)) / 2, sp = g / Math.sqrt(1 + g * g);
+      mod.pitch = Math.atan(g); mod.oy = yb + c * sp; mod.fy = mod.oy + sp * m.length / 2; mod.ry = mod.oy - sp * m.length / 2;
+      bogie.y = yb; bogie.pitch = mod.pitch;
+    }
+    _has[i] = true;
+  }
+  for (let i = 0; i < M.length; i++) {
+    if (_has[i]) continue;
+    const a = _mods[i - 1], b = _mods[i + 1], mod = modRec(i);
+    mod.ox = (a.rx + b.fx) / 2; mod.oz = (a.rz + b.fz) / 2; mod.h = Math.atan2(-(a.rz - b.fz), a.rx - b.fx);
+    mod.L = M[i].length; mod.fx = a.rx; mod.fz = a.rz; mod.rx = b.fx; mod.rz = b.fz;
+    if (hasY) {
+      const run = Math.hypot(a.rx - b.fx, a.rz - b.fz) || 1;
+      mod.oy = (a.ry + b.fy) / 2; mod.fy = a.ry; mod.ry = b.fy; mod.pitch = Math.atan2(a.ry - b.fy, run);
+    }
+  }
+  for (let i = 0; i < M.length; i++) {
+    const p = _mods[i], m = M[i];
+    const piece = out[w++];
+    piece.piece = m.piece; piece.x = p.ox; piece.z = p.oz; piece.yaw = p.h + (m.flip ? Math.PI : 0); piece.flip = m.flip; piece.lead = leadRear ? i === M.length - 1 : i === 0;
+    if (hasY) { piece.y = p.oy; piece.pitch = m.flip ? -p.pitch : p.pitch; }
+    if (m.panto != null) {
+      const dx = Math.cos(p.h), dz = -Math.sin(p.h), pp = out[w++];
+      pp.x = p.ox + dx * m.panto; pp.z = p.oz + dz * m.panto; pp.yaw = p.h; pp.flip = false;
+      if (hasY) { pp.y = p.oy + Math.sin(p.pitch) * m.panto; pp.pitch = 0; }
+    }
+    if (i < M.length - 1) {
+      const q = _mods[i + 1];
+      let dh = q.h - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      const bel = out[w++];
+      bel.x = (p.rx + q.fx) / 2; bel.z = (p.rz + q.fz) / 2; bel.yaw = p.h + dh / 2; bel.flip = false; bel.angle = dh;
+      if (hasY) { bel.y = (p.ry + q.fy) / 2; bel.pitch = (p.pitch + q.pitch) / 2; }
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------ the fleet
 /** InstancedMeshes per piece type and LOD for up to `maxTrams` trams. Per frame: begin(camera); add(pose, ground,
  *  {lead, sign, lod}) per tram; end(). */
