@@ -25,7 +25,8 @@ import { prepRail, heroBridgeNames, abutmentFill, underpassCut, underpassGround,
 import { tileTrafficGraph } from "./traffic/tileTraffic.js";
 import { widthParking } from "./streets/parkPlace.js";
 import { streetFit } from "./streets/fitCore.js";
-import { carriageway } from "./streets/carriageway.js";
+import { carriageway, notDriven } from "./streets/carriageway.js";
+import { fixCentreLines, corridorTests } from "./streets/corridorSnap.js";
 import { treesOffCarriageway, paintedDriveLanes, pathCorridor, trunkMargin } from "./streets/roadTrees.js";
 import { paintedLaneCentre, roadFrameOf } from "./streets/lineFit.js";
 import { squeezeDeckLanes } from "./rail/roadDeck.js";
@@ -445,6 +446,13 @@ export async function buildTileData(entry, base) {
     surf.surfVote.fillUntagged();
   }
   if (tunnels?.length) tunnelRoads(roads, tunnels);                 // the lanes through the bores
+  // (claude/drive5, rules centre-line-drawn / centre-line-corridor / car-ways-open, docs/DRIVECHECK.md round 5) the OSM
+  // centre lines out of the buildings, before anything reads them: every carriageway test walks the drawn alignment, a
+  // stale stretch through a block moves into the open corridor (the measured carriageway first), a building passage / a
+  // dead-end alley no car fits / a piece those cut off leave the car graph (viewer/streets/corridorSnap.js; the UrbIS
+  // footprints as fetched, every building, the measured street surfaces); ?drive5=old (entry.drive5 false): as before
+  const centreFix = entry.drive5 !== false ? await step("centre lines", () => fixCentreLines(roads, corridorTests({ bDoc, surf: surf || surfDoc, bounds }), { notDriven })) : null;
+  if (centreFix) roads.centreFix = centreFix.stats;
   const hm = new Heightmap(tHdr, tBuf);
   // measured markings (pipeline/build_markings.py): crossings, stop lines, lines, OSM crossing / control nodes
   const paint = entry.paint || PAINT;

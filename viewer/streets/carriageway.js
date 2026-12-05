@@ -11,8 +11,23 @@
 //     nearest  the nearest OSM road centre point: { d, px, pz, ux, uz, half (carriageway half width), road }
 // Footways, paths, cycleways, service roads and steps are not carriageways (a lane through a car park is not either).
 import { ROAD_TYPES } from "../../vendor/roads/roadCrossSection.js";
+import { roadArc } from "./corridorSnap.js";
 
 export const NOT_DRIVEN = new Set(["footway", "path", "cycleway", "steps", "pedestrian", "bridleway", "track", "service", "corridor", "platform"]);
+/** (claude/drive5, rule car-ways-open) not a car way: a footway / path / service ... (NOT_DRIVEN), or a road the tile's
+ *  network took off the car graph (viewer/streets/corridorSnap.js meta.carOff: a building passage we do not build, a
+ *  dead-end alley no car fits, a piece those cut off) */
+export const notDriven = (meta) => NOT_DRIVEN.has(meta?.highway) || !!meta?.carOff;
+// (a road's drawn line, kept per road object while its PIs and ends are the same: the main thread builds the test for
+// the gardens, the signal posts, the tram poles of one tile from the same posted roads, 2-4 ms a tile each time)
+const arcMemo = new WeakMap();
+function drawnLine(r, N) {
+  const A = N.get(r.a), B = N.get(r.b), m = arcMemo.get(r);
+  if (m && m.pts === r.pts && m.ax === A?.x && m.az === A?.z && m.bx === B?.x && m.bz === B?.z) return m.line;
+  const line = roadArc(r, N, 2).map(([x, z]) => ({ x, z }));
+  arcMemo.set(r, { pts: r.pts, ax: A?.x, az: A?.z, bx: B?.x, bz: B?.z, line });
+  return line;
+}
 const CARRIAGE = new Set([0, 1, 3]);      // viewer/surfaces.js SURF_CLASS: roadway, tramRoad, parking
 const LANES = new Set([0, 1]);            // lanesOnly: the driven lanes (a bike box or a sign in a parking bay is fine)
 const CELL = 16;
@@ -33,12 +48,20 @@ export function carriageway(roads, { classAt = null, onDeck = null, lanesOnly = 
   const CLS = lanesOnly ? LANES : CARRIAGE;
   const N = new Map((roads?.nodes || []).map((n) => [n.id, n]));
   const segs = [], grid = new Map(), key = (i, j) => `${i},${j}`;
+  // (claude/drive5, rule centre-line-drawn: roads.centreArcs (the tile worker's corridorSnap.js) = the band follows the
+  // road the engine draws, its alignment through the PIs, not the PI polygon (which runs outside every bend, through the
+  // houses on a tight one: C5 Rue de la Magnanerie, D5 Rue Rittweger); ?drive5=old: the PI polygon)
+  const arcs = !!roads?.centreArcs;
   for (const r of roads?.roads || []) {
-    if (NOT_DRIVEN.has(r.meta?.highway)) continue;
-    const pts = [N.get(r.a), ...(r.pts || []), N.get(r.b)].filter(Boolean);
+    if (notDriven(r.meta)) continue;
+    const poly = [N.get(r.a), ...(r.pts || []), N.get(r.b)].filter(Boolean);
     const [hl, hr] = carriageHalf(r), h = Math.max(hl, hr);
-    for (let k = 1; k < pts.length; k++) {
-      const a = pts[k - 1], b = pts[k], s = { ax: a.x, az: a.z, bx: b.x, bz: b.z, hl, hr, road: r };
+    // (with arcs: the drawn line is the band's line (nearest), and the full band's inside() keeps the PI polygon too: the
+    // street-model lanes of an unmeasured street follow its OSM polyline (data/roads/network.json), and with the drawn
+    // line alone they read as off the street at every bend (streetlanes carriage 105 -> 138 m, B6 Fleurbeekstraat); the
+    // driven band (lanesOnly: the furniture move, the census's depth) is the drawn line alone)
+    for (const [pts, polyOnly] of arcs ? [[drawnLine(r, N), false], ...(lanesOnly ? [] : [[poly, true]])] : [[poly, false]]) for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1], b = pts[k], s = { ax: a.x, az: a.z, bx: b.x, bz: b.z, hl, hr, road: r, polyOnly };
       const id = segs.push(s) - 1;
       for (let i = Math.floor((Math.min(a.x, b.x) - h) / CELL); i <= Math.floor((Math.max(a.x, b.x) + h) / CELL); i++)
         for (let j = Math.floor((Math.min(a.z, b.z) - h) / CELL); j <= Math.floor((Math.max(a.z, b.z) + h) / CELL); j++) {
@@ -50,7 +73,7 @@ export function carriageway(roads, { classAt = null, onDeck = null, lanesOnly = 
     let best = null;
     for (const id of grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) {
       const s = segs[id], dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz;
-      if (L2 < 1e-6) continue;
+      if (L2 < 1e-6 || s.polyOnly) continue;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2));
       const px = s.ax + dx * t, pz = s.az + dz * t, d = Math.hypot(x - px, z - pz), L = Math.sqrt(L2), ux = dx / L, uz = dz / L;
       // side: +1 = right of the road's direction (x east, z south: the right normal is (-uz, ux))

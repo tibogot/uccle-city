@@ -126,7 +126,9 @@ const { Heightmap } = await imp("viewer/heightmap.js");
 const { KIND, driveHeight, gather, itemContact, heightClear, addCircles, extendColliders } = await imp("viewer/drive/colliders.js");
 const { surfaceLayers } = await imp("viewer/drive/surfaceLayers.js");
 const { streetFit } = await imp("viewer/streets/fitCore.js");
-const { carriageway, NOT_DRIVEN, drawnTest } = await imp("viewer/streets/carriageway.js");
+const { carriageway, notDriven, drawnTest } = await imp("viewer/streets/carriageway.js");
+const { roadArc } = await imp("viewer/streets/corridorSnap.js");
+const { CONF } = await imp("viewer/street/model.js");
 const { placedLampSites } = await imp("viewer/streets/lampPlace.js");
 const { clearRoads, restyleHedges, gardenPieces } = await imp("viewer/gardens/gardenClear.js");
 const { deckHeight } = await imp("viewer/streets/bridgeDecks.js");
@@ -277,8 +279,9 @@ const nLanes = paths.length;
 // mid-line of the measured carriageway, not the raw OSM centre line (plan 1: the proxies the model retires); the
 // traffic's lanes / turns above are the driven ones, from the same builder as the runtime. ?streetlanes=old: as before)
 const modelRoads = new Set();
+const axStations = new Map();     // (claude/drive5) model road id -> its segments' axis stations [x, z, measured axis]
 if (entry.streetLanes !== false && d.net?.streetModel) for (const E of d.net.streetModel.segments) {
-  if (E.sources.roads.some((id) => { const r = d.roads.roads.find((q) => q.id === id); return r && NOT_DRIVEN.has(r.meta?.highway); })) continue;
+  if (E.sources.roads.some((id) => { const r = d.roads.roads.find((q) => q.id === id); return r && notDriven(r.meta); })) continue;
   for (const id of E.sources.roads) modelRoads.add(id);
   // (where the player drives: the axis with the car's whole width over the roadway / parking, or where UrbIS maps
   // nothing; not over a tram reservation or a median the measured carriageway holds in its middle: Av. Churchill's
@@ -286,11 +289,32 @@ if (entry.streetLanes !== false && d.net?.streetModel) for (const E of d.net.str
   let l = [];
   const flush = () => { if (l.length >= 4) { paths.push(l); pkind.push("centre"); } l = []; };
   const drv = (x, z) => { const c = fit?.classAt ? fit.classAt(x, z) : -1; return c === 0 || c === 3 || c < 0; };
-  for (let i = 0; i < E.n; i++) { if ([0, CAR_HW, -CAR_HW].every((w) => drv(E.ax[i] + E.nx[i] * w, E.az[i] + E.nz[i] * w))) l.push(E.ax[i], E.az[i]); else flush(); }
+  // (claude/drive5, rule centre-line-drawn: where the model's axis is not measured (CONF O / G / E: no kerb pair, the
+  // OSM line of the city-wide network, data/roads/network.json, stale where the tile's network moved it) over unmeasured
+  // ground, the street drawn there is the engine's strip from the TILE's road: that one is walked below instead; ?drive5=old:
+  // the model axis everywhere)
+  const axOk = (i) => !d.roads.centreArcs || !E.axConf || E.axConf[i] <= CONF.D || E.axConf[i] === CONF.X || (fit?.classAt && fit.classAt(E.ax[i], E.az[i]) >= 0);
+  for (let i = 0; i < E.n; i++) for (const id of E.sources.roads) { if (!axStations.has(id)) axStations.set(id, []); axStations.get(id).push([E.ax[i], E.az[i], axOk(i)]); }
+  for (let i = 0; i < E.n; i++) { if (axOk(i) && [0, CAR_HW, -CAR_HW].every((w) => drv(E.ax[i] + E.nx[i] * w, E.az[i] + E.nz[i] * w))) l.push(E.ax[i], E.az[i]); else flush(); }
   flush();
 }
 { const N = new Map(d.roads.nodes.map((n) => [n.id, n]));
-  for (const r of d.roads.roads) { if (NOT_DRIVEN.has(r.meta?.highway) || modelRoads.has(r.id)) continue; const l = []; for (const p of [N.get(r.a), ...(r.pts || []), N.get(r.b)]) if (p) l.push(p.x ?? p[0], p.z ?? p[1]); if (l.length >= 4) { paths.push(l); pkind.push("centre"); } } }
+  // (claude/drive5, rule centre-line-drawn: where the tile's network says so (roads.centreArcs), the centre line walked is
+  // the road the engine draws, its alignment through the PIs; ?drive5=old: the PI polygon; rule car-ways-open: no centre
+  // line on a road taken off the car graph, meta.carOff)
+  // (and on a road the model covers, its drawn line where nothing is measured: the engine's strip, above)
+  for (const r of d.roads.roads) {
+    if (notDriven(r.meta) || (modelRoads.has(r.id) && !d.roads.centreArcs)) continue;
+    let l = [];
+    const flush = () => { if (l.length >= 4) { paths.push(l); pkind.push("centre"); } l = []; };
+    // (on a model road: only where the model's nearest axis station (within 8 m) is an unmeasured one, the stretch the
+    // model's axis walk above left out)
+    const st = axStations.get(r.id) || [];
+    const unmeasuredAxis = (x, z) => { let b = 64, ok = false; for (const [ax, az, m] of st) { const q = (ax - x) ** 2 + (az - z) ** 2; if (q < b) { b = q; ok = !m; } } return ok; };
+    if (d.roads.centreArcs) for (const [x, z] of roadArc(r, N, 1)) { if (!modelRoads.has(r.id) || (unmeasuredAxis(x, z) && !(fit?.classAt && fit.classAt(x, z) >= 0))) l.push(x, z); else flush(); }
+    else for (const p of [N.get(r.a), ...(r.pts || []), N.get(r.b)]) if (p) l.push(p.x ?? p[0], p.z ?? p[1]);
+    flush();
+  } }
 let lanes = 0, laneM = 0;
 for (const [pi, P] of paths.entries()) {
   lanes++;
