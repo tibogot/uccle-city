@@ -230,8 +230,14 @@ if (SELF) {
   ok(fo > 0, `self-test: the mechanism checks FAIL on ?perf10=old (${fo} failed)`);
 }
 // wiring
-const src = (f) => readFileSync(path.join(ROOT, f), "utf8");
+// (rule source-checks-eol: the main checkout has core.autocrlf on, so a file the merge writes there is CRLF while a
+// worktree's is LF: the wiring regexes below match a bare LF, so the text is normalised first; the merge of 2026-12-05
+// failed this row in the main checkout only)
+const eol = (t) => t.replace(/\r\n/g, "\n");
+const src = (f) => eol(readFileSync(path.join(ROOT, f), "utf8"));
 const md = src("viewer/multiDraw.js"), feat = src("viewer/features.js");
+{ const crlf = md.replace(/\n/g, "\r\n"), RX = /\}\n    if \(MD_DIFF\)/;
+  ok(RX.test(md) && !RX.test(crlf) && RX.test(eol(crlf)), "source-checks-eol: the wiring checks read CRLF text as LF (a CRLF copy fails raw, passes normalised)"); }
 ok(/m\.set\.write\(m\.part, m\.n, m\.back, m\.box, m\.runs, m\.logB\); \}\n    if \(MD_DIFF\) for \(const m of this\.meshes\) m\.set\.end\(\);/.test(md), "MultiStreamPool.commit passes the gather's copy log");
 ok(/if \(m\.merged\) \{ m\.mesh\.count = m\.n; m\.mesh\.visible = m\.n > 0; m\.set\.write\(m\.part, m\.n, m\.back, m\.box, m\.runs, m\.logB\); \}/.test(md), "the merged kits' commit (patchPool) passes the copy log");
 ok(/if \(MD_PLACE && log\) return this\.writePlaced\(/.test(md) && /export const MD_PLACE = MD_DIFF && qs\.get\("perf10"\) !== "old";/.test(md), "MultiDrawSet.write places a stream pool's chunks (MD_PLACE, ?perf10=old: writeDiff)");
