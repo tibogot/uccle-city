@@ -99,6 +99,16 @@ const RAISED = new Set([4, 5, 6]);
 const rd = json(join(ROOT, "data/tiles", T, "roads.json")) || {};
 const feats = json(join(ROOT, "data/tiles", T, "features.json")) || {};
 const calming = (feats.points || []).filter((p) => p.tags?.traffic_calming).map((p) => [p.x ?? p.at?.[0], p.z ?? p.at?.[1]]);
+// (claude/drive5, rule centre-line-drawn: every carriageway test walks the drawn alignment) where the tile build moved a
+// stale stretch out of the buildings (viewer/streets/corridorSnap.js fixCentreLines, roads.centreArcs on the built tile),
+// the walk takes the moved line, as tools/road_audit/tile.mjs does: Rue du Repos F5 (14387652) moved <= 4.8 m, its old
+// line ran 43 m beside the drawn road and the walk lost those samples; ?drive5=old (BUILD_OVER drive5 false): the raw line
+if (d.roads?.centreArcs && rd.roads) {
+  const { fixCentreLines, corridorTests } = await imp("viewer/streets/corridorSnap.js");
+  const { notDriven } = await imp("viewer/streets/carriageway.js");
+  const surfRaw = json(join(ROOT, "data/tiles", T, "surfaces.json"));
+  fixCentreLines(rd, corridorTests({ bDoc: json(join(ROOT, "data/tiles", T, "buildings.json")), surf: surfRaw, bounds: b }), { notDriven });
+}
 const N = new Map((rd.nodes || []).map((n) => [n.id, n]));
 const structure = [];   // bridge / tunnel ways' points: walks cut within 6 m
 for (const r of rd.roads || []) if (r.meta?.bridge || r.meta?.tunnel || r.profile?.mode && r.profile.mode !== "terrain") for (const p of [N.get(r.a), ...(r.pts || []), N.get(r.b)].filter(Boolean)) structure.push([p.x, p.z]);

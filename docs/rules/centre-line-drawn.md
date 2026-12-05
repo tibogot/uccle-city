@@ -27,3 +27,7 @@ roads.centreArcs is set by the tile worker), not `[a, ...pts, b]`. The PI polygo
 the ground.
 A sampled line is dense (every `step` m), straight roads included: a test over its points must see a long road's middle,
 not only its ends (J6 Chaussee de Waterloo, 2026-12-05: a two-point road walked end to end along the facades).
+A census that reads the tile's raw roads.json (tools/audit/census/roadBumps.mjs) applies the worker's own
+fixCentreLines first when the built tile has roads.centreArcs: a stretch the build moved out of the buildings is walked
+where it is drawn (merge3 2026-12-05: Rue du Repos F5 moved <= 4.8 m, the old line ran 43 m beside the drawn road and the
+roadbumps row lost 87 of its 987 samples, `n > 900` failed; gate row `roadbumps`).
