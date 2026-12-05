@@ -88,6 +88,28 @@ export function puddleAt(x, z, out) {
   out.mud = sstep(-0.05, 0.05, lowC - lowM);
   return out;
 }
+/** (claude/bikealloc, rule bike-lookups-no-garbage) puddleAt with the point read from Q[0], Q[1]: the same body, no
+ *  double argument to box when V8 does not inline it (the ground query's wet sample; ?bikealloc=old: puddleAt) */
+export function puddleAtQ(Q, out) {
+  const x = Q[0], z = Q[1];
+  out.water = 0; out.rim = 0; out.mud = 0;
+  const L = PUDDLE_STATE.level;
+  if (L <= 0.001) return;
+  let lowC = PUDDLE.far, lowM = PUDDLE.far;
+  for (let i = 0; i < PUDDLES.length; i++) {
+    const p = PUDDLES[i], dx = x - p.x, dz = z - p.z;
+    if (dx > p.R || dx < -p.R || dz > p.R || dz < -p.R) continue;
+    const u = (dx * p.c + dz * p.s) / p.rx, v = (dz * p.c - dx * p.s) / p.rz, q = Math.sqrt(u * u + v * v);
+    if (p.mud) { if (q < lowM) lowM = q; } else if (q < lowC) lowC = q;
+  }
+  if (lowC >= PUDDLE.far && lowM >= PUDDLE.far) return;
+  let w = 0;
+  for (let k = 0; k < WOB.length; k++) { const W = WOB[k]; w += W[0] * Math.sin(x * W[1] + z * W[2] + W[3]); }
+  const lo = (lowC < lowM ? lowC : lowM) + w;
+  out.water = sstep(L + PUDDLE.edge, L - PUDDLE.edge, lo);
+  out.rim = sstep(L + PUDDLE.rim, L, lo) * Math.min(1, L * 4);
+  out.mud = sstep(-0.05, 0.05, lowC - lowM);
+}
 /** the masks from a field result (the shader's formula, for the numbers twin): -> [water, rim, mud] */
 export function masksOf(f, L, e = PUDDLE.edge) {
   const lo = Math.min(f.lowC, f.lowM);
