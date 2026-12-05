@@ -21,6 +21,13 @@ export const KIND = { NORMAL: 0, EASY: 1, RACER: 2 };
 /** per kind: cruise / max speed alarmed (m/s), the flush distance from the falcon (m), the flee range (m) and strength,
  *  the dodge's impulse (m/s); a TIRED bird (two escapes): max 11 m/s, half the flee, no dodge */
 const FUNK = { 1: { cruise: 10, max: 14.5, startle: 13, flee: 22, fleeK: 0.45, dodge: 3.5 }, 2: { cruise: 16, max: 26, startle: 45, flee: 40, fleeK: 1.0, dodge: 7.5 } };
+/** (claude/perf9, rule falcon-lookups-once; ?perf9=old = before) the flying birds' home target's floor looked up once
+ *  per (flock, i % 7) a frame (14 distinct points: it was once per bird), the wing easing a module function (it was a
+ *  new closure per bird per frame). Same numbers, same order (gate row perf9). */
+export const P9 = !(typeof location !== "undefined" && /[?&]perf9=old(&|$)/.test(location.search));
+let _edt = 0;
+/** c eased toward tg at rate r over the frame's dt (_edt): the old per-bird closure's arithmetic, operand for operand */
+const easeDt = (c, tg, r) => c + (tg - c) * (1 - Math.exp(-r * _edt));
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -303,6 +310,9 @@ export class Pigeons {
     for (let i = 0; i < n; i++) if (cellOf[i] >= 0) this.sorted[fill[cellOf[i]]++] = i;
     // ---- the flying birds: boids + home circuit + flee + floor, or the approach to a roost
     const R2 = P.neighbour * P.neighbour, sepR2 = 1.4 * 1.4;
+    // (perf9) the home targets' floors of this frame: looked up on first use per (flock, i % 7)
+    const HF = P9 ? (this._hf ??= new Float64Array(this.flockHomes.length * 7)) : null, HV = P9 ? (this._hv ??= new Uint8Array(this.flockHomes.length * 7)) : null;
+    if (P9) HV.fill(0);
     for (let i = 0; i < n; i++) {
       const s = this.state[i];
       if (s !== FLY && s !== LAND) continue;
@@ -333,7 +343,11 @@ export class Pigeons {
         }
         // the home circuit: a point running round the flock's circle
         const H = this.flockHomes[this.flock[i]], a = t * H.w + (i % 7) * 0.08;
-        const tx = H.x + Math.cos(a) * H.r, tz = H.z + Math.sin(a) * H.r, ty = this.world.floor(tx, tz) + H.h;
+        const tx = H.x + Math.cos(a) * H.r, tz = H.z + Math.sin(a) * H.r;
+        let fh;
+        if (P9) { const hk = this.flock[i] * 7 + (i % 7); if (HV[hk]) fh = HF[hk]; else { fh = HF[hk] = this.world.floor(tx, tz); HV[hk] = 1; } }
+        else fh = this.world.floor(tx, tz);
+        const ty = fh + H.h;
         const hx = tx - x, hy = ty - y, hz = tz - z, hl = Math.hypot(hx, hy, hz) || 1;
         ax += hx / hl * P.home * 3; ay += hy / hl * P.home * 2; az += hz / hl * P.home * 3;
         // flee: stronger the closer (HoPE: the escape grows with closeness), a jink when it is about to strike
@@ -395,12 +409,13 @@ export class Pigeons {
   writeInstances(dt, t) {
     const n = this.max, p = this.p, v = this.v, A = this.aPos.array, D = this.aDir.array, M = this.aAnim.array, sc = this.scale;
     this.prev.begin(this.home.y !== undefined ? this.home : { x: this.home.x, y: 0, z: this.home.z });   // --- instmotion
+    _edt = dt;
     for (let i = 0; i < n; i++) {
       const o = i * 3, q = i * 4, s = this.state[i];
       if (s === GONE) { A[q + 3] = 0; continue; }
       A[q] = p[o]; A[q + 1] = p[o + 1]; A[q + 2] = p[o + 2]; A[q + 3] = sc;
       let fold = this.fold[i], amp = this.amp[i], lift = this.liftV[i];
-      const ease = (c, tg, r) => c + (tg - c) * (1 - Math.exp(-r * dt));
+      const ease = P9 ? easeDt : (c, tg, r) => c + (tg - c) * (1 - Math.exp(-r * dt));
       if (s === PERCH) {
         const ground = this.roost[i] >= 0 && this.roosts[this.roost[i]].kind === "ground";
         // pecking on the ground (the body tips forward), a still perch on a ridge

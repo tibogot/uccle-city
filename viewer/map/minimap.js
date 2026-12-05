@@ -7,6 +7,9 @@ import { PAL, FONT, drawGlyph } from './mapStyle.js';
 import { injectMapCSS } from './mapCSS.js';
 
 const TAU = Math.PI * 2;
+/** ?perf9=old (claude/perf9, rule map-points-reused): the overlay's toScreen made a new [X, Y] array per point, as before;
+ *  default: it writes into one reused [X, Y] (read it before the next call), the same numbers */
+export const MAP_P9 = !(typeof location !== 'undefined' && /[?&]perf9=old(&|$)/.test(location.search));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Metres from the centre to the rim by mode and speed (walking ~110 m, a car ~250-400 m, flying out to ~1.1 km). */
@@ -46,7 +49,7 @@ export class Minimap {
     this.whereState = { at: 0, inflight: false, key: null, text: '', next: '' };
     this.scale = 0;             // CSS px per metre (smoothed)
     this.paused = false;
-    this.overlay = null;        // (ctx, toScreen(x, z) -> [X, Y], s px/m, R, p): the game kit's markers (docs/GAMEKIT.md)
+    this.overlay = null;        // (ctx, toScreen(x, z) -> [X, Y] (one reused array: read it at once), s px/m, R, p): the game kit's markers (docs/GAMEKIT.md)
     this.profile = new URLSearchParams(location.search).get('mapprof') === '1';
     this.stats = { frames: 0, total: 0, max: 0, recent: [], rebuilds: 0, rebuildMs: [], labelMs: [], whereMs: [], skipped: 0 };
     this.last = null;
@@ -221,13 +224,16 @@ export class Minimap {
       ctx.restore();
     }
     const cb = Math.cos(-p.bear), sb = Math.sin(-p.bear);
-    const toScreen = (x, z) => { const dx = (x - p.x) * s, dz = (z - p.z) * s; return [dx * cb - dz * sb, dx * sb + dz * cb]; };
+    const ts = (this._ts ??= [0, 0]);
+    const toScreen = MAP_P9
+      ? (x, z) => { const dx = (x - p.x) * s, dz = (z - p.z) * s; ts[0] = dx * cb - dz * sb; ts[1] = dx * sb + dz * cb; return ts; }
+      : (x, z) => { const dx = (x - p.x) * s, dz = (z - p.z) * s; return [dx * cb - dz * sb, dx * sb + dz * cb]; };
     // street names: curved sprites drawn north-up in the worker, turned with the map (one drawImage each)
     const ca = Math.cos(-p.bear), sa = Math.sin(-p.bear);
     for (const l of this.labels.list) {
       const sp = this.sprites.get(l.key);
       if (!sp) continue;
-      const [X, Y] = toScreen(l.x, l.z);
+      const q = toScreen(l.x, l.z), X = q[0], Y = q[1];
       if (X * X + Y * Y > R * R) continue;
       const k = dpr * s / l.s0;
       ctx.setTransform(k * ca, k * sa, -k * sa, k * ca, dpr * (R + X), dpr * (R + Y));
@@ -239,7 +245,7 @@ export class Minimap {
     if (T.now.length) {
       T.drawn.clear();
       for (let i = 0; i < T.now.length; i += 2) {
-        const [X, Y] = toScreen(T.now[i], T.now[i + 1]);
+        const q = toScreen(T.now[i], T.now[i + 1]), X = q[0], Y = q[1];
         if (X * X + Y * Y > (R - 4) * (R - 4)) continue;
         // a tram: a white disc with a red heart and a dark rim (a stop is a small red dot with a white ring)
         ctx.beginPath(); ctx.arc(X, Y, 6.2, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
@@ -252,7 +258,7 @@ export class Minimap {
     const reach2 = (R - 9) * (R - 9);
     for (const lm of this.landmarks) {
       if (lm.kind !== 'hero' && lm.kind !== 'enter' && lm.kind !== 'station' && s < 0.25) continue;
-      const [X, Y] = toScreen(lm.x, lm.z);
+      const q = toScreen(lm.x, lm.z), X = q[0], Y = q[1];
       if (X * X + Y * Y > reach2) continue;
       ctx.save(); ctx.translate(X, Y); drawGlyph(ctx, lm.kind, lm.kind === 'hero' || lm.kind === 'enter' ? 6 : 5); ctx.restore();
     }

@@ -39,6 +39,10 @@ const qs = new URLSearchParams(typeof location !== "undefined" ? location.search
 /** ?parkfence=0: no park fences (as before) */
 export const PARKFENCE = qs.get("parkfence") !== "0";
 const ALLOC_SMALL = qs.get("allocsmall") !== "old";
+/** (claude/perf11, rule per-frame-scratch; ?perf11=old = before) the per-piece instance lists are kept between moves and
+ *  rebuilt (by index, in the same order) only when the shown tiles or a tile's share changed; was a new object, a Set
+ *  and a spread push of every instance each time the camera moved a metre */
+export const P11 = qs.get("perf11") !== "old";
 /** ?parkpieces=old: the brick wall as the stretched plinth (before claude/places3) */
 export const BRICK_OLD = qs.get("parkpieces") === "old";
 /** the brick wall's LOD bands (m: LOD0 -> 1, LOD1 -> 2, end) and where its brick / mortar blend to their mean (m) */
@@ -184,8 +188,21 @@ function cardMaterial(tex) {
 }
 
 // ------------------------------------------------------------------------------------------------ the field
+/** (P11) an instance's sphere (centre it.c, radius it.r) meets the band [lo, hi] round the eye: exactly the old test
+ *  `!(d - r > hi || d + r < lo)` with d = Math.hypot(dx, dy, dz) (a 3-argument hypot allocates ~48 bytes a call in V8),
+ *  decided on sqrt(dx² + dy² + dz²) when it is more than 1 µm clear of both edges (sqrt and hypot differ by a few ulps:
+ *  < 1e-11 m here) and on hypot itself in that margin, so every decision is the old one */
+const EDGE = 1e-6;
+export function inBand(it, ex, ey, ez, lo, hi) {
+  const c = it.c, dx = c[0] - ex, dy = c[1] - ey, dz = c[2] - ez, r = it.r;
+  const s = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (s - r > hi + EDGE || s + r < lo - EDGE) return false;
+  if (s - r <= hi - EDGE && s + r >= lo + EDGE) return true;
+  const d = Math.hypot(dx, dy, dz);
+  return !(d - r > hi || d + r < lo);
+}
 /** one piece's stage: an InstancedMesh over every instance of the city, filled with those whose sphere meets [lo, hi] */
-class Stage {
+export class Stage {
   constructor(name, geo, mat, cap, lo, hi, castShadow, group) {
     const g = new THREE.BufferGeometry();
     for (const a of Object.keys(geo.attributes)) g.setAttribute(a, geo.attributes[a]);
@@ -202,7 +219,14 @@ class Stage {
     const M = this.mesh.instanceMatrix.array, Vv = this.var.array;
     let n = 0;
     // (claude/allocrate2, ?allocsmall=old: for-of, an array iterator a stage a frame: ~19 KB a frame on the police drive)
-    if (ALLOC_SMALL) for (let li = 0; li < list.length; li++) {
+    if (P11) {
+      const ex = eye.x, ey = eye.y, ez = eye.z, lo = this.lo, hi = this.hi;
+      for (let li = 0; li < list.length; li++) {
+        const it = list[li];
+        if (n >= this.cap || !inBand(it, ex, ey, ez, lo, hi)) continue;
+        M.set(it.m, n * 16); Vv.set(it.v, n * 4); n++;
+      }
+    } else if (ALLOC_SMALL) for (let li = 0; li < list.length; li++) {
       const it = list[li];
       const d = Math.hypot(it.c[0] - eye.x, it.c[1] - eye.y, it.c[2] - eye.z);
       if (d - it.r > this.hi || d + it.r < this.lo || n >= this.cap) continue;
@@ -242,8 +266,8 @@ export class CardPart {
     let n = 0;
     for (let li = 0; li < list.length; li++) {
       const it = list[li];
-      const d = Math.hypot(it.c[0] - eye.x, it.c[1] - eye.y, it.c[2] - eye.z);
-      if (d - it.r > this.hi || d + it.r < this.lo || n >= this.cap) continue;
+      if (P11) { if (n >= this.cap || !inBand(it, eye.x, eye.y, eye.z, this.lo, this.hi)) continue; }
+      else { const d = Math.hypot(it.c[0] - eye.x, it.c[1] - eye.y, it.c[2] - eye.z); if (d - it.r > this.hi || d + it.r < this.lo || n >= this.cap) continue; }
       M.set(it.m, n * 16); V.set(it.v, n * 4); n++;
       for (let i = 0; i < 3; i++) { B[i] = Math.min(B[i], it.c[i] - it.r); B[i + 3] = Math.max(B[i + 3], it.c[i] + it.r); }
     }
@@ -318,6 +342,7 @@ export const parkFence = {
     }
     if (!any) return null;
     this.tiles.set(T, per);
+    this.tilesVer = (this.tilesVer || 0) + 1;                      // (P11: the kept lists are rebuilt)
     this.dirty = true;
     this.colliderRoots(T, per);
     return Object.fromEntries(Object.entries(per).map(([k, r]) => [k, r.counts]));
@@ -407,24 +432,51 @@ export const parkFence = {
     for (const s of plain) { s.mesh.count = 0; s.mesh.visible = false; }
     for (const s of parts) s.fill([], { x: 0, y: 0, z: 0 });
     this.dirty = true;
-    const last = new THREE.Vector3(1e9, 0, 0);
-    let frame = 0, shownKey = "";
-    updaters.push((camPos) => {
-      if (frame++ % 20 === 0) {
-        const key = [...this.tiles.keys()].filter((t) => world.tiles.some((q) => q.name === t)).join(",");
-        if (key !== shownKey) { shownKey = key; this.dirty = true; }
-        for (const [, root] of this.roots) root.visible = world.tiles.some((q) => q.name === root.userData.tile);
-      }
-      if (!this.dirty && camPos.distanceToSquared(last) < 1) return;
-      this.dirty = false; last.copy(camPos);
-      const lists = Object.fromEntries(PIECES.map((p) => [p, []]));
-      const shown = new Set(shownKey.split(","));
-      for (const [T, per] of this.tiles) if (shown.has(T)) for (const r of Object.values(per)) for (const p of PIECES) lists[p].push(...r.inst[p]);
-      const st = this.stats; st.instances = 0; st.draws = 0; st.tris = 0; st.tiles = shown.size;
-      for (const p of PIECES) for (const s of stages[p]) { const n = s.fill(lists[p], camPos); if (n) { st.draws++; st.tris += n * s.tris; } }
-      for (const p of PIECES) st.instances += lists[p].length;
-    });
+    this.last = new THREE.Vector3(1e9, 0, 0); this.frame = 0; this.shownKey = "";
+    updaters.push((camPos) => this.step(camPos));
     log(`park fences: ${Object.keys(doc.parks).join(" + ")}, ${all.length} stages, cards ${C.stats.texels} texels in ${C.stats.ms} ms, ready in ${(performance.now() - t0).toFixed(0)} ms (viewer/parkFence.js)`);
     if (typeof window !== "undefined") window.__parkFence = this;
+  },
+  /** the per-frame update (start() pushes it): which tiles are shown, then each stage refilled once the camera moved 1 m */
+  step(camPos) {
+    const world = this.world, stages = this.stages, last = this.last;
+    if (this.frame++ % 20 === 0) {
+      const key = [...this.tiles.keys()].filter((t) => world.tiles.some((q) => q.name === t)).join(",");
+      if (key !== this.shownKey) { this.shownKey = key; this.dirty = true; }
+      for (const [, root] of this.roots) root.visible = world.tiles.some((q) => q.name === root.userData.tile);
+    }
+    if (!this.dirty && camPos.distanceToSquared(last) < 1) return;
+    this.dirty = false; last.copy(camPos);
+    const st = this.stats;
+    if (P11) {
+      const L = this.keptLists();
+      st.instances = 0; st.draws = 0; st.tris = 0; st.tiles = this.keptShown;
+      for (let pi = 0; pi < PIECES.length; pi++) {
+        const p = PIECES[pi], list = L[pi], S = stages[p];
+        for (let si = 0; si < S.length; si++) { const s = S[si], n = s.fill(list, camPos); if (n) { st.draws++; st.tris += n * s.tris; } }
+      }
+      for (let pi = 0; pi < PIECES.length; pi++) st.instances += L[pi].length;
+      return;
+    }
+    const lists = Object.fromEntries(PIECES.map((p) => [p, []]));
+    const shown = new Set(this.shownKey.split(","));
+    for (const [T, per] of this.tiles) if (shown.has(T)) for (const r of Object.values(per)) for (const p of PIECES) lists[p].push(...r.inst[p]);
+    st.instances = 0; st.draws = 0; st.tris = 0; st.tiles = shown.size;
+    for (const p of PIECES) for (const s of stages[p]) { const n = s.fill(lists[p], camPos); if (n) { st.draws++; st.tris += n * s.tris; } }
+    for (const p of PIECES) st.instances += lists[p].length;
+  },
+  /** (P11) the per-piece lists (PIECES order) of the shown tiles: the old step's lists, element for element, rebuilt only
+   *  when the shown key or a tile's share (tilesVer) changed; written by index, cut only when shorter */
+  keptLists() {
+    const ver = this.tilesVer || 0;
+    if (this.keptL && this.keptKey === this.shownKey && this.keptVer === ver) return this.keptL;
+    const L = (this.keptL ??= PIECES.map(() => [])), m = new Int32Array(PIECES.length);
+    const shown = new Set(this.shownKey.split(","));
+    for (const [T, per] of this.tiles) if (shown.has(T)) for (const r of Object.values(per)) {
+      for (let pi = 0; pi < PIECES.length; pi++) { const src = r.inst[PIECES[pi]], dst = L[pi]; for (let i = 0; i < src.length; i++) dst[m[pi]++] = src[i]; }
+    }
+    for (let pi = 0; pi < PIECES.length; pi++) if (L[pi].length !== m[pi]) L[pi].length = m[pi];
+    this.keptKey = this.shownKey; this.keptVer = ver; this.keptShown = shown.size;
+    return L;
   },
 };

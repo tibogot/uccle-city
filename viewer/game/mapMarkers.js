@@ -4,6 +4,10 @@
 // while a marker follows a moving target. Off the disc, a marker sits on the rim as an arrow pointing to it.
 // The route comes from the map worker (viewer/map/mapRoute.js: A* over the city's road graph).
 const TAU = Math.PI * 2;
+/** ?perf9=old (claude/perf9, rule map-points-reused): the full map's point mapping made a new [X, Y] per point, as before;
+ *  default: one reused array (the minimap's toScreen does the same, viewer/map/minimap.js MAP_P9) */
+const P9 = !(typeof location !== "undefined" && /[?&]perf9=old(&|$)/.test(location.search));
+const _fm = [0, 0];
 const FLOCK = [[0, -0.45, 0.42], [-0.75, 0.35, 0.34], [0.75, 0.35, 0.34]];   // the flock glyph: [dx, dy, radius] x r
 
 export class MapMarkers {
@@ -54,7 +58,7 @@ export class MapMarkers {
   }
   line(ctx, pts, map, width) {
     ctx.beginPath();
-    for (let i = 0; i < pts.length; i += 2) { const [X, Y] = map(pts[i], pts[i + 1]); if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }
+    for (let i = 0; i < pts.length; i += 2) { const q = map(pts[i], pts[i + 1]), X = q[0], Y = q[1]; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.lineWidth = width + 3; ctx.strokeStyle = "rgba(16,20,26,.75)"; ctx.stroke();
     ctx.lineWidth = width; ctx.strokeStyle = this.routeColor; ctx.stroke();
@@ -63,7 +67,7 @@ export class MapMarkers {
     if (this.route) this.line(ctx, this.route, toScreen, 4);
     const lim = R - 12;
     for (const m of this.list) {
-      const [X, Y] = toScreen(m.x, m.z), d = Math.hypot(X, Y);
+      const q = toScreen(m.x, m.z), X = q[0], Y = q[1], d = Math.hypot(X, Y);
       if (d <= lim) { this.pin(ctx, X, Y + (m.kind === "target" ? 0 : 0), m.color, m.kind); continue; }
       // on the rim: an arrow pointing out towards it
       const a = Math.atan2(Y, X), rx = Math.cos(a) * lim, ry = Math.sin(a) * lim;
@@ -74,8 +78,8 @@ export class MapMarkers {
     }
   }
   drawFull(ctx, v) {
-    const map = (x, z) => [v.toX(x), v.toY(z)];
+    const map = P9 ? (x, z) => { _fm[0] = v.toX(x); _fm[1] = v.toY(z); return _fm; } : (x, z) => [v.toX(x), v.toY(z)];
     if (this.route) this.line(ctx, this.route, map, 5);
-    for (const m of this.list) { const [X, Y] = map(m.x, m.z); this.pin(ctx, X, Y, m.color, m.kind, 9); }
+    for (const m of this.list) { const q = map(m.x, m.z), X = q[0], Y = q[1]; this.pin(ctx, X, Y, m.color, m.kind, 9); }
   }
 }
