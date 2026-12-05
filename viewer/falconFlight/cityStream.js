@@ -47,6 +47,9 @@ export const PASS_OLD = typeof location !== "undefined" && /[?&]collide3=old(&|$
 
 /** ?falconperch=old: the falcon's world before round 5 (the DTM ground, no furniture, the nearest roof sample; the perch
  *  pool unchecked): the owner's "it's floating" A/B */
+/** ?perf9=old (claude/perf9, rule falcon-lookups-once): column() and floor() find their tile once and hand it to the
+ *  ground and roof lookups, as before they found it 2-3 times (the same tile: the same numbers) */
+export const P9 = !(typeof location !== "undefined" && /[?&]perf9=old(&|$)/.test(location.search));
 export const PERCH_OLD = typeof location !== "undefined" && /[?&]falconperch=old(&|$)/.test(location.search);
 /** ?falconland=old (round 6, falconfixA, owner 2026-12-02: "the falcon lands on a not visible mesh making it look he's
  *  floating"): the world before round 6: every floor a landing (the bare crowns' leafy cores, the trunks' tops, the
@@ -127,15 +130,18 @@ export class CityFalconWorld {
   ground(x, z) { const t = this.tileAt(x, z) || this.nearest(x, z); return t ? t.hm.ground(x, z) : 0; }
   /** the DRAWN ground (round 5): the drive surface as the car rides it (the carved terrain + the road / kerb / sidewalk
    *  decks); the DTM where the tile has none */
-  drawnGround(x, z) {
-    const t = this.tileAt(x, z) || this.nearest(x, z);
+  drawnGround(x, z) { return this._drawnGroundT(this.tileAt(x, z) || this.nearest(x, z), x, z); }
+  /** (claude/perf9) drawnGround with its tile already found (tileAt || nearest) */
+  _drawnGroundT(t, x, z) {
     if (!t) return 0;
     const g = t.drive?.ground;
     return g && t.hm?.h && t.hm?.y && !PERCH_OLD ? driveHeight(t.hm, g, x, z) : t.hm.ground(x, z);
   }
   /** the roof grid's cell (m TAW, 0 = none), the hero models' envelopes left out */
-  roof(x, z) {
-    const t = this.tileAt(x, z); if (!t) return 0;
+  roof(x, z) { return this._roofT(this.tileAt(x, z), x, z); }
+  /** (claude/perf9) roof with its tile already found (tileAt: null off the loaded tiles) */
+  _roofT(t, x, z) {
+    if (!t) return 0;
     let r = rawRoof(t, x, z);
     // (round 5) near a tile's edge: a neighbour's building reaching over it (the drawn grids run 20 m past their tiles)
     const bo = t.bounds;
@@ -228,9 +234,10 @@ export class CityFalconWorld {
   }
   /** the highest solid here */
   floor(x, z) {
-    const t = this.tileAt(x, z) || this.nearest(x, z);
+    // (claude/perf9, rule falcon-lookups-once) the tile found once (it was found again by roof()); ?perf9=old = before
+    const t0 = this.tileAt(x, z), t = t0 || this.nearest(x, z);
     let h = t ? t.hm.ground(x, z) : 0;
-    const r = this.roof(x, z); if (r > h) h = r;
+    const r = P9 && this.roof === PROTO_ROOF ? this._roofT(t0, x, z) : this.roof(x, z); if (r > h) h = r;
     const c = this.churchSolid(x, z); if (c > h) h = c;
     if (this.proxies.length) { const p = this.proxyAt(x, z); if (p > h) h = p; }
     if (this.city.decks?.length) { const d = this.city.deckY(x, z); if (d != null && d > h) h = d; }
@@ -243,13 +250,16 @@ export class CityFalconWorld {
   column(x, z, y, outer = false) {
     const o = this._col;
     o.ceil = Infinity; o.brush = 0; o.tree = null; o.ceilTree = null; o.open = false; o.furn = -1; o.noland = 0;
-    const t = this.tileAt(x, z) || this.nearest(x, z);
+    // (claude/perf9, rule falcon-lookups-once) the tile found once for the ground and the roof (drawnGround() and roof()
+    // each found it again: 3 tileAt a column, each with a tiles.includes()); ?perf9=old = before
+    const t0 = this.tileAt(x, z), t = t0 || this.nearest(x, z);
     // (claude/collide3, rule falcon-passages-open) in a drawn way under the ground (the Calevoet underpass's stair wells,
     // its corridor under its soffit: the walker's own voids, underpassVoids) the city's ground and roof grid are no solid:
     // the model's layered proxy carries the bird (its stairs, floor, walls, soffit)
     const under = this.voids !== null && !PASS_OLD && inVoid(this.voids, x, z, y);
-    let h = t && !under ? this.drawnGround(x, z) : -1e9;
-    const r = under ? 0 : this.roof(x, z), LO = this.landOld;
+    // (a test that swaps an instance's drawnGround / roof keeps its own: only the class's are bypassed)
+    let h = t && !under ? (P9 && this.drawnGround === PROTO_DG ? this._drawnGroundT(t, x, z) : this.drawnGround(x, z)) : -1e9;
+    const r = under ? 0 : P9 && this.roof === PROTO_ROOF ? this._roofT(t0, x, z) : this.roof(x, z), LO = this.landOld;
     // (collide3) over a road tunnel's bore the walk ground is the road's: the drawn earth over the vault's crown (the
     // tile's lid cells, viewer/rail/tunnels.js tunnelTerrain) is the floor there for a bird over the crown
     const tl = t && !PASS_OLD ? t.tunnelLid : null;
@@ -759,6 +769,9 @@ export function lampTopOf(m, landOld = LAND_OLD) {
 
 /** (round 6) is the drawn roof grid round (x, z) one plane? its 4 x 4 samples round the point all roof and within 2 cm of
  *  the plane of the middle 2 x 2 (a flat roof, one pitched face); false off the grid (the old flat grid: true) */
+// (claude/perf9) the class's own ground / roof lookups: column() / floor() call their tile-given bodies only for these
+const PROTO_DG = CityFalconWorld.prototype.drawnGround, PROTO_ROOF = CityFalconWorld.prototype.roof;
+
 function roofPlane(t, x, z) {
   const sf = t?.roofs?.surf;
   if (!sf) return true;
