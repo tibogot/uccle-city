@@ -59,6 +59,32 @@ for (let it = 0; it < 18; it++) {
   if (r.n > TRIS) hi = m; else lo = m;
   if (Math.abs(r.n - TRIS) < TRIS * 0.01) break;
 }
+// THE NORMALS (claude/falconnormals, rule normals-agree-with-faces): a collapse keeps a vertex's normal but changes the
+// faces round it, so a kept normal can end up off its new faces (29 body vertices > 60 deg on the fixed raw: a band
+// again from afar). Those > 45 deg off (falconV2b.py's trust angle) get the smooth normal of every new face at their
+// position (the split copies welded), or their own new faces' normal where that is > 45 deg off too (a fold); the
+// others stay as baked.
+const TRUST = Math.cos(Math.PI / 4);
+function farNormals(P, keep, idx) {
+  const K = keep.length, at = (i, c) => P.POS[keep[i] * 3 + c], key = new Map(), id = new Int32Array(K);
+  for (let i = 0; i < K; i++) { const k = `${at(i, 0).toFixed(5)},${at(i, 1).toFixed(5)},${at(i, 2).toFixed(5)}`; let g = key.get(k); if (g === undefined) key.set(k, (g = key.size)); id[i] = g; }
+  const own = new Float64Array(K * 3), weld = new Float64Array(key.size * 3);
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2], u = [0, 1, 2].map((k) => at(b, k) - at(a, k)), w = [0, 1, 2].map((k) => at(c, k) - at(a, k));
+    const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) { own[v * 3 + k] += f[k]; weld[id[v] * 3 + k] += f[k]; }
+  }
+  const unit = (A, i) => { const l = Math.hypot(A[i * 3], A[i * 3 + 1], A[i * 3 + 2]); return l > 1e-14 ? [A[i * 3] / l, A[i * 3 + 1] / l, A[i * 3 + 2] / l] : null; };
+  const dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2], out = [];
+  for (let i = 0; i < K; i++) {
+    const o = unit(own, i); if (!o) continue;
+    const n0 = [0, 1, 2].map((k) => P.ATT[keep[i] * 5 + 2 + k]), ln = Math.hypot(...n0) || 1;
+    if (dot(n0, o) / ln >= TRUST) continue;
+    const s = unit(weld, id[i]); out.push([i, s && dot(s, o) >= TRUST ? s : o]);
+  }
+  if (out.length) console.log(`[far] normals: ${out.length} kept vertices > 45 deg off their new faces, recomputed`);
+  return out;
+}
 // the new buffer: per primitive its kept vertices (every attribute copied byte for byte: the skin keeps its types) and
 // its indices; then every other buffer view (the skin's matrices, the clips); the images dropped
 const chunks = []; let blen = 0;
@@ -71,10 +97,12 @@ const primOut = PRIMS.map((P, pi) => {
   const map = new Int32Array(P.NV).fill(-1), keep = [];
   for (let i = 0; i < NI; i++) { const v = idx[i]; if (map[v] < 0) { map[v] = keep.length; keep.push(v); } idx[i] = map[v]; }
   keptV += keep.length; keptT += NI / 3;
+  const NFIX = farNormals(P, keep, idx);
   const attrs = {};
   for (const [name, ai] of Object.entries(P.prim.attributes)) {
     const { a, es, stride, off } = view(ai), b = Buffer.alloc(keep.length * es);
     for (let i = 0; i < keep.length; i++) BIN.copy(b, i * es, off + keep[i] * stride, off + keep[i] * stride + es);
+    if (name === "NORMAL" && a.componentType === 5126 && es === 12) for (const [i, n] of NFIX) for (let c = 0; c < 3; c++) b.writeFloatLE(n[c], i * 12 + c * 4);
     newViews.push({ buffer: 0, byteOffset: add(b), byteLength: b.length, target: 34962 });
     const na = { ...a, bufferView: newViews.length - 1, byteOffset: 0, count: keep.length };
     if (name === "POSITION") { const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]; for (const v of keep) for (let c = 0; c < 3; c++) { mn[c] = Math.min(mn[c], P.POS[v * 3 + c]); mx[c] = Math.max(mx[c], P.POS[v * 3 + c]); } na.min = mn; na.max = mx; }
