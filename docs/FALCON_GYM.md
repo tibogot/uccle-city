@@ -126,6 +126,7 @@ node tools/falconLookTest.mjs [<glb>]     # the gate row falconlook
 - **The bind.** The importer's bone rest does not match the skin's bind, so the bind is the idle's frame 48 (`--bind`). The perch is exact.
 - **The frame.** Nose -Y, scaled so the glide's tips span 1.05 m (x0.587), the feet at the origin.
 - **The skin.** Its own weights, bone for bone, on three materials: the body, the eyes, the flight feathers.
+- **The normals** (2026-12-04, claude/falconnormals, rule normals-agree-with-faces). The download's custom split normals do not survive the bind bake (stored per corner in its auto-normal space, re-decoded in the posed space: 1,060 body corners > 60 deg off their faces, the dark-blue band across the back). After the bind and the tail's squeeze, `fix_normals` recomputes every vertex that has a corner > 45 deg off its face from the geometry (the 60 deg crease fans, the face on a fold); the far LOD (`falconV2far.mjs` `farNormals`) re-checks the kept normals against their new faces. `--normals keep` builds the old bake. Gate row `falconnormals` reads the shipped glbs.
 - **Its clips, baked exactly** (each bone's posed matrix -> our local):
   - Perch = Idle: f24-178, looped with a 24-frame blend; its primaries' tips and tail, which dipped 2 cm through the floor, are lifted per frame and smoothed
   - TakeOff: f178-238

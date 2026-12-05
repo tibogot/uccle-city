@@ -171,6 +171,51 @@ if LOOK == "peregrine":
     CO = CO - np.outer(np.maximum(0.0, sv_ - s0_) * (1.0 - k_) * tw_, ax_)
     me.vertices.foreach_set("co", CO.reshape(-1)); me.update()
     print(f"[v2b] look: the tail {L_ * 100:.1f} cm from its base, its free part (past {s0_ * 100:.1f} cm) x{k_:.3f}: the tip {TAIL_CUT * 100:.1f} cm nearer")
+# THE NORMALS (claude/falconnormals, rule normals-agree-with-faces): the download stores its normals as custom split
+# normals (Blender's "custom_normal", INT16_2D: each corner's normal ENCODED in that corner's auto-normal space). Its
+# glTF mesh is stored in a crumpled rest (the importer's rest: the wing tips coincide), where 727 of the body's 18,240
+# corners already point > 60 deg off their own face; the bake above (new_from_object of the frame-48 evaluated mesh,
+# preserve_all_data_layers) re-decodes every corner in its POSED auto-normal space, which turns those spaces with the
+# armature: 1,060 corners > 60 deg off (460 into the body), most in a row across the back between the wing roots, lit by
+# the sky only: the dark-blue band (claude/smallfix2). Not trustable there, so after the bind (and the tail's squeeze:
+# the mesh's final shape) every vertex with a corner > 45 deg off its own face gets ALL its corners recomputed from the
+# geometry: Blender's own corner normals with the edges sharper than 60 deg split (set_sharp_from_angle: the smooth
+# fan of the corner's side), the face's own normal where even that is > 45 deg off (a fold). (The plain smooth normal
+# first, to split fewer vertices, was tried: more of them, the back's normals further off its faces, p95 32 vs 16 deg.) The other corners keep the download's (they agree with their
+# faces: its authored shading). 45, not the rule's 60: a corner 45-60 deg off on a face turned toward the chase camera
+# can still face away from it (one such vertex left on the back at 60). --normals keep = the old bake (as shipped up to
+# 2026-12-04, for the check's self-test).
+NORMALS = arg("--normals", "fix")
+assert NORMALS in ("fix", "keep"), "--normals fix|keep"
+NORMAL_COS, NORMAL_SPLIT = math.cos(math.radians(45)), 60.0   # trusted within 45 deg of its face; the fan's crease angle
+def corner_normals(m_):
+    nl_ = len(m_.loops); CN_ = np.empty(nl_ * 3); m_.corner_normals.foreach_get("vector", CN_)
+    FN_ = np.empty(len(m_.polygons) * 3); m_.polygons.foreach_get("normal", FN_)
+    lt_ = np.empty(len(m_.polygons), dtype=np.int64); m_.polygons.foreach_get("loop_total", lt_)
+    return CN_.reshape(-1, 3), FN_.reshape(-1, 3)[np.repeat(np.arange(len(m_.polygons)), lt_)]
+def reference(m_, crease):
+    """the mesh's own corner normals from its geometry: no custom normals, the edges sharper than crease deg split"""
+    rm_ = m_.copy()
+    if rm_.has_custom_normals: rm_.attributes.remove(rm_.attributes["custom_normal"])
+    rm_.set_sharp_from_angle(angle=math.radians(crease)); R_, _ = corner_normals(rm_); bpy.data.meshes.remove(rm_)
+    return R_
+def fix_normals(m_):
+    CN_, FL_ = corner_normals(m_)
+    LV_ = np.empty(len(m_.loops), dtype=np.int64); m_.loops.foreach_get("vertex_index", LV_)
+    agree = lambda N_: np.einsum("ij,ij->i", N_, FL_) >= NORMAL_COS
+    bad_ = ~agree(CN_)
+    RN_ = reference(m_, NORMAL_SPLIT)
+    sel_ = np.isin(LV_, np.unique(LV_[bad_]))
+    NEW_ = CN_.copy()
+    NEW_[sel_] = np.where(agree(RN_)[:, None], RN_, FL_)[sel_]
+    n_f = int((sel_ & ~agree(RN_)).sum())
+    m_.normals_split_custom_set([tuple(n) for n in NEW_]); m_.update()
+    CN2_, FL2_ = corner_normals(m_); left_ = int((np.einsum("ij,ij->i", CN2_, FL2_) < NORMAL_COS - 1e-3).sum())
+    print(f"[v2b] normals: {int(bad_.sum())} of {len(CN_)} corners > 45 deg off their face "
+          f"({int((np.einsum('ij,ij->i', CN_, FL_) < 0).sum())} into it), on {len(np.unique(LV_[bad_]))} vertices: their {int(sel_.sum())} corners "
+          f"recomputed ({n_f} folds -> the face's normal); left > 45 deg: {left_}")
+    assert left_ == 0, "normals still off their faces after the fix"
+if NORMALS == "fix": fix_normals(me)
 
 # ------------------------------------------------------------------------------------------------ 6. its clips, baked
 ORDER = sorted(RIG.bones, key=lambda b: len(b.parent_recursive))
